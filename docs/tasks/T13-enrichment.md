@@ -2,7 +2,7 @@
 id: T13
 title: Enrichment
 mode: agent
-status: build
+status: done
 features: [I3]
 depends: [T11]
 branch: t13-enrichment
@@ -29,7 +29,8 @@ Every stored event carries its country, device, browser, OS, source and UTM tags
   - `apps/backend/src/mieru/writer/`: new `useragent.py`, `sources.py`; changed `enrich.py`
   - `apps/backend/pyproject.toml`, `apps/backend/uv.lock`, `apps/backend/Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml`, `.env.example` (the `GEOIP_DB_PATH` comment), new `ops/fetch-geoip.sh`
   - Tests, under `apps/backend/tests/`: new `unit/ingest/test_geo.py`, `unit/writer/test_useragent.py`, `unit/writer/test_sources.py`; in `unit/writer/test_enrich.py` the one replaced test and new tests; in `unit/ingest/test_pipeline.py` the `run` helper and new tests; `unit/contracts/test_stream_entry.py`; new tests in `integration/ingest/test_event.py`; `integration/conftest.py`, `factories.py`, `e2e/test_pipeline.py`
-  - Docs: `docs/architecture/{write-path,data-model,decisions,observability}.md`, `docs/conventions.md` (sections 1, 5, 6.3, 6.5), `ops/README.md`, `README.md`, `CLAUDE.md` ("Commands")
+  - Docs: `docs/architecture/{write-path,data-model,decisions,observability}.md`, `docs/conventions.md` (sections 1, 5, 6.3, 6.5), `ops/README.md`, `README.md`, `CLAUDE.md` ("Commands", "Working on a task")
+  - Workflow, added in run 1 at the developer's request: `.claude/skills/task/SKILL.md`, `.claude/skills/task/spec-template.md`, `.claude/skills/status/SKILL.md` (the human-mode `build` line), `docs/workflow.md` (sections 3, 4, 5, 6, 10)
 
 ## Interfaces
 - **Dependencies:** `maxminddb>=3.3.0` (Apache-2.0, reads MMDB files with a C extension); dev `mmdb-writer>=0.2.7` (MIT, writes the small test databases; it pulls `netaddr`, which has no type hints, so mypy gets an `ignore_missing_imports` override for `netaddr`).
@@ -61,7 +62,7 @@ Every stored event carries its country, device, browser, OS, source and UTM tags
 5. `to_row` fills every enrichment column from the entry, the row holds no user agent, and the contract test's row from the real ingest code carries the country, the UTM source and the parsed user agent. (auto: `uv run --directory apps/backend pytest tests/unit/writer/test_enrich.py tests/unit/contracts`)
 6. The pipeline test's rows in ClickHouse have country `NL`, browser Chrome, OS macOS, device desktop and source `news.example`. (auto: `uv run --directory apps/backend pytest -m e2e`)
 7. `ops/fetch-geoip.sh` downloads a file that `open_geo` opens, with a two-letter code for `8.8.8.8`, and the image built after it holds the file and passes the smoke step. (auto: the "Proof of done" commands)
-8. Against the local app with the real file, a browser event from a public IP lands in ClickHouse with its country, device, browser, OS, source and UTM tags. (human: "Test it yourself")
+8. Against the local app with the real file, a browser event from a public IP lands in ClickHouse with its country, device, browser, OS, source and UTM tags. (human: `ops/fetch-geoip.sh`; ingest shows `startup_complete` with `geoip`; an iPhone Safari `curl` with `X-Real-IP: 8.8.8.8`, `utm_source=newsletter&utm_medium=email` and a Google referrer gets `202` and `cc` `US` in `XRANGE events`; after the writer, the row reads `US mobile Safari iOS newsletter newsletter email`; the same post without `utm_source` gives source `Google`; with the file renamed, ingest warns `geoip_unavailable` and new events get `ZZ`)
 
 ## Tests to write
 Test names in `test_geo.py` and the ingest country tests contain `country`, for the feature check.
@@ -80,16 +81,31 @@ From the repo root. The smoke check, as CI runs it in the image (`$SMOKE` below)
 - `ops/fetch-geoip.sh /nonexistent/dir/x.mmdb; echo $?`: an error and `1`.
 - `docker build -f apps/backend/Dockerfile -t mieru-app:t13 . && docker run --rm mieru-app:t13 python -c "$SMOKE"`: exit 0, and the code.
 
-## Test it yourself
-1. `ops/fetch-geoip.sh`: prints the URL and about 8.5 MB. Start ingest with the command from `CLAUDE.md`: `startup_complete` shows `geoip` with this month's date. Your site exists (`mieru.tools.create_site`).
-2. `curl -si -X POST localhost:8001/api/event -H 'X-Real-IP: 8.8.8.8' -A 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1' -d '{"n":"pageview","d":"<domain>","u":"https://<domain>/?utm_source=newsletter&utm_medium=email","r":"https://www.google.com/"}'`: `202`, no header; `docker compose exec redis redis-cli XRANGE events - +` shows `cc` `US`.
-3. `uv run python -m mieru.writer` in `apps/backend`: `batch_inserted rows=1`. Then `docker compose exec clickhouse clickhouse-client -u mieru --password mieru -q "SELECT country, device, browser, os, source, utm_source, utm_medium FROM mieru.events ORDER BY timestamp DESC LIMIT 1"`: `US mobile Safari iOS newsletter newsletter email`.
-4. The same post without `utm_source`: the next row's source is `Google`.
-5. Rename the file and restart ingest: a `geoip_unavailable` warning, and new events have `ZZ`. Rename it back.
-
-## Where to debug
-Written once, just before the developer's test, from the code on disk.
-
 ## Notes
+- Build, 2026-11-28: the dependencies and the mypy override for `netaddr` went in before the tests, so the test helpers import `mmdb_writer` and the tests fail on the missing behaviour, not on a missing package.
+- Tests (`test-writer`): every new test failed on the missing modules, the missing `geo=` keyword, or an assertion. Readings it fixed: `process`'s `geo` has no default, so `run_as` in `test_pipeline.py` passes `Geo()` too (one call changed); the contract test uses a mapped IP and a real iPhone Safari string instead of the privacy probe's values, so both sides' enrichment shows in its row; `build_date` is a property.
+- Built: `geo.py`, `useragent.py`, `sources.py`, the wiring, the fetch script, the image and CI steps, and the docs. `pytest` 561 passed, e2e 1 passed, ruff, format and mypy clean. The fetch script got the 2026-11 file (8,515,063 bytes); the image built from it answers `US` for `8.8.8.8`, so the C extension loads on Linux.
+- `Geo.country` passes an `ipaddress` object to the reader and catches `ValueError`, which covers a string that isn't an address, a scoped IPv6 address, and a lookup after `close()`.
+- Review fix (must-fix): it now catches `maxminddb.InvalidDatabaseError` too. A file whose metadata reads but whose search tree is corrupt opens fine, and then each lookup raised an error naming the IP: a `500`, and the IP in the traceback log. Test: `test_country_of_a_file_with_a_corrupt_search_tree_is_zz`. `pytest` 562 passed, e2e 1 passed, ruff, format and mypy clean.
+- Workflow change, 2026-11-28, the developer's choice after the build: an agent-mode task ends run 1 with a private lab over Claude's code in `docs/learn/`: the app, a data pane, a shell, Bruno and the SQL client running, a scenario per guarantee with a request, logs, a temporary `print`, `redis-cli` and `SELECT`, all proven on a stand. Specs drop "Test it yourself" and "Where to debug": the spec is for the agents and the record, and the lab is the developer's. The same day the developer cut the lab short (no code map, no `breakpoint()`) and asked for human-mode tutorials to take its shape too, plus the code they type. It goes in T13's commit, also the developer's choice, so this spec loses both sections, and criterion 8 carries its steps.
 
 ## Review
+**Reviewer, 2026-11-28:** 1 must-fix, 0 should-fix, 6 nits.
+1. [must-fix, fixed] `apps/backend/src/mieru/ingest/geo.py:44`: `country` caught only `ValueError`, so a file corrupt past its metadata raised `InvalidDatabaseError` with the IP in its message, which reached the log of a `500`. Now caught; test `test_country_of_a_file_with_a_corrupt_search_tree_is_zz`.
+2. [nit, left] `apps/backend/src/mieru/ingest/app.py:62`: the comment says the two tasks stop first on the way out; `geo.close` (line 72) now runs before them, as its own comment says.
+3. [nit, left] `apps/backend/src/mieru/ingest/app.py:73`: `build_date` runs outside `load_geo`'s fallback, so a file with an out-of-range `build_epoch` would stop the startup instead of giving `ZZ`.
+4. [nit, left] `apps/backend/Dockerfile:47`: `COPY` keeps the file's mode; a file placed by hand with mode 600 is unreadable for uid 10001. Fix: `COPY --chmod=644`.
+5. [nit, left] `ops/fetch-geoip.sh:57`: an `<out>` that is a directory gets the file inside it under its temporary name, with exit 0.
+6. [nit, left] `ops/fetch-geoip.sh:47`: any curl failure (DNS, timeout) prints "no file for <month>", and the line is printed for the second month too.
+7. [nit, left] `docs/features.json` (I3): the check's `-k "country or enrich"` doesn't select `test_useragent.py` or `test_sources.py`; `test_enrich.py` covers the rules only through `to_row`. Fix: name those two files in the check.
+
+**Lab, 2026-11-28** (proven on a stand; nothing changed in the code):
+8. [nit, left] `apps/backend/src/mieru/ingest/app.py:90` (`load_geo`): a file whose first third is corrupt still opens, logs `geoip=2026-11-01` and no warning, and every country is `ZZ`. Only CI's smoke step catches it. Fix: after opening, look up a known address and warn `geoip_unavailable` on `ZZ`. `write-path.md` and `ops/README.md` now say which failures warn and which don't.
+9. [info] DB-IP's file aliases `::ffff:0:0/96` to its IPv4 tree, so the IPv4-mapped unwrap in `Geo.country` changes nothing for it; it matters for files without the alias, such as the test files.
+10. [info] After pdb has been used in the writer, Ctrl+C opens `(Pdb)` instead of stopping it; `c` then stops it cleanly. The short lab uses `print` instead, so it no longer arises there.
+
+**Verifier, 2026-11-28: NEED_HUMAN.** 1 pass (42 passed) · 2 pass (55) · 3 pass (34) · 4 pass (103) · 5 pass (21) · 6 pass (e2e 1) · 7 pass (the 2026-11 file, `US` locally and in `mieru-app:t13`; `/nonexistent/dir` exits 1) · 8 human: in run 2 · `pytest` 562 passed, ruff, format and mypy exit 0 · I3 feature check exit 0 (68 passed) · Scope clean · Test integrity clean.
+
+**Verifier, 2026-11-28 (run 2): DONE.** 1 pass (42 passed) · 2 pass (55) · 3 pass (34) · 4 pass (103) · 5 pass (21) · 6 pass (e2e 1) · 7 pass (the 2026-11 file, 8,515,063 bytes; `US` locally and in `mieru-app:t13`; `/nonexistent/dir` exits 1) · 8 human: confirmed in run 2 · `pytest` 562 passed, ruff, format and mypy exit 0 · I3 feature check exit 0 (68 passed) · Scope clean · Test integrity clean.
+
+**Done, 2026-11-28:** the developer followed the lab against the local app and confirmed criterion 8 with `/task T13`; final verdict DONE. I3 passes.

@@ -1,12 +1,13 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
 
 import httpx
 import pytest
+import time_machine
 from alembic import command
 from alembic.config import Config
 from clickhouse_connect.driver.asyncclient import AsyncClient
@@ -15,6 +16,7 @@ from pydantic import AnyHttpUrl, PostgresDsn, RedisDsn, Secret
 from redis.asyncio import Redis
 from sqlalchemy import NullPool, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+from tests.factories import make_geoip_db
 
 from mieru.api.app import create_app as create_api_app
 from mieru.core import clock, redis
@@ -29,6 +31,12 @@ CLICKHOUSE_DIR = BACKEND_DIR / "clickhouse"
 
 TEST_DATABASE = "mieru_test"
 
+# The test country file: documentation ranges only (RFC 5737, RFC 3849). 203.0.113.0/24,
+# the privacy probe's range, stays out, so its events keep ZZ
+GEOIP_NETWORKS = {"198.51.100.0/24": "NL", "2001:db8::/32": "DE"}
+# Written while time stands here, so its build day is known: 2026-11-02
+GEOIP_BUILT = datetime(2026, 11, 2, 3, 0, tzinfo=UTC)
+
 # ClickHouse site ids for tests: each next() gives the following number. Real sites in
 # a developer's database start at 1, so a test row never looks like one of theirs
 _site_ids = count(100_000)
@@ -40,8 +48,15 @@ def with_database(url: str, database: str) -> str:
 
 
 @pytest.fixture(scope="session")
-def settings() -> Settings:
-  """The developer's settings, switched to ENV=test, Redis database 15 and mieru_test"""
+def geoip_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+  """A country file for the run: 198.51.100.0/24 is NL and 2001:db8::/32 is DE"""
+  with time_machine.travel(GEOIP_BUILT, tick=False):
+    return make_geoip_db(tmp_path_factory.mktemp("geoip") / "country.mmdb", GEOIP_NETWORKS)
+
+
+@pytest.fixture(scope="session")
+def settings(geoip_db: Path) -> Settings:
+  """The developer's settings for tests: ENV=test, Redis 15, mieru_test, the test country file"""
   base = get_settings()
   redis_url = with_database(str(base.redis_url.get_secret_value()), "15")
   database_url = with_database(str(base.database_url.get_secret_value()), TEST_DATABASE)
@@ -52,6 +67,7 @@ def settings() -> Settings:
       "redis_url": Secret(RedisDsn(redis_url)),
       "database_url": Secret(PostgresDsn(database_url)),
       "clickhouse_url": Secret(AnyHttpUrl(clickhouse_url)),
+      "geoip_db_path": geoip_db,
     }
   )
 

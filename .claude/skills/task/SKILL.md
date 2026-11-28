@@ -35,7 +35,7 @@ This file is the procedure. `docs/workflow.md` explains the same flow to people;
 ## Rules
 
 - **Two runs per task.**
-  - Run 1 ends when it's the developer's turn: testing in agent mode, the tutorial in human mode.
+  - Run 1 ends when it's the developer's turn: the lab over Claude's code in agent mode, the tutorial in human mode. Both are the private `docs/learn/<ID>-<slug>.md`.
   - Run 2 ends with the task's one commit.
   - A third run happens only after a reported problem, or a fix the developer has to type.
 - **Commits.**
@@ -46,7 +46,8 @@ This file is the procedure. `docs/workflow.md` explains the same flow to people;
 - **Docs are yours in both modes:**
   - every Markdown file the spec allows;
   - the roadmap and `docs/features.json`;
-  - the spec's Notes, Review and "Where to debug".
+  - the spec's Notes and Review;
+  - the private `docs/learn/<ID>-<slug>.md`: the tutorial in human mode, the lab in agent mode. It is gitignored: never commit it or link to it from a public file.
 
   The developer never edits docs by hand. In human mode they write everything else.
 - **Allowed files only.** If the work needs a file outside the spec's list, stop and ask.
@@ -105,14 +106,14 @@ Note progress in the spec's Notes, so an interrupted run can resume.
 6. **Verify.** Run the `verifier` subagent.
    - On FAIL, fix the cause and verify again.
    - After three FAILs in a row: record the last report in Review, keep `status: build`, and stop with its "To reach DONE" list.
-7. **Write the debug map** from the code on disk, and check every line number.
+7. **Write the lab** `docs/learn/<ID>-<slug>.md`, following `.claude/skills/task/human.md` ("Shape" and "A scenario in a lab"). The app runs in watch mode next to a data pane, a shell, Bruno and the SQL client, and each guarantee gets a scenario: the key lines of code, the Bruno request or CLI call, the log line, a temporary `print` and what it shows, the `redis-cli` or `SELECT` result, and a "Зламай". No `breakpoint()`. Prove every command and output on a stand (a scratch worktree with the uncommitted changes, its own databases), never in the developer's tree or data.
+   A bug the stand shows is fixed like a problem the developer reported: a test first, then the checks, and the `reviewer` and `verifier` again.
 8. **Fill in the Review section** in the template's compact form.
 9. **Set `status: test`.** End the run with:
    - the verdict, one line per criterion;
    - the nits, numbered;
-   - the "Test it yourself" steps;
-   - the debug map, one line per place;
-   - "Review the diff in Cursor and test it. Works: `/task <ID>`. A problem: `/task <ID> <what's wrong>`. To apply a nit: `/task <ID> apply nit 2`."
+   - the lab's path, and its scenarios, one line each;
+   - "Your turn: follow `docs/learn/<ID>-<slug>.md` against the running app, and review the diff in Cursor. Works: `/task <ID>`. A problem: `/task <ID> <what's wrong>`. To apply a nit: `/task <ID> apply nit 2`."
 
    If a `human:` criterion needs evidence only the developer can produce (server output, say), list its commands and ask for their output with `/task <ID>`.
 
@@ -120,7 +121,7 @@ Note progress in the spec's Notes, so an interrupted run can resume.
 
 1. **Write `docs/learn/<ID>-<slug>.md`** following `.claude/skills/task/human.md`. It is private and gitignored: never commit it or link to it.
 2. **Don't touch the task's code, config, migrations, tests or docs.** The docs are written in run 2, from the developer's code.
-3. **End the run:** "Your turn: follow `docs/learn/<ID>-<slug>.md`, and don't commit. When its Definition of done passes, run `/task <ID>`."
+3. **End the run:** "Your turn: follow `docs/learn/<ID>-<slug>.md`, and don't commit. When its cleanup and its final test run are clean, run `/task <ID>`."
 
 ## Run 2
 
@@ -131,7 +132,7 @@ Running `/task <ID>` now means "I tested it and it works". It also confirms the 
 - **Evidence** (pasted output): keep it for Review, and go on.
 - **A request** ("apply nit 2"): apply it, and go on.
 - **A problem:**
-  - Agent mode: reproduce it in a test, fix it, and run the checks. Then run the `reviewer` (if the fix is more than a few lines) and the `verifier`.
+  - Agent mode: reproduce it in a test, fix it, and run the checks. Then run the `reviewer` (if the fix is more than a few lines) and the `verifier`. Update a scenario in the lab whose output the fix changes; the lab has no Troubleshooting section.
   - Human mode, a small fix (a few lines in one function, no design change): apply it, and explain it in a "Виправ" entry.
   - Human mode, a bigger fix: write a "Виправ" entry with the exact fix for the developer to type.
 
@@ -147,7 +148,6 @@ Running `/task <ID>` now means "I tested it and it works". It also confirms the 
    - **Otherwise:** add a "Виправ" entry for the developer: the problem, why it matters, and the exact fix to type. Then record the review, keep `status: build`, and stop: "Your turn: Виправ <N>-<M>, then `/task <ID>`."
 
    Nits go into Review and are not applied.
-5. **Write the debug map** from the developer's code, and check every line number.
 
 ### Finish
 
@@ -155,7 +155,7 @@ Running `/task <ID>` now means "I tested it and it works". It also confirms the 
    - If the tree changed since the last verdict, run the `verifier` again, and tell it the developer has confirmed the `human:` criteria.
    - If it didn't change, the last verdict stands. It counts as DONE when it was DONE, or was NEED_HUMAN only for things the developer has now confirmed or supplied.
    - Otherwise: record it, keep the status, and stop with "To reach DONE".
-2. **Update the debug map's line numbers** if the code moved.
+2. **Update the lab's line numbers** (agent mode) in `docs/learn/<ID>-<slug>.md` if a fix moved the code.
 3. **Flip `passes` to `true`** in `docs/features.json`, only for features whose check the verifier ran and saw exit 0.
 4. **Close the task:**
    - Set `status: done`.

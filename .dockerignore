@@ -6,6 +6,7 @@
 !apps/backend/alembic.ini
 !apps/backend/migrations/
 !apps/backend/clickhouse/
+!apps/backend/data/dbip-country-lite.mmdb
 !apps/tracker/package.json
 !apps/tracker/pnpm-lock.yaml
 !apps/tracker/build.mjs

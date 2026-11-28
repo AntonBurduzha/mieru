@@ -12,6 +12,7 @@ dependencies = [
     "asyncpg>=0.32.0",
     "clickhouse-connect[async]>=1.11.0",
     "fastapi[standard]>=0.162.0",
+    "maxminddb>=3.3.0",
     "pydantic-settings>=2.16.1",
     "redis>=8.1.0",
     "sqlalchemy[asyncio]>=2.1.6",
@@ -27,6 +28,7 @@ build-backend = "uv_build"
 dev = [
     "httpx>=0.28.1",
     "hypothesis>=6.170.15",
+    "mmdb-writer>=0.2.7",
     "mypy>=2.4.0",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
@@ -62,6 +64,11 @@ plugins = ["pydantic.mypy"]
 # tests/integration/api/test_health.py is tests.integration.api.test_health
 mypy_path = ["src", "."]
 explicit_package_bases = true
+
+# netaddr ships no type hints; only the test helper that writes geo databases imports it
+[[tool.mypy.overrides]]
+module = ["netaddr", "netaddr.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

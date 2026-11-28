@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 
+import maxminddb
 import structlog
 from fastapi import FastAPI
 
@@ -14,6 +15,7 @@ from mieru.db.session import make_engine, make_sessionmaker
 from mieru.ingest.bots import spam_domains
 from mieru.ingest.counters import Counters, report, report_forever
 from mieru.ingest.delivery import Delivery
+from mieru.ingest.geo import Geo, open_geo
 from mieru.ingest.refresh import REFRESH_TIMEOUT_S, refresh_forever, refresh_once
 from mieru.ingest.routes import router
 from mieru.ingest.salts import SaltCache
@@ -65,6 +67,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     stack.push_async_callback(stop, asyncio.create_task(report_forever(app.state.counters)))
 
     spam = await asyncio.to_thread(spam_domains)
+    app.state.geo = await load_geo(settings.geoip_db_path)
+    # Closed first on the way out, once requests have stopped. A late lookup would get ZZ
+    stack.callback(app.state.geo.close)
+    built = app.state.geo.build_date
     app.state.tracker = await asyncio.to_thread(load_tracker, app.state.tracker_path)
     if app.state.tracker is None:
       # Events never need the script: a missing build costs /js/p.js, not collection
@@ -75,9 +81,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
       version=settings.git_sha,
       sites=len(app.state.sites),
       spam_domains=len(spam),
+      geoip=built.isoformat() if built is not None else None,
     )
     yield
   log.info("shutdown_complete")
+
+
+async def load_geo(path: Path) -> Geo:
+  """Open the country file; without a usable one, warn and give a Geo that answers ZZ."""
+  try:
+    return await asyncio.to_thread(open_geo, path)
+  # ValueError: maxminddb without its C extension refuses MODE_MMAP_EXT
+  except (OSError, ValueError, maxminddb.InvalidDatabaseError) as exc:
+    # Events never need the country: a missing file costs the countries, not collection
+    log.warning("geoip_unavailable", path=str(path), error_type=type(exc).__name__)
+    return Geo()
 
 
 def create_app(settings: Settings | None = None, *, tracker_path: Path = TRACKER_PATH) -> FastAPI:

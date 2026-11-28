@@ -4,6 +4,8 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict
 
 from mieru.ingest.stream import StreamEntry
+from mieru.writer.sources import classify_source
+from mieru.writer.useragent import parse_user_agent
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -38,6 +40,9 @@ def to_row(entry: StreamEntry) -> EventRow:
   # Whole milliseconds, added as an integer: no float rounding
   timestamp = EPOCH + timedelta(milliseconds=entry.ts)
   hostname, pathname = split_url(entry.u)
+  # Each event's own source until T14 copies the session's first one onto every event
+  source = classify_source(entry.u, entry.r)
+  agent = parse_user_agent(entry.ua)
   return EventRow(
     site_id=entry.site_id,
     timestamp=timestamp,
@@ -48,16 +53,16 @@ def to_row(entry: StreamEntry) -> EventRow:
     session_start=timestamp,
     hostname=hostname,
     pathname=pathname,
-    # Source, UTM tags, device, browser and OS come with T13
-    source="",
+    source=source.source,
     referrer=entry.r,
-    utm_source="",
-    utm_medium="",
-    utm_campaign="",
+    utm_source=source.utm_source,
+    utm_medium=source.utm_medium,
+    utm_campaign=source.utm_campaign,
+    # Looked up by ingest, the one process that sees the IP
     country=entry.cc,
-    device="",
-    browser="",
-    os="",
+    device=agent.device,
+    browser=agent.browser,
+    os=agent.os,
     props=entry.p,
   )
 

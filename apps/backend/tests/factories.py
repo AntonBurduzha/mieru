@@ -1,8 +1,11 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from itertools import count
+from pathlib import Path
 from uuid import uuid4
 
 from clickhouse_connect.driver.asyncclient import AsyncClient
+from mmdb_writer import MMDBWriter
+from netaddr import IPSet
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mieru.core import clock
@@ -107,3 +110,16 @@ def make_entry(site_id: int, **overrides: object) -> StreamEntry:
     "p": {},
   }
   return StreamEntry.model_validate(fields | overrides)
+
+
+def make_geoip_db(path: Path, networks: Mapping[str, str]) -> Path:
+  """A country database shaped like DB-IP's: IPv6, with IPv4 inside; returns its path.
+
+  Each CIDR in networks maps to {"country": {"iso_code": code}}. The writer stamps the
+  build time from time.time(), so a test that freezes time knows the file's build day.
+  """
+  writer = MMDBWriter(ip_version=6, database_type="DBIP-Country-Lite", ipv4_compatible=True)
+  for cidr, code in networks.items():
+    writer.insert_network(IPSet([cidr]), {"country": {"iso_code": code}})
+  writer.to_db_file(str(path))
+  return path

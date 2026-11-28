@@ -1,18 +1,23 @@
 import json
 import uuid
+from collections.abc import Iterator
 from contextlib import suppress
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Literal
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from tests.factories import make_geoip_db
 
 from mieru.core.errors import InvalidEvent
+from mieru.ingest.geo import Geo, open_geo
 from mieru.ingest.pipeline import (
   MAX_BODY_BYTES,
   Accepted,
   Dropped,
+  DropReason,
   IngestEvent,
   parse_event,
   process,
@@ -28,6 +33,8 @@ SALTS = {YESTERDAY: b"y" * 16, TODAY: b"t" * 16, TODAY + timedelta(days=1): b"n"
 SITE = CachedSite(id=7, org_id=uuid.uuid4(), domain="example.com", status="active")
 IP = "203.0.113.7"
 UA = "Mozilla/5.0 Firefox/140.0"
+# No country file: every lookup gives ZZ
+NO_GEO = Geo()
 
 
 def body(**fields: object) -> bytes:
@@ -43,12 +50,13 @@ def run(
   now: datetime = NOON,
   site: CachedSite = SITE,
   salts: dict[date, bytes] = SALTS,
+  geo: Geo = NO_GEO,
 ) -> Accepted | Dropped:
-  """process() with caches that hold one site and the given salts."""
+  """process() with caches that hold one site and the given salts, and no country file."""
   site_cache, salt_cache = SiteCache(), SaltCache()
   site_cache.replace([site])
   salt_cache.replace(salts)
-  return process(event, sites=site_cache, salts=salt_cache, ip=IP, user_agent=UA, now=now)
+  return process(event, sites=site_cache, salts=salt_cache, geo=geo, ip=IP, user_agent=UA, now=now)
 
 
 # Parsing and limits
@@ -237,7 +245,15 @@ def run_as(
   site_cache, salt_cache = SiteCache(), SaltCache()
   site_cache.replace([site])
   salt_cache.replace(salts)
-  return process(event, sites=site_cache, salts=salt_cache, ip=IP, user_agent=user_agent, now=NOON)
+  return process(
+    event,
+    sites=site_cache,
+    salts=salt_cache,
+    geo=NO_GEO,
+    ip=IP,
+    user_agent=user_agent,
+    now=NOON,
+  )
 
 
 @pytest.mark.parametrize("user_agent", ["", GOOGLEBOT, CURL], ids=["empty", "googlebot", "curl"])
@@ -294,3 +310,59 @@ def test_a_site_without_its_own_limit_is_accepted_at_6000_per_minute() -> None:
   result = run(parse_event(body()))
   assert isinstance(result, Accepted)
   assert result.rate_limit_per_min == 6000
+
+
+# The country, looked up from the IP for kept events only
+
+
+@pytest.fixture
+def geo(tmp_path: Path) -> Iterator[Geo]:
+  """A country file that maps the test's IP to NL"""
+  geo = open_geo(make_geoip_db(tmp_path / "country.mmdb", {"203.0.113.0/24": "NL"}))
+  yield geo
+  geo.close()
+
+
+def test_country_of_an_accepted_event_comes_from_geo(geo: Geo) -> None:
+  result = run(parse_event(body()), geo=geo)
+  assert isinstance(result, Accepted)
+  assert result.entry.cc == "NL"
+
+
+def test_country_is_zz_when_geo_has_no_file() -> None:
+  result = run(parse_event(body()), geo=Geo())
+  assert isinstance(result, Accepted)
+  assert result.entry.cc == "ZZ"
+
+
+@pytest.mark.parametrize(
+  ("fields", "user_agent", "salts", "reason"),
+  [
+    ({"d": "nope.example"}, UA, SALTS, "unknown_site"),
+    ({}, CURL, SALTS, "bot"),
+    ({"r": SPAM_REFERRER}, UA, SALTS, "spam_referrer"),
+    ({}, UA, {YESTERDAY: SALTS[YESTERDAY]}, "no_salt"),
+  ],
+  ids=["unknown_site", "bot", "spam_referrer", "no_salt"],
+)
+def test_country_lookup_leaves_a_dropped_event_dropped(
+  geo: Geo,
+  fields: dict[str, object],
+  user_agent: str,
+  salts: dict[date, bytes],
+  reason: DropReason,
+) -> None:
+  # From an IP the file maps: the lookup changes nothing about what is dropped, or why
+  site_cache, salt_cache = SiteCache(), SaltCache()
+  site_cache.replace([SITE])
+  salt_cache.replace(salts)
+  result = process(
+    parse_event(body(**fields)),
+    sites=site_cache,
+    salts=salt_cache,
+    geo=geo,
+    ip=IP,
+    user_agent=user_agent,
+    now=NOON,
+  )
+  assert result == Dropped(reason)

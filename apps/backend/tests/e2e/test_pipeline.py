@@ -22,7 +22,8 @@ CHROME = (
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)"
   " Chrome/131.0.0.0 Safari/537.36"
 )
-IP = "203.0.113.10"  # a documentation range, never a real visitor
+# A documentation range, never a real visitor; the test country file maps it to NL
+IP = "198.51.100.10"
 REFERRER = "https://news.example/"
 
 
@@ -67,8 +68,8 @@ async def test_tracker_events_reach_clickhouse(
     ch = await clickhouse.client()
     result = await ch.query(
       "SELECT name, pathname, props, hostname, referrer, country, visitor_id,"
-      " toUnixTimestamp(timestamp) FROM events WHERE site_id = {site_id:UInt32}"
-      " ORDER BY name, pathname",
+      " toUnixTimestamp(timestamp), browser, os, device, source, utm_source, utm_medium,"
+      " utm_campaign FROM events WHERE site_id = {site_id:UInt32} ORDER BY name, pathname",
       parameters={"site_id": live_site.id},
     )
   finally:
@@ -83,7 +84,9 @@ async def test_tracker_events_reach_clickhouse(
     ("signup", "/pricing", {"plan": "pro", "seats": "3"}),
   ]
   # The driver reads a FixedString column as bytes
-  assert {(row[3], row[4], row[5]) for row in rows} == {(domain, REFERRER, b"ZZ")}
+  assert {(row[3], row[4], row[5]) for row in rows} == {(domain, REFERRER, b"NL")}
+  # Chrome on a Mac, from news.example, with no UTM tags in any of the URLs
+  assert {row[8:] for row in rows} == {("Chrome", "macOS", "desktop", "news.example", "", "", "")}
   # One browser on one IP, on one day: one visitor
   visitor_ids = {row[6] for row in rows}
   assert len(visitor_ids) == 1

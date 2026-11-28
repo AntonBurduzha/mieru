@@ -16,7 +16,7 @@ allowed-tools: Read, Grep, Glob, Bash(git status *), Bash(git branch *), Bash(gi
 1. **Tasks in progress.** In `docs/roadmap.md`, read the Now block (Next, Open questions) and the task tables. For each task in status `spec`, `build` or `test`, say what it waits on and the command to run:
    - `spec`: the developer's approval. `/task <ID>`.
    - `build`, agent mode: an interrupted build. `/task <ID>` resumes it.
-   - `build`, human mode: the developer working through the tutorial. `/task <ID>` once its Definition of done passes.
+   - `build`, human mode: the developer working through the tutorial. `/task <ID>` once its cleanup and final test run are clean.
    - `test`: the developer's test. `/task <ID>`, or `/task <ID> <what's wrong>`.
 2. **Open PRs:** `gh pr list --state open --limit 5`. An open task PR waits on CI and the merge. Skip this quietly if `gh` isn't logged in.
 3. **The next task:** the Now block's Next. Check that its dependencies are `done`. If they aren't, name the first `todo` task whose dependencies are all done.
