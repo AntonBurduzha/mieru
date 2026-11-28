@@ -53,7 +53,7 @@
     "scope": "mvp",
     "task": "T13",
     "check": "uv run --directory apps/backend pytest tests/unit/ingest tests/unit/writer -k \"country or enrich\"",
-    "passes": false
+    "passes": true
   },
   {
     "id": "I4",

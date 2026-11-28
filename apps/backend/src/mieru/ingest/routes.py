@@ -47,6 +47,7 @@ async def event(request: Request) -> Response:
     parse_event(body),
     sites=state.sites,
     salts=state.salts,
+    geo=state.geo,
     ip=client_ip(request),
     user_agent=request.headers.get("user-agent", ""),
     now=now,

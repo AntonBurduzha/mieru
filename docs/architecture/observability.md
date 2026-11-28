@@ -10,7 +10,7 @@ Mieru is itself a monitoring product, so its own pipeline has to be visible.
 - An external uptime check on both domains.
 - A disk alert at 70%.
 
-**Ingest's log lines (T12).** Until OpenTelemetry, the drops are visible only in the logs. None of these lines holds an IP, a user agent or a referrer.
+**Ingest's log lines (T12, T13).** Until OpenTelemetry, the drops are visible only in the logs. None of these lines holds an IP, a user agent or a referrer.
 
 | Event | Fields | When |
 |---|---|---|
@@ -20,7 +20,8 @@ Mieru is itself a monitoring product, so its own pipeline has to be visible.
 | `fallback_drained` | `events` | The queue is empty again, and that many held events are in the stream |
 | `fallback_lost` | `events` | At shutdown, the held events the last drain couldn't write in 5 s |
 | `delivery_failed` | `error_type` | The once-a-second stream check and drain failed on something other than a Redis error. The loop goes on |
-| `startup_complete` | `sites`, `spam_domains` | The caches, the spam list and the script are loaded |
+| `startup_complete` | `sites`, `spam_domains`, `geoip` (the country file's build date, or null) | The caches, the spam list, the country file and the script are loaded |
+| `geoip_unavailable` | `path`, `error_type` | At startup, a warning: the country file is missing or isn't one. Ingest serves, and every country is `ZZ` |
 
 **After MVP:** each service sends metrics, traces and logs over OpenTelemetry to a Grafana Alloy container. Alloy forwards them, together with container logs and host metrics, to Grafana Cloud's free tier. The table below is the target for that stage. The stream age row is already covered in the MVP by the health endpoint.
 

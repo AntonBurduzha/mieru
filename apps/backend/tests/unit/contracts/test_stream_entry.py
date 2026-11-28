@@ -2,8 +2,12 @@
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID
 
+from tests.factories import make_geoip_db
+
+from mieru.ingest.geo import open_geo
 from mieru.ingest.pipeline import Accepted, parse_event, process
 from mieru.ingest.salts import SaltCache
 from mieru.ingest.site_cache import CachedSite, SiteCache
@@ -14,11 +18,15 @@ from mieru.writer.enrich import EventRow
 ORG_ID = UUID("0b9f4f9e-8d1c-4a55-9f0a-6f4f2f1b2c3d")
 NOW = datetime(2026, 11, 21, 12, 30, 5, 250_000, tzinfo=UTC)
 SALT = bytes(range(16))
-IP = "203.0.113.77"
-UA = "MieruPrivacyProbe/1.0"
+IP = "198.51.100.77"  # a documentation range; the test's own country file maps it to NL
+UA = (
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15"
+  " (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
+)
 
 
-def test_an_entry_from_ingest_becomes_the_expected_row() -> None:
+def test_an_entry_from_ingest_becomes_the_expected_row(tmp_path: Path) -> None:
+  geo = open_geo(make_geoip_db(tmp_path / "country.mmdb", {"198.51.100.0/24": "NL"}))
   sites = SiteCache()
   sites.replace([CachedSite(id=7, org_id=ORG_ID, domain="example.com", status="active")])
   salts = SaltCache()
@@ -26,18 +34,22 @@ def test_an_entry_from_ingest_becomes_the_expected_row() -> None:
   body = {
     "n": "signup",
     "d": "www.example.com",
-    "u": "https://example.com/pricing?utm_source=hn",
+    "u": "https://example.com/pricing?utm_source=hn&utm_campaign=launch",
     "r": "https://news.ycombinator.com/",
     "p": {"plan": "pro"},
   }
-  result = process(
-    parse_event(json.dumps(body).encode()),
-    sites=sites,
-    salts=salts,
-    ip=IP,
-    user_agent=UA,
-    now=NOW,
-  )
+  try:
+    result = process(
+      parse_event(json.dumps(body).encode()),
+      sites=sites,
+      salts=salts,
+      geo=geo,
+      ip=IP,
+      user_agent=UA,
+      now=NOW,
+    )
+  finally:
+    geo.close()
   assert isinstance(result, Accepted)
 
   batch = build_batch([("1795264205250-0", result.entry.to_fields())])
@@ -53,15 +65,16 @@ def test_an_entry_from_ingest_becomes_the_expected_row() -> None:
       session_start=NOW,
       hostname="example.com",
       pathname="/pricing",
-      source="",
+      # utm_source wins over the referrer
+      source="hn",
       referrer="https://news.ycombinator.com/",
-      utm_source="",
+      utm_source="hn",
       utm_medium="",
-      utm_campaign="",
-      country="ZZ",
-      device="",
-      browser="",
-      os="",
+      utm_campaign="launch",
+      country="NL",
+      device="mobile",
+      browser="Safari",
+      os="iOS",
       props={"plan": "pro"},
     ),
   )

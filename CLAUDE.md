@@ -24,7 +24,7 @@ Monorepo: `apps/backend` (Python 3.13, uv, FastAPI, package `mieru` under `src/`
 - Public files never link to private ones (`docs/learn/`, `CLAUDE.local.md`).
 
 ## Working on a task
-A task runs through `/task` in two runs. Run 1 writes the spec in `docs/tasks/T<NN>-<slug>.md`, gets it approved, then builds it (agent mode) or writes the private tutorial (human mode). Run 2, after the developer's test, checks, fixes and makes the task's one commit.
+A task runs through `/task` in two runs. Run 1 writes the spec in `docs/tasks/T<NN>-<slug>.md`, gets it approved, then builds it and writes a private debug lab over the code (agent mode), or writes the private tutorial (human mode). Run 2, after the developer's test, checks, fixes and makes the task's one commit.
 - Edit only the files the spec allows. Tests come first.
 - The spec is committed when it's approved. Nothing else is committed until run 2.
 - Markdown docs are Claude's job in both modes. The developer never edits docs or commits by hand.
@@ -45,6 +45,7 @@ From `apps/backend`:
 
 From the repo root:
 - `docker compose up -d`: Postgres, Redis, ClickHouse
+- `ops/fetch-geoip.sh`: the country database into `apps/backend/data/` (gitignored), for local runs and image builds; without it every country is `ZZ`
 - `pnpm --dir apps/tracker test`: builds the tracker within its 1 KB budget, then the Playwright tests (once: `pnpm --dir apps/tracker install && pnpm --dir apps/tracker exec playwright install chromium`)
 - `pnpm --dir apps/tracker dev`: the tracker's fixture pages on port 5179, printing each event
 

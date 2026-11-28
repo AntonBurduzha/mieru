@@ -8,7 +8,7 @@ depends: []            # task ids, e.g. [T05]
 branch: t<nn>-<slug>
 ---
 
-<!-- Keep the spec under 150 lines, plus at most about 30 for Review. It is public: write it in English, with no links to private files. -->
+<!-- Keep the spec under 150 lines, plus at most about 30 for Review. It is public: write it in English, with no links to private files. It is for the agents and the record. The developer's hands-on walkthrough, the tutorial or the lab, is the private docs/learn/T<NN>-<slug>.md. -->
 
 # T<NN> <title>
 
@@ -51,22 +51,6 @@ The verifier always runs:
 - the scope and test-integrity checks.
 
 List here only what else proves this task, as commands run from the repo root, each with the output that proves it. If nothing else is needed, write "Nothing beyond the standard checks."
-
-## Test it yourself
-Up to five steps for the developer to follow before run 2, each with what they should see. Prefer the real app over tests: a `curl`, a page, a log line.
-
-## Where to debug
-Written once, just before the developer's test, from the code on disk. List three to five places where this task's behaviour is decided, the riskiest first:
-- input boundaries;
-- branches that choose behaviour;
-- I/O adapters;
-- concurrency.
-
-Skip trivial glue. Each trigger must really reach the line. How to use the debugger: `docs/workflow.md`, "Debugging".
-
-| What it decides | Where | Reach it with | Look at |
-|---|---|---|---|
-| <one phrase> | `apps/backend/src/mieru/<module>.py:<line>` (`<function>`) | the Cursor config `<api / ingest / pytest: -k>` and `<a curl, page or test>` | the values to inspect and what you expect; how a bug here shows from outside |
 
 ## Notes
 Decisions made during the build that matter only to this task, and open questions, one or two lines each. A decision that outlives the task goes to `docs/architecture/decisions.md`.

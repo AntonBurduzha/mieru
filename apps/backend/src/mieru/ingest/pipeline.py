@@ -6,13 +6,13 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, Valida
 
 from mieru.core.errors import InvalidEvent
 from mieru.ingest.bots import is_bot, is_spam_referrer, spam_domains
+from mieru.ingest.geo import Geo
 from mieru.ingest.salts import SaltCache
 from mieru.ingest.site_cache import SiteCache
 from mieru.ingest.stream import StreamEntry
 from mieru.ingest.visitor import visitor_id
 
 MAX_BODY_BYTES = 8192
-UNKNOWN_COUNTRY = "ZZ"
 
 DropReason = Literal[
   "unknown_site",
@@ -79,11 +79,15 @@ def process(
   *,
   sites: SiteCache,
   salts: SaltCache,
+  geo: Geo,
   ip: str,
   user_agent: str,
   now: datetime,
 ) -> Accepted | Dropped:
-  """Decide what happens to a valid event: the stream entry to append, or why it's dropped."""
+  """Decide what happens to a valid event: the stream entry to append, or why it's dropped.
+
+  The IP is read here for the visitor id and the country, and goes no further.
+  """
   site = sites.get(event.d)
   if site is None:
     return Dropped("unknown_site")
@@ -115,7 +119,8 @@ def process(
     ua=user_agent,
     vid=vid,
     pvid=pvid,
-    cc=UNKNOWN_COUNTRY,
+    # Only a kept event pays for the lookup
+    cc=geo.country(ip),
     p=event.p,
   )
   return Accepted(entry, rate_limit_per_min=site.rate_limit_per_min)

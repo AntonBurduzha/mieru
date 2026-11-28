@@ -42,6 +42,9 @@ COPY --from=build /app/.venv /app/.venv
 COPY apps/backend/alembic.ini ./
 COPY apps/backend/migrations ./migrations
 COPY apps/backend/clickhouse ./clickhouse
+# The country database, at GEOIP_DB_PATH's default (data/... from /app). ops/fetch-geoip.sh
+# downloads it first; CI runs it before every build, so a build without it fails here
+COPY apps/backend/data/dbip-country-lite.mmdb ./data/dbip-country-lite.mmdb
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
 USER 10001:10001
 EXPOSE 8000 8001

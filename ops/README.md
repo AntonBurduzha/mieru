@@ -202,3 +202,17 @@ uv run --directory apps/backend pytest tests/unit/ingest/test_bots.py
 
 The deploy ships it with the image, and each ingest reads it once at startup: `startup_complete` logs `spam_domains`.
 
+
+## 14. The country database
+
+Ingest sets each event's country from DB-IP's free "IP to Country Lite" file ([decision 51](../docs/architecture/decisions.md)). The image carries it at `/app/data/dbip-country-lite.mmdb`: CI runs `ops/fetch-geoip.sh` before every image build, which downloads the current month's file, or the month before's early in a month. So each deploy brings the file of its build, and a rollback brings its own back. There is nothing to refresh on the server; a month without a merge still gets a new file with the monthly Dependabot PR.
+
+Check which file each ingest loaded:
+
+```bash
+docker compose -f compose.prod.yaml logs ingest-1 ingest-2 | grep -E 'startup_complete|geoip_unavailable'
+```
+
+`startup_complete` logs `geoip` as the file's build date. A `geoip_unavailable` warning (`path`, `error_type`) means the file is missing or isn't a MaxMind DB: ingest still serves, and every country is `ZZ` until an image with a good file is deployed. A file corrupt past its header raises no warning and gives `ZZ` for every lookup; CI's smoke step keeps such an image from being published, and on a running server it shows as countries that are all `ZZ`. When db-ip.com is down, the CI step fails and nothing is published; run the job again later.
+
+The data is under CC BY 4.0, which asks for credit where it is shown: "IP Geolocation by DB-IP" with a link to <https://db-ip.com>, under the dashboard's countries panel (T22) and in the README.

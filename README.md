@@ -14,6 +14,7 @@ You need Docker, [uv](https://docs.astral.sh/uv/) and Git.
 ```bash
 cp .env.example .env
 docker compose up -d                    # Postgres, Redis, ClickHouse
+ops/fetch-geoip.sh                      # the country database; without it every country is ZZ
 cd apps/backend
 uv sync
 uv run alembic upgrade head             # the Postgres tables
@@ -36,6 +37,7 @@ uv run python -m mieru.tools.create_site --org-name Me --domain example.com --ti
 `compose.prod.yaml` is the stack the server runs: Caddy with TLS in front of two ingest replicas, the api, the writer, the worker, Postgres, Redis and ClickHouse. On a Mac it runs on `localhost`, where Caddy signs its own certificates (ports 80 and 443 must be free):
 
 ```bash
+ops/fetch-geoip.sh                      # the image carries the country database
 docker build -f apps/backend/Dockerfile --build-arg GIT_SHA=$(git rev-parse HEAD) \
   -t ghcr.io/antonburduzha/mieru-app:local .   # builds the tracker too
 prod() { docker compose -f compose.prod.yaml --env-file ops/rehearsal.env "$@"; }
@@ -76,6 +78,10 @@ prod down                                       # keeps the volumes; prod down -
 - [Conventions](docs/conventions.md): layout, names, code style, testing, security
 - [Roadmap](docs/roadmap.md): what's being built now and next
 - [Feature checklist](docs/features.json)
+
+## Data
+
+Countries come from [IP Geolocation by DB-IP](https://db-ip.com), the free "IP to Country Lite" database, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The referrer spam list is Matomo's public-domain [`referrer-spam-list`](https://github.com/matomo-org/referrer-spam-list).
 
 ## How work is done
 

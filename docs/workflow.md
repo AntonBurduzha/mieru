@@ -84,12 +84,12 @@ flowchart TD
     G1 -- "changes" --> SPEC
     G1 -- "approve" --> BR["Branch t07-slug, spec committed<br/>status: build"]
     BR --> MODE{"Mode"}
-    MODE -- "agent" --> BUILD["Failing tests, code, docs,<br/>review and fixes, verify, debug map"]
-    BUILD --> TEST["status: test<br/>you review the diff in Cursor and test it"]
+    MODE -- "agent" --> BUILD["Failing tests, code, docs,<br/>review and fixes, verify, private lab"]
+    BUILD --> TEST["status: test<br/>you follow the lab and review the diff in Cursor"]
     TEST -- "a problem:<br/>/task T07 what's wrong" --> FIXP["Claude fixes it"]
     FIXP --> TEST
     MODE -- "human" --> TUT["Claude writes the private tutorial"]
-    TUT --> YOU["You build it and pass<br/>its Definition of done"]
+    TUT --> YOU["You build it and pass<br/>its final test run"]
     TEST -- "it works" --> R2["/task T07 (run 2)"]
     YOU --> R2
     R2 -- "human mode" --> HC["Claude writes the docs, reviews and verifies,<br/>applies small fixes"]
@@ -102,7 +102,7 @@ flowchart TD
 
 **You run `/task` twice per task.**
 - **Run 1** writes the spec and asks you to approve it in the same session. While the question waits, you can edit the spec in Cursor.
-  - In agent mode, it then builds everything and stops for your test.
+  - In agent mode, it then builds everything, writes your lab, and stops for your test.
   - In human mode, it writes your tutorial and stops.
 - **Run 2** means "I tested it and it works". It finishes the checks, fixes what matters, makes the task's one commit, and gives you the push line.
 - **A third run** happens only when you report a problem, or a review finding needs you to type the fix.
@@ -113,8 +113,8 @@ flowchart TD
 |---|---|---|
 | `todo` | Not started | `/task <ID>` |
 | `spec` | The spec waits for your approval (gate 1) | Answer the question. If the session ended, `/task <ID>` asks again |
-| `build` | Agent mode: Claude is building. Human mode: you're following the tutorial | Agent: wait (`/task <ID>` resumes an interrupted build). Human: `/task <ID>` once the tutorial's Definition of done passes |
-| `test` | Agent mode: built, reviewed and verified; it waits for your test | `/task <ID>` if it works, `/task <ID> <what's wrong>` if not |
+| `build` | Agent mode: Claude is building. Human mode: you're following the tutorial | Agent: wait (`/task <ID>` resumes an interrupted build). Human: `/task <ID>` once the tutorial's cleanup and final test run are clean |
+| `test` | Agent mode: built, reviewed and verified; it waits for your test with the lab | `/task <ID>` if it works, `/task <ID> <what's wrong>` if not |
 | `done` | Set in the task's commit; true once merged | Push, open the PR, merge, then `/task <next>` |
 
 Each run picks up from the status, so it's safe to stop and come back the next day.
@@ -138,7 +138,7 @@ Each run picks up from the status, so it's safe to stop and come back the next d
 
 | Part | Role |
 |---|---|
-| `skills/task/` | The `/task` procedure, the spec template, and the private human-mode tutorial template |
+| `skills/task/` | The `/task` procedure, the spec template, and the private template for the human-mode tutorial and the agent-mode lab |
 | `skills/commit/` | Committing: one commit per run, message rules, what never gets committed, the PR description |
 | `agents/test-writer.md` | Writes the failing tests from the spec; never touches the implementation |
 | `agents/reviewer.md` | Reviews the changes against the spec in a fresh context; can't edit files |
@@ -156,7 +156,7 @@ Each run picks up from the status, so it's safe to stop and come back the next d
 | Who writes the code | Claude, test-first, inside the spec's allowed files | You, from a step-by-step tutorial with copy-paste code and explanations |
 | Who writes the docs | Claude | Claude, in run 2, from your code |
 | Review fixes | Claude applies must-fix and should-fix findings before your test | Claude applies the small ones in run 2 and explains each one in a "Виправ" entry; bigger ones come back to you |
-| What you get besides the spec | The build, ready to test, with a debug map | A private tutorial in `docs/learn/` (gitignored), with "try it yourself" blocks, experiments, questions and talking points |
+| What you get besides the spec | The build, ready to test, and a private lab in `docs/learn/` (gitignored): the app, a data pane and a shell running, and a scenario per guarantee with a Bruno request, log lines, a temporary `print`, `redis-cli` and SQL, every output proven on a copy of the repo | A private tutorial in `docs/learn/` (gitignored), shaped like the lab: a step per guarantee with the code you type, its explanation and its proof in the running app, plus "try it yourself" blocks, experiments, questions and talking points |
 | Your time | Approve, then test | One or two evenings |
 | Pick it for | Glue, CRUD, React, ops automation, anything you already know | The parts you must be able to explain and defend: the pipeline, the data model, auth, infrastructure |
 
@@ -174,7 +174,7 @@ Approve only when every line holds:
 - [ ] **Interfaces:** the names match [conventions.md](conventions.md) section 5, and new names are worth keeping.
 - [ ] **Criteria:** each one is observable, and ends with an `auto:` command that would fail if the criterion were broken, or with `human:` steps.
 - [ ] **Proof of done:** it proves the criteria, not just "the tests pass".
-- [ ] **Test it yourself:** you could do it in five minutes.
+- [ ] **Human criteria:** each `human:` criterion has steps you could follow in five minutes. The full walkthrough comes later, in your private doc.
 - [ ] **Decisions:** nothing contradicts the architecture or the conventions. A spec that changes a decision says so, and the decision gets updated in the same PR.
 - [ ] **Size:** an agent task fits in about 300 changed lines, a human task in one or two evenings. Otherwise, split it.
 
@@ -253,7 +253,7 @@ Nothing here depends on Claude Code. The spec is the contract, and the commands 
 
 ## 10. Debugging
 
-Every spec has a "Where to debug" table, written before you test. It lists three to five places where the task's behaviour is decided, each with a `file:line`, a trigger that reaches it, and what to look at. Start there.
+Every task's private doc in `docs/learn/` (the lab in agent mode, the tutorial in human mode) walks the running app guarantee by guarantee: the request that reaches each place where the task's behaviour is decided, a temporary `print` there, and what it shows. Start there. Specs up to T12 list those places, each with a `file:line`, in their "Where to debug" section.
 
 **In Cursor.** `.vscode/launch.json` holds seven configs.
 1. Select the interpreter `apps/backend/.venv/bin/python` once (Command Palette, "Python: Select Interpreter").

@@ -46,6 +46,7 @@ mieru/
 │   ├── server.env.example    # names of the variables in the server's .env
 │   ├── bootstrap.sh          # fresh Ubuntu server, ready for deploys
 │   ├── deploy.sh             # one commit of main: pull, migrate, rolling restart
+│   ├── fetch-geoip.sh        # the DB-IP country file into apps/backend/data/, before an image build or a local run
 │   ├── backup/               # (later) pg_dump and ClickHouse backup scripts, restore-check.sh
 │   └── drills/               # (later) scripts run against the server, e.g. deploy-under-traffic.sh
 └── apps/
@@ -56,7 +57,7 @@ mieru/
     │   ├── alembic.ini       # Alembic config; the URL comes from Settings
     │   ├── migrations/       # Alembic, Postgres only: env.py, versions/0001_<slug>.py ...
     │   ├── clickhouse/       # 0000_schema_migrations.sql, 0001_events.sql ... applied by mieru.tools.ch_migrate
-    │   ├── data/             # (later) dbip-country-lite.mmdb, downloaded, gitignored
+    │   ├── data/             # dbip-country-lite.mmdb, from ops/fetch-geoip.sh, gitignored; the image copies it
     │   ├── src/mieru/
     │   │   ├── core/         # config, logging, errors, clock, redis, clickhouse, health
     │   │   ├── db/           # SQLAlchemy engine and sessions
@@ -66,7 +67,7 @@ mieru/
     │   │   ├── services/     # business rules: sites and salts, then auth
     │   │   ├── api/          # dashboard API: app.py, deps.py, routes/
     │   │   ├── ingest/       # app, routes, pipeline, bots (+ referrer_spam.txt), visitor, geo, salts, site_cache, refresh, stream, delivery, counters, tracker
-    │   │   ├── writer/       # __main__, consumer, batch, enrich, inserter; later useragent, sources, sessions
+    │   │   ├── writer/       # __main__, consumer, batch, enrich, useragent, sources, inserter; later sessions
     │   │   ├── stats/        # (later) query_builder, metrics, filters, cache
     │   │   ├── worker/       # __main__, rotation (the hourly salt rotation); later more tasks
     │   │   └── tools/        # command-line tools: create_site.py, ch_migrate.py, later seed.py
@@ -272,6 +273,7 @@ Response shapes, in order: aggregate, timeseries, breakdown, realtime.
 | Worker | `mieru.worker.rotation`: `rotate_once` runs `rotate_salts` for today in its own transaction and logs `salts_rotated` (`today`, `created`, `deleted`); `rotate_forever` runs it at every full UTC hour, and a failure logs `job_failed` (`task`, `error_type`). `mieru.db.session.SessionFactory` is the session factory that it and ingest's refresh take |
 | Tools | `python -m mieru.tools.create_site --domain <d> [--timezone <tz>] (--org-name <name> \| --org-id <uuid>)` (prints `site_id=<int> organization_id=<uuid> domain=<normalized>`; exit 1 on `conflict`, `not_found` or `validation_failed`, with nothing written); `python -m mieru.tools.seed --site-id 1 --events 1000000 --days 90` (fake traffic into ClickHouse); `python -m mieru.tools.ch_migrate [--dir clickhouse]` (applies the pending `clickhouse/*.sql` in order, `--dir` relative to the working directory; prints `applied <name>` per file, or `up to date (<latest>)`; exit 1 on `migration_failed` (a failed statement, a changed applied file, a bad file name), with stderr naming the file; a recorded version with no file is only a warning) |
 | Ingest defences | `mieru.ingest.bots`: `is_bot(user_agent)`, `spam_domains()` (the shipped `referrer_spam.txt`, cached), `is_spam_referrer(referrer, domains)`. `mieru.ingest.delivery.Delivery(redis, *, high_water, fallback_size)`: `send(accepted, *, now)` returns `None` or a `DropReason`; `run()` measures the stream and drains the `FallbackQueue` every second; `flush()` is the last drain at shutdown. `mieru.ingest.counters`: `Counters`, `report`, `report_forever`. The app holds them as `state.delivery` and `state.counters`. Log lines: [architecture/observability.md](architecture/observability.md) |
+| Enrichment | `mieru.ingest.geo`: `UNKNOWN_COUNTRY` (`ZZ`), `Geo(reader=None)` with `country(ip)`, `build_date` and `close()`, `open_geo(path)`; the app holds it as `state.geo`, and `process` takes it as `geo=`. `mieru.writer.useragent`: `UserAgent(browser, os, device)`, `parse_user_agent(user_agent)`, `OTHER`. `mieru.writer.sources`: `Source(source, utm_source, utm_medium, utm_campaign)`, `classify_source(url, referrer)`, `DIRECT`, `KNOWN_SOURCES`. The rules: [architecture/write-path.md](architecture/write-path.md) |
 | Tracker | `build.mjs` writes `dist/p.js` and copies it to `apps/backend/src/mieru/ingest/static/p.js` (gitignored). The image's `tracker` stage does the same before the package is built. `mieru.ingest.tracker.load_tracker` reads it at startup, and `ingest` serves it gzipped from memory at `/js/p.js` |
 
 ### Later (after the MVP)
@@ -331,6 +333,8 @@ Names reserved so later work fits. Don't build them in MVP tasks.
 
 **Ingest fixtures** (`tests/integration/ingest/conftest.py`). The ingest app loads its caches through its own engine, so it can't see a site the test added in `db_session`. A test that adds one calls `refresh()`, which runs `refresh_once` with the test's session on the app's own caches. The app's startup commits today's and tomorrow's salts to `mieru_test` through its own engine, and those rows outlive the run, so salt tests use a day far from today (`date(2031, 3, 10)`). Rotation tests are the exception: a rotation deletes every salt before yesterday, so on a later day its `deleted` count would include those committed rows. They use a day earlier than every real salt (`date(2001, 3, 10)`). The worker's subprocess test (`tests/integration/worker/test_main.py`) runs a real rotation on `mieru_test`, which deletes every committed salt dated before yesterday.
 
+**Country files** (`tests/factories.py`, `tests/integration/conftest.py`). Tests never read the real DB-IP file. `make_geoip_db(path, networks)` writes a small database shaped like DB-IP's, each CIDR mapped to a code, with `mmdb-writer` (a dev dependency). The session fixture `geoip_db` writes one for the run, with `198.51.100.0/24` as `NL` and `2001:db8::/32` as `DE`, and `settings` points `geoip_db_path` at it, so the ingest app in integration and e2e tests looks countries up from it. `203.0.113.0/24`, the privacy probe's range, isn't in it, so those events keep `ZZ`. The file is written while time-machine holds 2026-11-02 03:00 UTC, so its build date is known.
+
 **Redis fixtures** (`tests/integration/conftest.py`). `redis_db` empties Redis database 15 before the test and hands over a client for it: the database the ingest app and the writer under test use. `make_entry(site_id, **overrides)` in `tests/factories.py` builds a valid stream entry, for the writer's tests. **Redis down** (`tests/integration/ingest/test_defences.py`): a test swaps `app.state.delivery.redis` for a client on `redis://127.0.0.1:1/0`, where nothing listens, and swaps it back to see the queue drain. A small `stream_high_water` or `ingest_fallback_queue` comes from `settings.model_copy(update=...)`, and a site's limit from `site.rate_limit_per_min = 3`, a flush and `refresh()`.
 
 **Waiting for another process** (`tests/integration/conftest.py`). `await eventually(check, *, timeout_s=5)` polls an async `check()` every 50 ms until it returns true, and raises `TimeoutError` after `timeout_s`. The writer's subprocess test uses it to wait until its entries are pending before it sends SIGTERM (section 6.6). The name isn't `timeout` because ruff's ASYNC109 refuses an async parameter called that.
@@ -351,11 +355,12 @@ ClickHouse has no cheap rollback, and truncating per test costs tens of millisec
 
 **The pipeline test** (`tests/e2e/test_pipeline.py`) runs on every PR and proves the backend half of T1-T4; the tracker's Playwright tests prove the browser half.
 
-- **As built (T11):**
+- **As built (T11, T13):**
   - `live_site` (`tests/e2e/conftest.py`) commits an org and a site, so the real ingest app's own startup loads them, along with today's salts. The conftest reuses the integration fixtures with a star import;
   - the test posts the three bodies the tracker sends, as `text/plain` with a browser user agent and `X-Real-IP`: a page view, an SPA page view with a query string, and a custom event with props;
-  - it runs one writer cycle (`run_once`), then checks ClickHouse: three rows with their paths, `props`, referrer and country `ZZ`, one shared visitor id, and an empty stream.
-- **Still to come:** T13 checks country, browser and source; T14 one session; T18 the stats API (1 visitor, 2 page views, 3 events).
+  - it runs one writer cycle (`run_once`), then checks ClickHouse: three rows with their paths, `props` and referrer, one shared visitor id, and an empty stream;
+  - since T13 the posts come from `198.51.100.10`, which the test country file maps to `NL`, and every row has country `NL`, browser Chrome, OS macOS, device desktop, source `news.example` and no UTM tags.
+- **Still to come:** T14 one session; T18 the stats API (1 visitor, 2 page views, 3 events).
 
 **The privacy test** (section 7.6).
 
