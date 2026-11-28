@@ -60,7 +60,7 @@
 | ID  | Task                                                                                                                                                                                                                                      | Mode  | Features | Depends  | Status |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | -------- | -------- | ------ |
 | T12 | **Ingest defences.** Bot user agents, spam referrers, the per-site rate limit (pipelined `INCR` + `EXPIRE`, then `XADD`), backpressure above the stream's high-water mark, the in-memory fallback queue when Redis is down, drop counters | agent | I2       | T11      | done   |
-| T13 | **Enrichment.** Country from the DB-IP file (in ingest), device, browser and OS from the user agent, source and UTM tags from the referrer and URL (in the writer)                                                                        | agent | I3       | T11      | todo   |
+| T13 | **Enrichment.** Country from the DB-IP file (in ingest), device, browser and OS from the user agent, source and UTM tags from the referrer and URL (in the writer)                                                                        | agent | I3       | T11      | build  |
 | T14 | **Sessions.** Session state in Redis, the midnight hand-over (yesterday's visitor id), the `sessions` table and materialized view, and the writer crash test                                                                              | agent | I4       | T13      | todo   |
 | T15 | **No lost events.** A drill script that sends traffic during a deploy and compares sent and stored counts; run it on the server                                                                                                           | agent | OPS1     | T12, T14 | todo   |
 
@@ -76,7 +76,7 @@
 | T19 | **Breakdowns and realtime.** Breakdown by every MVP property with paging, current visitors, the stats cache | agent | D3, D4 (with T22) | T18 | todo |
 | T20 | **Web foundation.** The Vite app per [frontend.md](frontend.md): router, typed client, query setup, app shell, theme, auth pages, sites list, the web CI job and size budgets | agent | A1 | T16, T17 | todo |
 | T21 | **Dashboard.** Date range, stat cards, the chart, filters in the URL | human | D1, D2, D6 | T19, T20 | todo |
-| T22 | **Breakdown panels.** Panels with tabs, click to filter, "show more", the realtime badge, loading, empty and error states | agent | D3, D4, D6 | T21 | todo |
+| T22 | **Breakdown panels.** Panels with tabs, click to filter, "show more", the realtime badge, loading, empty and error states, the "IP Geolocation by DB-IP" credit under the countries panel (CC BY 4.0) | agent | D3, D4, D6 | T21 | todo |
 | T23 | **Onboarding.** Add a site, the snippet with a copy button, the install check turning green | agent | A2 | T17, T20 | todo |
 
 ## M4: MVP launch
