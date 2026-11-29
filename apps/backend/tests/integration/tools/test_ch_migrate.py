@@ -18,6 +18,8 @@ SCRATCH_DATABASE = "mieru_test_migrations"
 TABLE_A = "CREATE TABLE IF NOT EXISTS a (x UInt8) ENGINE = MergeTree ORDER BY x"
 TABLE_B = "CREATE TABLE IF NOT EXISTS b (x UInt8) ENGINE = MergeTree ORDER BY x"
 TABLE_C = "CREATE TABLE IF NOT EXISTS c (x UInt8) ENGINE = MergeTree ORDER BY x"
+# The repo's files, in the order they apply
+ALL_FILES = ["0000_schema_migrations", "0001_events", "0002_sessions", "0003_sessions_mv"]
 
 
 @pytest.fixture
@@ -61,16 +63,19 @@ async def tables(client: AsyncClient) -> set[str]:
 async def test_an_empty_database_gets_every_file_in_order(scratch: AsyncClient) -> None:
   applied = await migrate(scratch, CLICKHOUSE_DIR)
 
-  assert [migration.name for migration in applied] == ["0000_schema_migrations", "0001_events"]
-  assert await recorded(scratch) == ["0000_schema_migrations", "0001_events"]
-  assert await tables(scratch) == {"schema_migrations", "events"}
+  assert [migration.name for migration in applied] == ALL_FILES
+  assert await recorded(scratch) == ALL_FILES
+  assert await tables(scratch) == {"schema_migrations", "events", "sessions", "sessions_mv"}
 
 
 async def test_the_first_run_prints_each_file(
   scratch_settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:
   assert await run_once(scratch_settings, CLICKHOUSE_DIR) == 0
-  assert capsys.readouterr().out == "applied 0000_schema_migrations\napplied 0001_events\n"
+  assert capsys.readouterr().out == (
+    "applied 0000_schema_migrations\napplied 0001_events\napplied 0002_sessions\n"
+    "applied 0003_sessions_mv\n"
+  )
 
 
 async def test_a_second_run_is_up_to_date(
@@ -81,8 +86,8 @@ async def test_a_second_run_is_up_to_date(
 
   assert await run_once(scratch_settings, CLICKHOUSE_DIR) == 0
 
-  assert capsys.readouterr().out == "up to date (0001_events)\n"
-  assert await recorded(scratch) == ["0000_schema_migrations", "0001_events"]
+  assert capsys.readouterr().out == "up to date (0003_sessions_mv)\n"
+  assert await recorded(scratch) == ALL_FILES
 
 
 async def test_the_run_fails_at_a_bad_statement_and_resumes_after_the_fix(

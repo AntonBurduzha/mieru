@@ -153,38 +153,50 @@ SETTINGS non_replicated_deduplication_window = 1000;
 - **Session attributes on every row** trade disk (cheap, and repeated values compress to almost nothing) for never needing a join.
 - **`DateTime('UTC')`**, not plain `DateTime`, so the server's timezone never changes how a timestamp is read or written.
 - **`non_replicated_deduplication_window = 1000`** makes ClickHouse remember the last 1000 inserted blocks and drop a repeat of one, so a batch the writer retries is stored once ([write-path.md](write-path.md), "Delivery guarantees").
-- **The enrichment columns** (T13): `country` is the entry's `cc`, which ingest looks up from the IP (`ZZ` when unknown); `device`, `browser` and `os` come from the user agent, and `source` and `utm_*` from the referrer and the URL, in the writer ([write-path.md](write-path.md), "What `writer` does per batch"). An unknown browser or OS is `Other`, and a UTM tag that isn't set is `''`. Rows written before T13 have `''` in all of them but `country`, which is `ZZ`. Until T14 assigns sessions, `session_id` is `0`, `session_start` is the event's own time, and the source is each event's own rather than the session's first. `session_id = 0` marks the rows written before T14; the sessions table only sees later inserts.
+- **The enrichment columns** (T13): `country` is the entry's `cc`, which ingest looks up from the IP (`ZZ` when unknown); `device`, `browser` and `os` come from the user agent, and `source` and `utm_*` from the referrer and the URL, in the writer ([write-path.md](write-path.md), "What `writer` does per batch"). An unknown browser or OS is `Other`, and a UTM tag that isn't set is `''`. Rows written before T13 have `''` in all of them but `country`, which is `ZZ`.
+- **The session columns** (T14): `session_id`, `session_start`, and the first-touch attributes (`source`, `referrer`, `utm_*`, `country`, `device`, `browser`, `os`) are the session's, the same on every event of it, taken from its first event ([write-path.md](write-path.md), step 4). `visitor_id` stays each event's own, so a session that crosses midnight has yesterday's id before 00:00 and today's after. Rows written before T14 have `session_id = 0`, `session_start` at their own time and their own source; they never reach `sessions`.
 - **The writer's columns** are `mieru.writer.enrich.EventRow`, in table order. A test checks them against the table, so a column added here and not there fails CI.
 
-**Sessions** are derived, not written by the application:
+**Sessions** are derived, not written by the application. Built in T14: `clickhouse/0002_sessions.sql` and `0003_sessions_mv.sql`, shown here without their comments.
 
 ```sql
-CREATE TABLE sessions
+CREATE TABLE IF NOT EXISTS sessions
 (
     site_id        UInt32,
-    session_start  DateTime,
+    session_start  DateTime('UTC'),
     session_id     UInt64,
     visitor_id     SimpleAggregateFunction(any, UInt64),
-    last_seen      SimpleAggregateFunction(max, DateTime),
+    last_seen      SimpleAggregateFunction(max, DateTime('UTC')),
     pageviews      SimpleAggregateFunction(sum, UInt64),
     events         SimpleAggregateFunction(sum, UInt64),
-    entry_page     AggregateFunction(argMin, String, DateTime),
-    exit_page      AggregateFunction(argMax, String, DateTime)
-    -- plus source, utm_*, country, device, browser, os as "any" columns
+    entry_page     AggregateFunction(argMin, String, DateTime('UTC')),
+    exit_page      AggregateFunction(argMax, String, DateTime('UTC')),
+    source         SimpleAggregateFunction(any, LowCardinality(String)),
+    referrer       SimpleAggregateFunction(any, String),
+    utm_source     SimpleAggregateFunction(any, LowCardinality(String)),
+    utm_medium     SimpleAggregateFunction(any, LowCardinality(String)),
+    utm_campaign   SimpleAggregateFunction(any, LowCardinality(String)),
+    country        SimpleAggregateFunction(any, LowCardinality(FixedString(2))),
+    device         SimpleAggregateFunction(any, LowCardinality(String)),
+    browser        SimpleAggregateFunction(any, LowCardinality(String)),
+    os             SimpleAggregateFunction(any, LowCardinality(String))
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMM(session_start)
-ORDER BY (site_id, session_start, session_id);
+ORDER BY (site_id, session_start, session_id)
+SETTINGS non_replicated_deduplication_window = 1000;
 
-CREATE MATERIALIZED VIEW sessions_mv TO sessions AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS sessions_mv TO sessions AS
 SELECT site_id, session_start, session_id,
-       any(visitor_id)                 AS visitor_id,
-       max(timestamp)                  AS last_seen,
-       countIf(name = 'pageview')      AS pageviews,
-       count()                         AS events,
+       any(visitor_id) AS visitor_id, max(timestamp) AS last_seen,
+       countIf(name = 'pageview') AS pageviews, count() AS events,
        argMinStateIf(pathname, timestamp, name = 'pageview') AS entry_page,
-       argMaxStateIf(pathname, timestamp, name = 'pageview') AS exit_page
+       argMaxStateIf(pathname, timestamp, name = 'pageview') AS exit_page,
+       any(source) AS source, any(referrer) AS referrer, any(utm_source) AS utm_source,
+       any(utm_medium) AS utm_medium, any(utm_campaign) AS utm_campaign, any(country) AS country,
+       any(device) AS device, any(browser) AS browser, any(os) AS os
 FROM events
+WHERE session_id != 0
 GROUP BY site_id, session_start, session_id;
 ```
 
@@ -204,12 +216,16 @@ FROM (
 
 `session_start` is carried on every event so that all partial rows of one session share the same sort key and partition. Without it, the sessions table could not be filtered by date.
 
+- **Its own deduplication window.** ClickHouse 26.8 sends a retried block on to the view (`deduplicate_blocks_in_dependent_materialized_views` is on by default) and drops it in `sessions` only through the window there. Without it, the block the writer retries after a crash would count its sessions' page views twice; the writer crash test checks it ([write-path.md](write-path.md), "Delivery guarantees").
+- **`WHERE session_id != 0`** keeps out the rows of a writer older than T14: the one still running while a deploy migrates, or one a rollback brings back.
+- **Entry and exit pages** are the page views with the earliest and the latest `timestamp`. ClickHouse keeps whole seconds, so two page views in the same second tie, and either may be chosen.
+
 ## Redis keys
 
 | Key | Type | Purpose | Lifetime |
 |---|---|---|---|
 | `events` | Stream + consumer group `writers` | Buffer between `ingest` and `writer`. Entry fields: [conventions.md](../conventions.md) section 5 | Entry deleted after acknowledgement. Never trimmed: `XADD` runs without `MAXLEN`, which would delete entries the writer hasn't stored |
-| `sess:{site_id}:{visitor_id}` | Hash | Session id, start, first-touch attributes | 30 min, reset on each event |
+| `sess:{site_id}:{visitor_id}` | Hash | A live session (`mieru.writer.sessions.SessionRecord`): `sid`, `start` and `last` (event times in ms), `source`, `referrer`, `utm_*`, `cc`, `device`, `browser`, `os`. Written by the writer with the batch's acknowledgement. After midnight a session found under yesterday's id moves to today's key, and yesterday's is deleted | 2 h, reset on each write. Only cleanup: the 30-minute gap is measured on event times, and the 2 h cover a writer up to 90 minutes behind ([decision 55](decisions.md)) |
 | `rl:{site_id}:{minute}` | Counter | Per-site rate limit: events of the site in one UTC minute, `minute` being the Unix time divided by 60 (`rl:7:29910960` is 2026-11-14 12:00 UTC). `ingest` runs `INCR` and `EXPIRE … 120 NX` in one pipeline (`mieru.ingest.stream.count_event`) and drops events past the site's `rate_limit_per_min` | 120 s from the first event of the minute; `NX` keeps later events from moving it |
 | `usage:{org_id}:{yyyymm}` | Counter | *(after MVP)* Events accepted this month | 60 days |
 | `cache:stats:{hash}` | String | Cached query result | 30 s or 24 h |

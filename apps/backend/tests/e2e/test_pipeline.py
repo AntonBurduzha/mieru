@@ -72,6 +72,17 @@ async def test_tracker_events_reach_clickhouse(
       " utm_campaign FROM events WHERE site_id = {site_id:UInt32} ORDER BY name, pathname",
       parameters={"site_id": live_site.id},
     )
+    in_events = await ch.query(
+      "SELECT DISTINCT session_id, toUnixTimestamp(session_start) FROM events"
+      " WHERE site_id = {site_id:UInt32}",
+      parameters={"site_id": live_site.id},
+    )
+    # The view's partial rows, combined as every read of sessions does
+    in_sessions = await ch.query(
+      "SELECT session_id, sum(pageviews), sum(events) FROM sessions"
+      " WHERE site_id = {site_id:UInt32} GROUP BY session_id, session_start",
+      parameters={"site_id": live_site.id},
+    )
   finally:
     await clickhouse.close()
   ended = clock.now().timestamp()
@@ -92,5 +103,11 @@ async def test_tracker_events_reach_clickhouse(
   assert len(visitor_ids) == 1
   assert visitor_ids != {0}
   assert all(started <= row[7] <= ended for row in rows)
+  # One visitor's three events seconds apart: one session, started by the first
+  assert len(in_events.result_rows) == 1
+  session_id, session_start = in_events.result_rows[0]
+  assert session_id != 0
+  assert started <= session_start <= ended
+  assert [tuple(row) for row in in_sessions.result_rows] == [(session_id, 2, 3)]
   # Stored and deleted: nothing is left in the stream
   assert await redis_db.xlen(STREAM) == 0

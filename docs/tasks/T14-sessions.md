@@ -2,7 +2,7 @@
 id: T14
 title: Sessions
 mode: agent
-status: build
+status: done
 features: [I4]
 depends: [T13]
 branch: t14-sessions
@@ -42,7 +42,7 @@ The writer groups each visitor's events into sessions: a gap of 30 minutes or mo
   - A session found under `pvid` moves to today's key: it is written under `vid`, and the `pvid` key is deleted.
   - Each row takes its session's `session_id`, `session_start`, `source`, `referrer`, `utm_*`, `country`, `device`, `browser` and `os`. `visitor_id`, `timestamp`, `name`, `hostname`, `pathname` and `props` stay the event's own.
 - **`mieru.writer.sessions`:**
-  - `SESSION_GAP_MS = 30 * 60 * 1000`, `SESSION_TTL_S = 30 * 60`; `session_key(site_id, visitor_id) -> str`.
+  - `SESSION_GAP_MS = 30 * 60 * 1000`, `SESSION_TTL_S = 2 * 60 * 60` (changed from `30 * 60` in the review, see Notes); `session_key(site_id, visitor_id) -> str`.
   - `session_id(entry_id: str) -> int`: the 8-byte BLAKE2b digest of the id, read big-endian, shifted right by 1. It fits a signed 64-bit integer, and the same entry always gives the same id.
   - `SessionRecord` (Pydantic, frozen): `sid: int`, `start: int`, `last: int` (ms since the epoch), and `source`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `cc`, `device`, `browser`, `os` (`str`); `to_fields() -> dict[str, str]`, `from_fields(fields) -> Self`.
   - `Assignment` (frozen dataclass): `rows: tuple[EventRow, ...]`; `records: Mapping[str, SessionRecord]` (every key the batch touched); `moved: tuple[str, ...]` (yesterday's keys to delete); `started: int`.
@@ -61,11 +61,11 @@ The writer groups each visitor's events into sessions: a gap of 30 minutes or mo
 ## Acceptance criteria
 1. Events of one visitor 29:59 apart share a session; 30:00 or 31:00 starts a new one. Later events carry the first event's session id, start and first-touch attributes. Visitors and sites stay apart, and a batch with several events of one visitor is assigned in order. Session ids are 63-bit and stable per entry id; a record round-trips through its fields and holds no user agent. (auto: `uv run --directory apps/backend pytest tests/unit/writer/test_sessions.py tests/unit/writer/test_batch.py tests/unit/contracts`)
 2. With no record under today's id, an event joins a live session under yesterday's id. The session moves to today's key, and yesterday's key is deleted. A record under today's id wins, and with no `pvid` a new session starts. (auto: `uv run --directory apps/backend pytest tests/unit/writer/test_sessions.py tests/integration/writer/test_sessions.py -k midnight`)
-3. Through `run_once` with real Redis and ClickHouse: events less than 30 minutes apart are one session, a 31-minute gap makes two, and a session crossing midnight stays one. A session continues across batches. A record's `TTL` is between 1 and 1800. A failed insert writes no records, and its retry stores the rows with their sessions. (auto: `uv run --directory apps/backend pytest tests/integration/writer/test_sessions.py tests/integration/writer/test_consumer.py`)
+3. Through `run_once` with real Redis and ClickHouse: events less than 30 minutes apart are one session, a 31-minute gap makes two, and a session crossing midnight stays one. A session continues across batches. A record's `TTL` is over 1800 and at most 7200. A failed insert writes no records, and its retry stores the rows with their sessions. (auto: `uv run --directory apps/backend pytest tests/integration/writer/test_sessions.py tests/integration/writer/test_consumer.py`)
 4. `sessions` has the columns, engine, keys and window above. Events of one session inserted in several blocks read back as one session with the right page views, events, entry and exit pages, `last_seen` and source. Rows with `session_id = 0` stay out. The migration runner applies the two new files. (auto: `uv run --directory apps/backend pytest tests/integration/clickhouse tests/integration/tools/test_ch_migrate.py`)
 5. With `WRITER_TEST_CRASH_AFTER_INSERT=true` the writer inserts, logs `crash_after_insert` and dies by `SIGKILL`, with its entries pending and no session record. A restarted writer empties the stream; `events` and `sessions` hold each event and each session once; the records' ids match ClickHouse, and a later event joins the same session. (auto: `uv run --directory apps/backend pytest tests/integration/writer/test_main.py -k crash`)
 6. The pipeline test's three events share one non-zero `session_id` and `session_start`, and `sessions` holds one session for the site with 2 page views and 3 events. (auto: `uv run --directory apps/backend pytest -m e2e`)
-7. The same by hand, against the local app after `python -m mieru.tools.ch_migrate`. (human: two posts with the same identity get one `session_id` in `events` and one session with 2 page views in `sessions`; `HGETALL sess:<site>:<vid>` shows the record and its `TTL` is at most 1800; an entry added with `XADD` and a `ts` 31 minutes later starts a second session; a writer started with the crash flag dies after its insert, and after a restart the counts are unchanged)
+7. The same by hand, against the local app after `python -m mieru.tools.ch_migrate`. (human: two posts with the same identity get one `session_id` in `events` and one session with 2 page views in `sessions`; `HGETALL sess:<site>:<vid>` shows the record and its `TTL` is at most 7200; an entry added with `XADD` and a `ts` 31 minutes later starts a second session; a writer started with the crash flag dies after its insert, and after a restart the counts are unchanged)
 
 ## Tests to write
 - `tests/unit/writer/test_sessions.py` (1, 2): the gap boundaries in milliseconds; first-touch columns; visitors and sites apart; the midnight move; today's record winning; `session_id`; the record's fields; a hypothesis test that for any non-decreasing times of one visitor, sessions split exactly where the gap to the previous event is at least 30 minutes
@@ -81,7 +81,25 @@ The writer groups each visitor's events into sessions: a gap of 30 minutes or mo
 Nothing beyond the standard checks.
 
 ## Notes
-- Decisions, approved with the spec, 2026-11-28: records are written with the ack after the insert, and session ids come from entry ids (decision 54, replacing `secrets.randbits(63)`); the gap is measured on event time and the key's expiry only cleans up (decision 55). Known limit: a writer more than 30 minutes behind its stream loses the records of the sessions open at that point, and those sessions split.
+- Decisions, approved with the spec, 2026-11-28: records are written with the ack after the insert, and session ids come from entry ids (decision 54, replacing `secrets.randbits(63)`); the gap is measured on event time and the key's expiry only cleans up (decision 55).
 - The I4 check also runs `tests/unit/writer/test_sessions.py`: more precise, not weaker.
+- Tests (`test-writer`), 2026-11-28: every new or changed test failed on the missing `mieru.writer.sessions`, `BatchEvent` or `sessions` table, or on an assertion (the migration runner's file lists). It also proved them on a throwaway copy against three wrong builds: no window on `sessions`, random ids, records written before the insert; each fails the crash test. Readings it chose: `Assignment.records` holds only keys to write; a stale record under yesterday's id isn't deleted when it isn't joined, and expires.
+- Built: the two SQL files, `sessions.py`, `BatchEvent`, the cycle and the crash flag, and the docs. `pytest` 602 passed, e2e 1 passed, ruff, format and mypy clean. `SessionRecord.from_fields` also accepts `Mapping[bytes | str, bytes | str]`, the type redis gives `HGETALL`; with `decode_responses` every value is a `str`.
+- Review fix (should-fix), 2026-11-28, the developer leaving the choice to Claude: `SESSION_TTL_S` goes from 30 minutes to 2 hours. The expiry runs on wall-clock time from the write, so at 30 minutes a writer X minutes behind lost the records of sessions with a gap over 30 − X minutes (ClickHouse down for 7 minutes split a 26-minute gap), and a retry after such an expiry could leave Redis with ids ClickHouse doesn't have. At 2 hours the expiry only cleans up while the writer is under 90 minutes behind. Price: the daily visitor id stays in Redis up to 2 hours after a visit's last event; `privacy.md` says so. The two `TTL` assertions in `tests/integration/writer/test_sessions.py` now expect over 1800 and at most `SESSION_TTL_S`, and the test `..._expires_within_30_minutes` became `test_the_record_holds_the_session_and_outlives_the_gap`.
 
 ## Review
+**Reviewer, 2026-11-28:** 0 must-fix, 1 should-fix, 6 nits.
+1. [should-fix, fixed] `apps/backend/src/mieru/writer/sessions.py:22`: a 30-minute expiry on wall-clock time split visits whenever the writer lagged (a gap over 30 − X minutes for a lag of X), contradicting decisions 54 and 55. `SESSION_TTL_S` is now 2 hours (Notes).
+2. [nit, left] `docs/conventions.md:273`: "`events` has `non_replicated_deduplication_window = 1000`"; `sessions` has it too now.
+3. [nit, left] `docs/architecture/write-path.md:62`: step 4 says the records are written in step 6, but step 6 doesn't list them.
+4. [nit, left] `docs/architecture/privacy.md:40`: the state diagram still labels the key's timer as what ends a session; the gap on event time does.
+5. [nit, left] `apps/backend/src/mieru/writer/sessions.py:181`, `:121`: no test for a record that doesn't parse, nor for a moved key written again later in the batch.
+6. [nit, left] `apps/backend/src/mieru/writer/sessions.py:181`: a record that doesn't parse is skipped silently; a keyless count on `batch_inserted` would show a mass failure.
+7. [nit, left] `apps/backend/tests/integration/writer/test_main.py:16`, `test_sessions.py:16`: helpers imported from another test module; the crash test's restart inherits `WRITER_TEST_CRASH_AFTER_INSERT` from the repo's env file (pass `"false"` explicitly).
+8. [nit, left, verifier] `apps/backend/tests/integration/writer/test_sessions.py:153`: the `TTL` is checked against `SESSION_TTL_S`, so no test pins the value 7200.
+
+**Lab, 2026-11-28** (proven on a stand; nothing changed in the code): the developer's `salts` has no 2026-11-27, so their ingest sends an empty `pvid` today and the writer reads one key per event. The first `ch_migrate` output (`applied 0002_sessions`, `applied 0003_sessions_mv`) comes from the runner's tested format: `protect.sh` blocks the table drops that would have reset the stand's database.
+
+**Verifier, 2026-11-28: NEED_HUMAN.** 1 pass (31 passed) · 2 pass (7) · 3 pass (16) · 4 pass (19) · 5 pass (1) · 6 pass (e2e 1) · 7 human: in run 2 · `pytest` 602 passed, ruff, format and mypy exit 0 · I4 feature check exit 0 (33 passed) · Scope clean · Test integrity clean.
+
+**Done, 2026-11-29:** the developer followed the lab against the running app and confirmed criterion 7 (two posts, one session with 2 page views; the record and its `TTL`; a second session after 31 minutes; the crash and the restart with unchanged counts). The tree is unchanged since the verifier's run, so its verdict stands with criterion 7 confirmed; final verdict DONE. I4 flipped to passing (its check exit 0, 33 passed).

@@ -15,6 +15,7 @@ from mieru.core.config import Settings
 from mieru.ingest import stream
 from mieru.ingest.stream import STREAM, StreamEntry
 from mieru.writer.consumer import GROUP, ensure_group, run_once
+from mieru.writer.sessions import session_id
 
 pytestmark = pytest.mark.integration
 
@@ -61,10 +62,13 @@ async def test_entries_are_stored_and_removed_from_redis(
   redis_db: Redis, ch: AsyncClient, clickhouse: ClickHouse, site_id: int
 ) -> None:
   await ensure_group(redis_db)
+  first_id = await stream.append(
+    redis_db,
+    make_entry(site_id, u="https://example.com/a", ts=1_795_264_205_250, vid=11, ua=PROBE_UA),
+  )
   await append(
     redis_db,
     [
-      make_entry(site_id, u="https://example.com/a", ts=1_795_264_205_250, vid=11, ua=PROBE_UA),
       make_entry(site_id, u="https://example.com/b"),
       make_entry(site_id, u="https://example.com/c"),
     ],
@@ -81,7 +85,8 @@ async def test_entries_are_stored_and_removed_from_redis(
     "pageview",
     1_795_264_205,
     11,
-    0,
+    # The first event of visitor 11, so its session's id comes from its entry id
+    session_id(first_id),
     "example.com",
     "/a",
     b"ZZ",  # the driver reads a FixedString column as bytes
