@@ -60,8 +60,8 @@
     "feature": "Events less than 30 minutes apart are one session; a 31-minute gap starts a new one; midnight UTC does not split a session",
     "scope": "mvp",
     "task": "T14",
-    "check": "uv run --directory apps/backend pytest tests/integration/writer/test_sessions.py",
-    "passes": false
+    "check": "uv run --directory apps/backend pytest tests/unit/writer/test_sessions.py tests/integration/writer/test_sessions.py",
+    "passes": true
   },
   {
     "id": "D1",

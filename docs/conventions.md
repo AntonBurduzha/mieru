@@ -67,7 +67,7 @@ mieru/
     │   │   ├── services/     # business rules: sites and salts, then auth
     │   │   ├── api/          # dashboard API: app.py, deps.py, routes/
     │   │   ├── ingest/       # app, routes, pipeline, bots (+ referrer_spam.txt), visitor, geo, salts, site_cache, refresh, stream, delivery, counters, tracker
-    │   │   ├── writer/       # __main__, consumer, batch, enrich, useragent, sources, inserter; later sessions
+    │   │   ├── writer/       # __main__, consumer, batch, enrich, useragent, sources, sessions, inserter
     │   │   ├── stats/        # (later) query_builder, metrics, filters, cache
     │   │   ├── worker/       # __main__, rotation (the hourly salt rotation); later more tasks
     │   │   └── tools/        # command-line tools: create_site.py, ch_migrate.py, later seed.py
@@ -228,13 +228,14 @@ Fixed here so that tasks written weeks apart fit together. Specs use these names
 
 The model is `mieru.ingest.stream.StreamEntry`, and `STREAM = "events"`. `to_fields()` makes every value a string, as Redis stores it: `v` is `1`, `r` is `""` when the event had no referrer, `pvid` is `""` when yesterday's salt is missing, and `p` is compact JSON (`{"plan":"pro"}`, non-ASCII kept as is). `StreamEntry.from_fields(fields)` is the inverse, for the writer. `append(redis, entry)` is a plain `XADD` with no `MAXLEN`; `append_many(redis, entries)` sends several in one `MULTI`, so Redis stores all or none. `length(redis)` is `XLEN events`. The rate limit's `rate_key(site_id, now)` and `count_event(redis, site_id, now)` live in the same module (key format: [architecture/data-model.md](architecture/data-model.md), "Redis keys").
 
-**Session record** (`sess:{site_id}:{visitor_id}`): `sid`, `start`, `last`, `source`, `referrer`, `utm_*`, `cc`, `device`, `browser`, `os`.
+**Session record** (`sess:{site_id}:{visitor_id}`, a hash): `sid`, `start` and `last` (event times in milliseconds), `source`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `cc`, `device`, `browser`, `os`, every value a string. The model is `mieru.writer.sessions.SessionRecord`, with `to_fields()` and `from_fields(fields)` like the stream entry's.
 
 **Data rules**
 
 - An unknown country is `ZZ`.
 - Domains are stripped of spaces and lowercased, and one leading `www.` is removed (`www.www.a.com` becomes `www.a.com`): `mieru.services.sites.normalize_domain`.
-- Session ids are `secrets.randbits(63)`, so they fit a signed 64-bit integer.
+- A session's id is 63 bits of the BLAKE2b hash of its first entry's stream id (`mieru.writer.sessions.session_id`), so it fits a signed 64-bit integer, and a retried batch gives its sessions the same ids ([decision 54](architecture/decisions.md)).
+- A gap of 30 minutes or more between a visitor's event times starts a new session.
 - A site's default `rate_limit_per_min` is 6000.
 
 **Stats API** (`/api/v1/sites/{site_id}/stats/{aggregate|timeseries|breakdown|realtime}`)
@@ -274,6 +275,7 @@ Response shapes, in order: aggregate, timeseries, breakdown, realtime.
 | Tools | `python -m mieru.tools.create_site --domain <d> [--timezone <tz>] (--org-name <name> \| --org-id <uuid>)` (prints `site_id=<int> organization_id=<uuid> domain=<normalized>`; exit 1 on `conflict`, `not_found` or `validation_failed`, with nothing written); `python -m mieru.tools.seed --site-id 1 --events 1000000 --days 90` (fake traffic into ClickHouse); `python -m mieru.tools.ch_migrate [--dir clickhouse]` (applies the pending `clickhouse/*.sql` in order, `--dir` relative to the working directory; prints `applied <name>` per file, or `up to date (<latest>)`; exit 1 on `migration_failed` (a failed statement, a changed applied file, a bad file name), with stderr naming the file; a recorded version with no file is only a warning) |
 | Ingest defences | `mieru.ingest.bots`: `is_bot(user_agent)`, `spam_domains()` (the shipped `referrer_spam.txt`, cached), `is_spam_referrer(referrer, domains)`. `mieru.ingest.delivery.Delivery(redis, *, high_water, fallback_size)`: `send(accepted, *, now)` returns `None` or a `DropReason`; `run()` measures the stream and drains the `FallbackQueue` every second; `flush()` is the last drain at shutdown. `mieru.ingest.counters`: `Counters`, `report`, `report_forever`. The app holds them as `state.delivery` and `state.counters`. Log lines: [architecture/observability.md](architecture/observability.md) |
 | Enrichment | `mieru.ingest.geo`: `UNKNOWN_COUNTRY` (`ZZ`), `Geo(reader=None)` with `country(ip)`, `build_date` and `close()`, `open_geo(path)`; the app holds it as `state.geo`, and `process` takes it as `geo=`. `mieru.writer.useragent`: `UserAgent(browser, os, device)`, `parse_user_agent(user_agent)`, `OTHER`. `mieru.writer.sources`: `Source(source, utm_source, utm_medium, utm_campaign)`, `classify_source(url, referrer)`, `DIRECT`, `KNOWN_SOURCES`. The rules: [architecture/write-path.md](architecture/write-path.md) |
+| Sessions | `mieru.writer.sessions`: `SESSION_GAP_MS`, `SESSION_TTL_S`, `session_key(site_id, visitor_id)`, `session_id(entry_id)`, `SessionRecord`, `Assignment(rows, records, moved, started)`, `session_keys(events)`, `assign_sessions(events, found)` (pure), `load_sessions(redis, keys)`, `store_sessions(pipe, assignment)`. `mieru.writer.batch.BatchEvent(entry_id, previous_visitor_id, row)`; `Batch.events`. `run_once` and `run_forever` take `crash_after_insert`, which `__main__` sets from `WRITER_TEST_CRASH_AFTER_INSERT`. The rules: [architecture/write-path.md](architecture/write-path.md), step 4 |
 | Tracker | `build.mjs` writes `dist/p.js` and copies it to `apps/backend/src/mieru/ingest/static/p.js` (gitignored). The image's `tracker` stage does the same before the package is built. `mieru.ingest.tracker.load_tracker` reads it at startup, and `ingest` serves it gzipped from memory at `/js/p.js` |
 
 ### Later (after the MVP)
@@ -355,12 +357,13 @@ ClickHouse has no cheap rollback, and truncating per test costs tens of millisec
 
 **The pipeline test** (`tests/e2e/test_pipeline.py`) runs on every PR and proves the backend half of T1-T4; the tracker's Playwright tests prove the browser half.
 
-- **As built (T11, T13):**
+- **As built (T11, T13, T14):**
   - `live_site` (`tests/e2e/conftest.py`) commits an org and a site, so the real ingest app's own startup loads them, along with today's salts. The conftest reuses the integration fixtures with a star import;
   - the test posts the three bodies the tracker sends, as `text/plain` with a browser user agent and `X-Real-IP`: a page view, an SPA page view with a query string, and a custom event with props;
   - it runs one writer cycle (`run_once`), then checks ClickHouse: three rows with their paths, `props` and referrer, one shared visitor id, and an empty stream;
-  - since T13 the posts come from `198.51.100.10`, which the test country file maps to `NL`, and every row has country `NL`, browser Chrome, OS macOS, device desktop, source `news.example` and no UTM tags.
-- **Still to come:** T14 one session; T18 the stats API (1 visitor, 2 page views, 3 events).
+  - since T13 the posts come from `198.51.100.10`, which the test country file maps to `NL`, and every row has country `NL`, browser Chrome, OS macOS, device desktop, source `news.example` and no UTM tags;
+  - since T14 the three rows share one non-zero `session_id` and `session_start`, and `sessions` holds one session for the site with 2 page views and 3 events.
+- **Still to come:** T18 the stats API (1 visitor, 2 page views, 3 events).
 
 **The privacy test** (section 7.6).
 

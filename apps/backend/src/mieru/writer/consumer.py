@@ -1,4 +1,6 @@
 import asyncio
+import os
+import signal
 import time
 from collections.abc import Sequence
 from contextlib import suppress
@@ -12,6 +14,13 @@ from mieru.core.clickhouse import ClickHouse
 from mieru.ingest.stream import STREAM
 from mieru.writer.batch import RawEntry, backoff_s, build_batch
 from mieru.writer.inserter import insert_rows
+from mieru.writer.sessions import (
+  Assignment,
+  assign_sessions,
+  load_sessions,
+  session_keys,
+  store_sessions,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -66,18 +75,32 @@ async def read(
   return entries
 
 
-async def acknowledge(redis: Redis, ids: Sequence[str]) -> None:
-  """Mark the entries as stored and delete them, both in one MULTI."""
+async def acknowledge(redis: Redis, ids: Sequence[str], assignment: Assignment) -> None:
+  """Store the batch's sessions, mark its entries as stored and delete them, in one MULTI."""
   async with redis.pipeline(transaction=True) as pipe:
+    store_sessions(pipe, assignment)
     pipe.xack(STREAM, GROUP, *ids)
     pipe.xdel(STREAM, *ids)
     await pipe.execute()
 
 
+def crash(rows: int) -> None:
+  """The crash test: die at once after the insert, as the kernel's OOM killer would."""
+  log.warning("crash_after_insert", rows=rows)
+  # SIGKILL can't be caught: no ack, no session records, no cleanup
+  os.kill(os.getpid(), signal.SIGKILL)
+
+
 async def run_once(
-  redis: Redis, ch: ClickHouse, *, batch_max: int, flush_ms: int, stop: asyncio.Event
+  redis: Redis,
+  ch: ClickHouse,
+  *,
+  batch_max: int,
+  flush_ms: int,
+  stop: asyncio.Event,
+  crash_after_insert: bool = False,
 ) -> int:
-  """One cycle: read a batch, insert it, acknowledge it. Returns the rows inserted."""
+  """One cycle: read a batch, give it sessions, insert it, acknowledge it. Returns the rows."""
   try:
     entries = await read_batch(redis, batch_max=batch_max, flush_ms=flush_ms, stop=stop)
   except ResponseError as exc:
@@ -89,29 +112,48 @@ async def run_once(
     return 0
   started = time.perf_counter()
   batch = build_batch(entries)
-  if batch.rows:
-    await insert_rows(await ch.client(), batch.rows, token=batch.token)
-  # Only after the insert: an entry acknowledged first is lost if the insert fails
-  await acknowledge(redis, batch.ids)
+  found = await load_sessions(redis, session_keys(batch.events))
+  assignment = assign_sessions(batch.events, found)
+  if assignment.rows:
+    await insert_rows(await ch.client(), assignment.rows, token=batch.token)
+    if crash_after_insert:
+      crash(len(assignment.rows))
+  # Only after the insert: an entry acknowledged first is lost if the insert fails. The
+  # records go in the same MULTI, so a retry starts from the records its first try read
+  await acknowledge(redis, batch.ids, assignment)
   for entry_id, error_type in batch.invalid:
     log.warning("entry_invalid", entry_id=entry_id, error_type=error_type)
   log.info(
     "batch_inserted",
-    rows=len(batch.rows),
+    rows=len(assignment.rows),
     invalid=len(batch.invalid),
+    new_sessions=assignment.started,
     ms=round((time.perf_counter() - started) * 1000, 1),
   )
-  return len(batch.rows)
+  return len(assignment.rows)
 
 
 async def run_forever(
-  redis: Redis, ch: ClickHouse, *, batch_max: int, flush_ms: int, stop: asyncio.Event
+  redis: Redis,
+  ch: ClickHouse,
+  *,
+  batch_max: int,
+  flush_ms: int,
+  stop: asyncio.Event,
+  crash_after_insert: bool = False,
 ) -> None:
   """Run cycles until stop is set. A failed cycle is retried after a growing pause."""
   failures = 0
   while not stop.is_set():
     try:
-      await run_once(redis, ch, batch_max=batch_max, flush_ms=flush_ms, stop=stop)
+      await run_once(
+        redis,
+        ch,
+        batch_max=batch_max,
+        flush_ms=flush_ms,
+        stop=stop,
+        crash_after_insert=crash_after_insert,
+      )
     except Exception as exc:
       failures += 1
       delay = backoff_s(failures)

@@ -40,7 +40,7 @@ def to_row(entry: StreamEntry) -> EventRow:
   # Whole milliseconds, added as an integer: no float rounding
   timestamp = EPOCH + timedelta(milliseconds=entry.ts)
   hostname, pathname = split_url(entry.u)
-  # Each event's own source until T14 copies the session's first one onto every event
+  # The event's own; assign_sessions replaces it with its session's first event's
   source = classify_source(entry.u, entry.r)
   agent = parse_user_agent(entry.ua)
   return EventRow(
@@ -48,7 +48,7 @@ def to_row(entry: StreamEntry) -> EventRow:
     timestamp=timestamp,
     name=entry.n,
     visitor_id=entry.vid,
-    # Sessions come with T14; until then no event belongs to one
+    # Placeholders: assign_sessions gives the row its session's id and start
     session_id=0,
     session_start=timestamp,
     hostname=hostname,

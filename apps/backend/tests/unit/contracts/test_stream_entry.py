@@ -14,6 +14,7 @@ from mieru.ingest.site_cache import CachedSite, SiteCache
 from mieru.ingest.visitor import visitor_id
 from mieru.writer.batch import build_batch
 from mieru.writer.enrich import EventRow
+from mieru.writer.sessions import assign_sessions, session_id
 
 ORG_ID = UUID("0b9f4f9e-8d1c-4a55-9f0a-6f4f2f1b2c3d")
 NOW = datetime(2026, 11, 21, 12, 30, 5, 250_000, tzinfo=UTC)
@@ -55,13 +56,14 @@ def test_an_entry_from_ingest_becomes_the_expected_row(tmp_path: Path) -> None:
   batch = build_batch([("1795264205250-0", result.entry.to_fields())])
 
   assert batch.invalid == ()
-  assert batch.rows == (
+  # No session records yet: the entry starts a session, its id derived from the entry id
+  assert assign_sessions(batch.events, {}).rows == (
     EventRow(
       site_id=7,
       timestamp=NOW,
       name="signup",
       visitor_id=visitor_id(SALT, "example.com", IP, UA),
-      session_id=0,
+      session_id=session_id("1795264205250-0"),
       session_start=NOW,
       hostname="example.com",
       pathname="/pricing",

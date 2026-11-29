@@ -32,7 +32,7 @@ The `worker` (`python -m mieru.worker`) runs `services.salts.rotate_salts` at st
 
 `ingest` also creates salts itself: at startup and on every 30-second cache refresh, `services.salts.ensure_salts` inserts today's and tomorrow's salt when they're missing, then reads yesterday's, today's and tomorrow's into memory. Events are then counted even while the worker is down ([decision 40](decisions.md)), and the worker's own insert is usually a no-op. The insert is `INSERT ... ON CONFLICT (day) DO NOTHING` followed by a read, so two replicas that race keep the first salt written and end up with the same one. If today's salt is still missing, the event is dropped as `no_salt`.
 
-**Sessions across midnight.** At 00:00 the visitor's id changes. To avoid cutting every open session in two, `ingest` also computes the id under yesterday's salt and sends both, as `vid` and `pvid`. The writer looks for a live session under today's id, then yesterday's. When yesterday's salt is missing (a fresh install), `pvid` is empty.
+**Sessions across midnight.** At 00:00 the visitor's id changes. To avoid cutting every open session in two, `ingest` also computes the id under yesterday's salt and sends both, as `vid` and `pvid`. The writer looks for a live session under today's id, then yesterday's. A session found under yesterday's id moves to today's key, and the key with yesterday's id is deleted, so Redis holds one record per session ([write-path.md](write-path.md), step 4). The event keeps today's id in ClickHouse; only its session continues. When yesterday's salt is missing (a fresh install), `pvid` is empty, and a session open at midnight is split.
 
 ```mermaid
 stateDiagram-v2
@@ -48,7 +48,7 @@ stateDiagram-v2
 |---|---|---|---|---|
 | IP address | For one request | Never | Never | Never |
 | User agent string | For one request | About 1 s (in the stream) | Never (only browser, OS, device) | Never |
-| Visitor id (daily hash) | Yes | About 1 s (in the stream), 30 min (session key) | Yes | Never |
+| Visitor id (daily hash) | Yes | About 1 s (in the stream), up to 2 h after the visit's last event (session key) | Yes | Never |
 | Country | Yes | Yes | Yes | Never |
 
 **Known limits, accepted**

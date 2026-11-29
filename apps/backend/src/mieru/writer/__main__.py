@@ -41,6 +41,8 @@ async def run(settings: Settings) -> None:
       batch_max=settings.writer_batch_max,
       flush_ms=settings.writer_flush_ms,
       stop=stop,
+      # The crash test only; Settings refuses it when ENV=prod
+      crash_after_insert=settings.writer_test_crash_after_insert,
     )
   log.info("shutdown_complete")
 
