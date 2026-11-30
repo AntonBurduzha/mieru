@@ -48,6 +48,7 @@ From the repo root:
 - `ops/fetch-geoip.sh`: the country database into `apps/backend/data/` (gitignored), for local runs and image builds; without it every country is `ZZ`
 - `pnpm --dir apps/tracker test`: builds the tracker within its 1 KB budget, then the Playwright tests (once: `pnpm --dir apps/tracker install && pnpm --dir apps/tracker exec playwright install chromium`)
 - `pnpm --dir apps/tracker dev`: the tracker's fixture pages on port 5179, printing each event
+- `ops/drills/deploy-under-traffic.sh`: the deploy drill, a deploy under traffic, then sent and stored counts compared; needs `MIERU_HOST` and `MIERU_DOMAIN`, or `--local` for the prod stack rehearsed on the Mac (`README.md`)
 
 ## When compacting
 Keep: the task id and its status, the files changed, failing tests, open questions.

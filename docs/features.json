@@ -180,8 +180,8 @@
     "feature": "A deploy under steady traffic loses no events: sent and stored counts match",
     "scope": "mvp",
     "task": "T15",
-    "check": "ops/drills/deploy-under-traffic.sh (run against the server; exits 0 when sent == stored)",
-    "passes": false
+    "check": "MIERU_HOST=<ip> MIERU_DOMAIN=<domain> ops/drills/deploy-under-traffic.sh (from the Mac, against the server; exits 0 when every event sent got 202 and is stored exactly once)",
+    "passes": true
   },
   {
     "id": "OPS2",

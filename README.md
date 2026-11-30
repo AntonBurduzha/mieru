@@ -57,6 +57,7 @@ curl -sk -i -X POST https://in.localhost/api/event -H 'Content-Type: text/plain'
   -d '{"n":"pageview","d":"example.com","u":"https://example.com/","r":null,"p":{}}'
 # Within a few seconds: 1 on a first rehearsal, one more on each later one
 prod exec clickhouse sh -c 'clickhouse-client -u mieru --password "$CLICKHOUSE_PASSWORD" -q "SELECT count() FROM mieru.events"'
+ops/drills/deploy-under-traffic.sh --local      # a rolling restart under traffic: PASS, nothing lost
 prod down                                       # keeps the volumes; prod down -v deletes them
 ```
 

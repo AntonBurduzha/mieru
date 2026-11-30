@@ -216,3 +216,49 @@ docker compose -f compose.prod.yaml logs ingest-1 ingest-2 | grep -E 'startup_co
 `startup_complete` logs `geoip` as the file's build date. A `geoip_unavailable` warning (`path`, `error_type`) means the file is missing or isn't a MaxMind DB: ingest still serves, and every country is `ZZ` until an image with a good file is deployed. A file corrupt past its header raises no warning and gives `ZZ` for every lookup; CI's smoke step keeps such an image from being published, and on a running server it shows as countries that are all `ZZ`. When db-ip.com is down, the CI step fails and nothing is published; run the job again later.
 
 The data is under CC BY 4.0, which asks for credit where it is shown: "IP Geolocation by DB-IP" with a link to <https://db-ip.com>, under the dashboard's countries panel (T22) and in the README.
+
+## 15. The deploy drill
+
+`ops/drills/deploy-under-traffic.sh` proves that a deploy loses no events ([decision 56](../docs/architecture/decisions.md)). It sends a steady stream of page views through `https://in.<domain>` while `deploy.sh` restarts every app container. Then it checks that every event got `202` and is in ClickHouse exactly once. Run it from the repo root on the Mac, after a change to `deploy.sh`, the Caddyfile, the app services in `compose.prod.yaml`, or the way ingest or the writer shut down:
+
+```bash
+MIERU_HOST=<ip> MIERU_DOMAIN=<domain> ops/drills/deploy-under-traffic.sh              # redeploys the commit the server runs
+MIERU_HOST=<ip> MIERU_DOMAIN=<domain> ops/drills/deploy-under-traffic.sh --sha <sha>  # deploys that commit on main, e.g. a rollback
+ops/drills/deploy-under-traffic.sh --local   # the prod stack rehearsed on the Mac (README.md)
+```
+
+- **What it does.**
+  - It connects as `deploy` with your own key and looks up the site `deploy-drill.invalid` (organization "Deploy drill"). If the site doesn't exist, it creates it with `create_site`.
+  - Each ingest replica reloads its sites every 30 s, each on its own clock, so for up to 30 s a new site is known to one replica only, and the other drops its events as `unknown_site`. A site younger than 35 s, by the server's clock, makes the drill wait out the rest; a first run waits about 35 s.
+  - It sends a probe event every 3 s, for up to 45 s, until ingest accepts one.
+  - It sends `--rate` events a second (default 20, at most 50) for 5 s, then through `ops/deploy.sh <sha>`, then for 5 s more. Each event is a page view of `/drill/<run>/<n>`, sent with a browser's user agent.
+  - It waits up to 90 s for the writer, and counts the run's rows.
+  - `--local` swaps the deploy for the same restart order without git or migrations.
+- **What it prints.** The deploy's `==>` steps as they happen, then the result. The numbers come from the server run in T15:
+
+  ```text
+  ==> Result
+      events sent      904, 745 of them during the deploy (42s)
+      answered 202     904
+      failed           0
+      dropped          0
+      stored           904 rows, 904 distinct paths
+      files            /var/folders/.../mieru-drill.XXXXXX
+  PASS: all 904 events were answered 202 and stored exactly once
+  ```
+
+- **Exit codes.**
+  - `0` is the `PASS` above.
+  - `1` means an event failed (by status; `000` is no answer, shown with curl's exit code, such as `28` for a timeout), was dropped (by reason), is missing, or was stored twice. The result then lists the first 20 missing and doubled paths, and the stream's `XLEN` and pending count.
+  - `2` means the drill couldn't run: a usage error, a missing tool or variable, SSH, the probe, a failed deploy, or a ClickHouse it couldn't read. Past the preflight the result still prints, but proves nothing.
+- **The files** in the run's directory. Both logs count seconds from the drill's start, on one clock:
+  - `sent.log`: one line per event, `<n> <second it started> <status> <curl exit code> <dropped>`;
+  - `deploy.log`: the deploy's whole output, each line after the second it arrived;
+  - `clickhouse-errors.log`: errors from the readings of ClickHouse, usually empty.
+
+  Neither they nor the output hold an address or a secret: ssh runs with `-q`, and curl's own messages, which name the host, are left out.
+- **The drill's rows** stay in ClickHouse, under the drill site only: about 900 a run at the default rate, 904 in T15's server run. They never mix with a real site's.
+- **A failure.** Match the failed events' second in `sent.log` with the deploy's steps in `deploy.log`:
+  - failures while an ingest replica restarts point at Caddy's retries or ingest's shutdown;
+  - missing events that were answered `202` point at the writer: `docker compose -f compose.prod.yaml logs --since 10m writer`.
+- **Ctrl+C** ends the drill and its traffic. A deploy already running goes on to its end: it runs as a background job, which ignores Ctrl+C, and so does its ssh. A dropped connection still cuts a deploy short at its next line of output, like a failed deploy: run `ssh deploy@<ip> /srv/mieru/ops/deploy.sh <sha>` again.
