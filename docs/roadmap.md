@@ -9,7 +9,7 @@
 | | |
 |---|---|
 | **Next** | T16 (human) |
-| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. Rollback across a migration: `alembic upgrade head` on a commit older than the database fails; decide before T16 adds the second migration |
+| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26 |
 | **Updated** | 2026-11-30 |
 
 ---
@@ -70,7 +70,7 @@
 
 | ID | Task | Mode | Features | Depends | Status |
 |---|---|---|---|---|---|
-| T16 | **Auth.** Users, memberships, server-side sessions, argon2, email verification with the dev outbox, the login limiter, the Origin check, and the tenant-isolation test | human | A1 (with T20) | T05 | todo |
+| T16 | **Auth.** Users, memberships, server-side sessions, argon2, email verification with the dev outbox, the login limiter, the Origin check, and the tenant-isolation test | human | A1 (with T20) | T05 | build |
 | T17 | **Sites API.** Create, list, update and delete sites; domain rules; the snippet; the "is it installed?" endpoint | agent | A2 (with T23) | T16 | todo |
 | T18 | **Stats query builder.** Aggregate and timeseries queries, periods in the site's timezone, filters, parameters and whitelists, the read-only ClickHouse user, query limits and `stats_unavailable`, the seed tool (`mieru.tools.seed`, fake traffic with known answers for the stats tests) | human | D1, D2 (with T21) | T14 | todo |
 | T19 | **Breakdowns and realtime.** Breakdown by every MVP property with paging, current visitors, the stats cache | agent | D3, D4 (with T22) | T18 | todo |
@@ -88,7 +88,7 @@
 | T24 | **Backups.** `pg_dump` nightly and ClickHouse `BACKUP` weekly to R2, and a restore drill onto a fresh server | agent | OPS2 | T15 | todo |
 | T25 | **Basic monitoring.** An outside uptime check, a disk alert at 70%, the stream's age in `/health/ready`, log size caps, measured memory limits | agent | | T15 | todo |
 | T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test, a port scan from outside | agent | SEC1 | T23 | todo |
-| T27 | **Launch.** Mieru on your own sites and 3-5 friendly outside sites, a demo account with seeded data, status and numbers in the README | human | | T24, T25, T26 | todo |
+| T27 | **Launch.** The Resend email sender (its key on the server, the domain's DNS records), Mieru on your own sites and 3-5 friendly outside sites, a demo account with seeded data, status and numbers in the README | human | | T24, T25, T26 | todo |
 
 **Why these are human tasks:**
 
