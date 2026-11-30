@@ -8,9 +8,9 @@
 
 | | |
 |---|---|
-| **Next** | T15 (agent) |
+| **Next** | T16 (human) |
 | **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. Rollback across a migration: `alembic upgrade head` on a commit older than the database fails; decide before T16 adds the second migration |
-| **Updated** | 2026-11-29 |
+| **Updated** | 2026-11-30 |
 
 ---
 
@@ -62,7 +62,7 @@
 | T12 | **Ingest defences.** Bot user agents, spam referrers, the per-site rate limit (pipelined `INCR` + `EXPIRE`, then `XADD`), backpressure above the stream's high-water mark, the in-memory fallback queue when Redis is down, drop counters | agent | I2       | T11      | done   |
 | T13 | **Enrichment.** Country from the DB-IP file (in ingest), device, browser and OS from the user agent, source and UTM tags from the referrer and URL (in the writer)                                                                        | agent | I3       | T11      | done   |
 | T14 | **Sessions.** Session state in Redis, the midnight hand-over (yesterday's visitor id), the `sessions` table and materialized view, and the writer crash test                                                                              | agent | I4       | T13      | done   |
-| T15 | **No lost events.** A drill script that sends traffic during a deploy and compares sent and stored counts; run it on the server                                                                                                           | agent | OPS1     | T12, T14 | todo   |
+| T15 | **No lost events.** A drill script that sends traffic during a deploy and compares sent and stored counts; run it on the server                                                                                                           | agent | OPS1     | T12, T14 | done   |
 
 ## M3: Accounts and the dashboard
 

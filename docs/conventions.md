@@ -48,7 +48,7 @@ mieru/
 │   ├── deploy.sh             # one commit of main: pull, migrate, rolling restart
 │   ├── fetch-geoip.sh        # the DB-IP country file into apps/backend/data/, before an image build or a local run
 │   ├── backup/               # (later) pg_dump and ClickHouse backup scripts, restore-check.sh
-│   └── drills/               # (later) scripts run against the server, e.g. deploy-under-traffic.sh
+│   └── drills/               # deploy-under-traffic.sh: a deploy under traffic, sent and stored counts compared
 └── apps/
     ├── backend/              # one Python package, four entrypoints, one image (mieru-app)
     │   ├── pyproject.toml    # dependencies and ruff, mypy, pytest config
