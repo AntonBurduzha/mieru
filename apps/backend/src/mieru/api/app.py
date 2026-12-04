@@ -4,12 +4,14 @@ from contextlib import AsyncExitStack, asynccontextmanager
 import structlog
 from fastapi import FastAPI
 
-from mieru.api.routes import health
+from mieru.api.origin import OriginCheckMiddleware
+from mieru.api.routes import auth, health
 from mieru.core import clickhouse, redis
 from mieru.core.config import Settings, get_settings
+from mieru.core.email import OutboxMailer
 from mieru.core.errors import register_exception_handlers
 from mieru.core.logging import RequestContextMiddleware, configure_logging
-from mieru.db.session import make_engine
+from mieru.db.session import make_engine, make_sessionmaker
 
 log = structlog.get_logger(__name__)
 
@@ -30,6 +32,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     stack.push_async_callback(app.state.redis.aclose)
     app.state.engine = make_engine(settings)
     stack.push_async_callback(app.state.engine.dispose)
+    app.state.sessionmaker = make_sessionmaker(app.state.engine)
+    app.state.mailer = OutboxMailer(settings.email_outbox_dir)
     log.info("startup_complete", env=settings.env, version=settings.git_sha)
     yield
   log.info("shutdown_complete")
@@ -50,7 +54,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     redoc_url=None,
   )
   app.state.settings = settings
+  # The last one added runs first: the request id is set before the Origin check answers
+  app.add_middleware(OriginCheckMiddleware, allowed_origin=str(settings.app_base_url).rstrip("/"))
   app.add_middleware(RequestContextMiddleware)
   register_exception_handlers(app, hide_internal_errors=settings.env != "local")
   app.include_router(health.router)
+  app.include_router(auth.router)
   return app

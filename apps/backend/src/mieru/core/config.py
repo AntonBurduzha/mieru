@@ -47,6 +47,8 @@ class Settings(BaseSettings):
   stripe_price_pro: str | None = None
   resend_api_key: SecretStr | None = None
   email_from: str = "Mieru <hello@mieru.example>"
+  # Relative to the working directory: apps/backend/.outbox for the local commands
+  email_outbox_dir: Path = Path(".outbox")
 
   otel_exporter_otlp_endpoint: AnyHttpUrl = AnyHttpUrl("http://localhost:4317")
   otel_service_name: str | None = None

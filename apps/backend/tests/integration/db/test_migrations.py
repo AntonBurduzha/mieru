@@ -30,6 +30,19 @@ TABLES = {
     "created_at",
   },
   "salts": {"day", "salt"},
+  "users": {"id", "email", "password_hash", "email_verified_at", "created_at"},
+  "memberships": {"user_id", "organization_id", "role", "created_at"},
+  "auth_sessions": {"id", "user_id", "token_hash", "expires_at", "created_at"},
+  "email_tokens": {
+    "id",
+    "user_id",
+    "token_hash",
+    "purpose",
+    "password_hash",
+    "expires_at",
+    "used_at",
+    "created_at",
+  },
 }
 
 
@@ -127,3 +140,155 @@ async def test_the_database_refuses_a_bad_status_and_a_short_salt(
     await insert_alone(db_session, paused)
   with pytest.raises(IntegrityError):
     await insert_alone(db_session, Salt(day=date(2026, 11, 13), salt=b"too short"))
+
+
+def auth_key_details(connection: Connection) -> dict[str, object]:
+  """The auth tables' keys, indexes, cascades and nullable columns (migration 0002)."""
+  inspector = inspect(connection)
+
+  def foreign_keys(table: str) -> set[tuple[str, str, str, str | None]]:
+    return {
+      (
+        key["name"] or "",
+        ",".join(key["constrained_columns"]),
+        key["referred_table"],
+        key["options"].get("ondelete"),
+      )
+      for key in inspector.get_foreign_keys(table)
+    }
+
+  def nullable(table: str) -> set[str]:
+    return {column["name"] for column in inspector.get_columns(table) if column["nullable"]}
+
+  users = {column["name"]: column for column in inspector.get_columns("users")}
+  memberships_pk = inspector.get_pk_constraint("memberships")
+  return {
+    "users.id default": users["id"]["default"],
+    "users indexes": {index["name"] for index in inspector.get_indexes("users")},
+    "users nullable": nullable("users"),
+    "memberships primary key": (
+      memberships_pk["name"],
+      set(memberships_pk["constrained_columns"]),
+    ),
+    "memberships foreign keys": foreign_keys("memberships"),
+    "memberships indexes": {index["name"] for index in inspector.get_indexes("memberships")},
+    "auth_sessions foreign keys": foreign_keys("auth_sessions"),
+    "auth_sessions indexes": {index["name"] for index in inspector.get_indexes("auth_sessions")},
+    "email_tokens foreign keys": foreign_keys("email_tokens"),
+    "email_tokens indexes": {index["name"] for index in inspector.get_indexes("email_tokens")},
+    "email_tokens nullable": nullable("email_tokens"),
+  }
+
+
+async def test_the_auth_tables_keys_are_as_in_the_spec(db_session: AsyncSession) -> None:
+  connection = await db_session.connection()
+  assert await connection.run_sync(auth_key_details) == {
+    "users.id default": "gen_random_uuid()",
+    "users indexes": {"uq_users_email"},
+    "users nullable": {"email_verified_at"},
+    "memberships primary key": ("pk_memberships", {"user_id", "organization_id"}),
+    "memberships foreign keys": {
+      ("fk_memberships_user_id_users", "user_id", "users", "CASCADE"),
+      (
+        "fk_memberships_organization_id_organizations",
+        "organization_id",
+        "organizations",
+        "CASCADE",
+      ),
+    },
+    "memberships indexes": {"ix_memberships_organization_id"},
+    "auth_sessions foreign keys": {
+      ("fk_auth_sessions_user_id_users", "user_id", "users", "CASCADE"),
+    },
+    "auth_sessions indexes": {"ix_auth_sessions_user_id", "uq_auth_sessions_token_hash"},
+    "email_tokens foreign keys": {
+      ("fk_email_tokens_user_id_users", "user_id", "users", "CASCADE"),
+    },
+    "email_tokens indexes": {"ix_email_tokens_user_id", "uq_email_tokens_token_hash"},
+    "email_tokens nullable": {"used_at"},
+  }
+
+
+async def insert_user(session: AsyncSession, email: str) -> object:
+  """A user row in plain SQL; returns its id."""
+  return await session.scalar(
+    text(
+      "INSERT INTO users (email, password_hash, created_at)"
+      " VALUES (:email, 'not-a-real-hash', now()) RETURNING id"
+    ),
+    {"email": email},
+  )
+
+
+async def execute_alone(session: AsyncSession, statement: str, values: dict[str, object]) -> None:
+  """Run one statement in its own SAVEPOINT, so a refused row leaves the session usable."""
+  async with session.begin_nested():
+    await session.execute(text(statement), values)
+
+
+async def test_the_database_refuses_a_bad_role_and_a_bad_purpose(db_session: AsyncSession) -> None:
+  organization = await make_organization(db_session)
+  user_id = await insert_user(db_session, "checks@example.com")
+  with pytest.raises(IntegrityError):
+    await execute_alone(
+      db_session,
+      "INSERT INTO memberships (user_id, organization_id, role, created_at)"
+      " VALUES (:user_id, :organization_id, 'admin', now())",
+      {"user_id": user_id, "organization_id": organization.id},
+    )
+  with pytest.raises(IntegrityError):
+    await execute_alone(
+      db_session,
+      "INSERT INTO email_tokens"
+      " (id, user_id, token_hash, purpose, password_hash, expires_at, created_at)"
+      " VALUES (gen_random_uuid(), :user_id, 'some-hash', 'reset_password', 'x', now(), now())",
+      {"user_id": user_id},
+    )
+
+
+async def test_the_database_refuses_a_second_user_with_the_same_email(
+  db_session: AsyncSession,
+) -> None:
+  await insert_user(db_session, "taken@example.com")
+  with pytest.raises(IntegrityError):
+    await execute_alone(
+      db_session,
+      "INSERT INTO users (email, password_hash, created_at)"
+      " VALUES ('taken@example.com', 'not-a-real-hash', now())",
+      {},
+    )
+
+
+async def test_deleting_a_user_deletes_their_memberships_sessions_and_email_tokens(
+  db_session: AsyncSession,
+) -> None:
+  organization = await make_organization(db_session)
+  user_id = await insert_user(db_session, "leaving@example.com")
+  user = {"user_id": user_id}
+  await db_session.execute(
+    text(
+      "INSERT INTO memberships (user_id, organization_id, role, created_at)"
+      " VALUES (:user_id, :organization_id, 'owner', now())"
+    ),
+    user | {"organization_id": organization.id},
+  )
+  for statement in (
+    "INSERT INTO auth_sessions (id, user_id, token_hash, expires_at, created_at)"
+    " VALUES (gen_random_uuid(), :user_id, 'session-hash', now(), now())",
+    "INSERT INTO email_tokens"
+    " (id, user_id, token_hash, purpose, password_hash, expires_at, created_at)"
+    " VALUES (gen_random_uuid(), :user_id, 'link-hash', 'verify_email', 'x', now(), now())",
+  ):
+    await db_session.execute(text(statement), user)
+
+  await db_session.execute(text("DELETE FROM users WHERE id = :user_id"), user)
+
+  left = await db_session.execute(
+    text(
+      "SELECT (SELECT count(*) FROM memberships WHERE user_id = :user_id),"
+      " (SELECT count(*) FROM auth_sessions WHERE user_id = :user_id),"
+      " (SELECT count(*) FROM email_tokens WHERE user_id = :user_id)"
+    ),
+    user,
+  )
+  assert tuple(left.one()) == (0, 0, 0)

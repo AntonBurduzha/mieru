@@ -8,9 +8,9 @@
 
 | | |
 |---|---|
-| **Next** | T16 (human) |
-| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26 |
-| **Updated** | 2026-11-30 |
+| **Next** | T17 (agent) |
+| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. T20: the `/verify-email` page posts the token only on an explicit click, never on load, so mail scanners that open links can't verify an account (decision 61) |
+| **Updated** | 2026-12-04 |
 
 ---
 
@@ -70,12 +70,12 @@
 
 | ID | Task | Mode | Features | Depends | Status |
 |---|---|---|---|---|---|
-| T16 | **Auth.** Users, memberships, server-side sessions, argon2, email verification with the dev outbox, the login limiter, the Origin check, and the tenant-isolation test | human | A1 (with T20) | T05 | build |
+| T16 | **Auth.** Users, memberships, server-side sessions, argon2, email verification with the dev outbox, the login limiter, the Origin check, and the tenant-isolation test | human | A1 (with T20) | T05 | done |
 | T17 | **Sites API.** Create, list, update and delete sites; domain rules; the snippet; the "is it installed?" endpoint | agent | A2 (with T23) | T16 | todo |
 | T18 | **Stats query builder.** Aggregate and timeseries queries, periods in the site's timezone, filters, parameters and whitelists, the read-only ClickHouse user, query limits and `stats_unavailable`, the seed tool (`mieru.tools.seed`, fake traffic with known answers for the stats tests) | human | D1, D2 (with T21) | T14 | todo |
 | T19 | **Breakdowns and realtime.** Breakdown by every MVP property with paging, current visitors, the stats cache | agent | D3, D4 (with T22) | T18 | todo |
 | T20 | **Web foundation.** The Vite app per [frontend.md](frontend.md): router, typed client, query setup, app shell, theme, auth pages, sites list, the web CI job and size budgets | agent | A1 | T16, T17 | todo |
-| T21 | **Dashboard.** Date range, stat cards, the chart, filters in the URL | human | D1, D2, D6 | T19, T20 | todo |
+| T21 | **Dashboard.** Date range, stat cards, the chart, filters in the URL | agent | D1, D2, D6 | T19, T20 | todo |
 | T22 | **Breakdown panels.** Panels with tabs, click to filter, "show more", the realtime badge, loading, empty and error states, the "IP Geolocation by DB-IP" credit under the countries panel (CC BY 4.0) | agent | D3, D4, D6 | T21 | todo |
 | T23 | **Onboarding.** Add a site, the snippet with a copy button, the install check turning green | agent | A2 | T17, T20 | todo |
 
@@ -88,7 +88,7 @@
 | T24 | **Backups.** `pg_dump` nightly and ClickHouse `BACKUP` weekly to R2, and a restore drill onto a fresh server | agent | OPS2 | T15 | todo |
 | T25 | **Basic monitoring.** An outside uptime check, a disk alert at 70%, the stream's age in `/health/ready`, log size caps, measured memory limits | agent | | T15 | todo |
 | T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test, a port scan from outside | agent | SEC1 | T23 | todo |
-| T27 | **Launch.** The Resend email sender (its key on the server, the domain's DNS records), Mieru on your own sites and 3-5 friendly outside sites, a demo account with seeded data, status and numbers in the README | human | | T24, T25, T26 | todo |
+| T27 | **Launch.** The Resend email sender (its key on the server, the domain's DNS records; until then registration in production answers `500`, decision 60), Mieru on your own sites and 3-5 friendly outside sites, a demo account with seeded data, status and numbers in the README | human | | T24, T25, T26 | todo |
 
 **Why these are human tasks:**
 

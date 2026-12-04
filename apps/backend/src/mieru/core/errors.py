@@ -75,6 +75,16 @@ class InvalidEvent(AppError):
   status_code = 400
 
 
+class InvalidToken(AppError):
+  code = "invalid_token"
+  status_code = 400
+
+
+class BadOrigin(AppError):
+  code = "bad_origin"
+  status_code = 403
+
+
 _HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 

@@ -1,0 +1,106 @@
+from fastapi import APIRouter, Response, status
+
+from mieru.api.deps import (
+  SESSION_COOKIE,
+  AppSettings,
+  ClientKey,
+  CurrentUser,
+  DbSession,
+  MailerDep,
+  RedisClient,
+  SessionToken,
+)
+from mieru.schemas.auth import (
+  LoginRequest,
+  Me,
+  RegisterRequest,
+  StatusResponse,
+  VerifyEmailRequest,
+)
+from mieru.services import auth
+
+router = APIRouter(prefix="/api/v1", tags=["auth"])
+
+
+@router.post("/auth/register", status_code=status.HTTP_202_ACCEPTED)
+async def register(
+  body: RegisterRequest,
+  session: DbSession,
+  redis: RedisClient,
+  mailer: MailerDep,
+  settings: AppSettings,
+  client_key: ClientKey,
+) -> StatusResponse:
+  """Create an account and email a verification link; the same answer for a known email."""
+  await auth.register(
+    session,
+    redis,
+    mailer,
+    email=body.email,
+    password=body.password,
+    client_key=client_key,
+    app_base_url=str(settings.app_base_url).rstrip("/"),
+  )
+  return StatusResponse(status="check_inbox")
+
+
+@router.post("/auth/verify-email")
+async def verify_email(
+  body: VerifyEmailRequest, session: DbSession, redis: RedisClient
+) -> StatusResponse:
+  """Use the emailed link's token once."""
+  await auth.verify_email(session, redis, body.token)
+  return StatusResponse(status="verified")
+
+
+@router.post("/auth/login")
+async def login(
+  body: LoginRequest,
+  response: Response,
+  session: DbSession,
+  redis: RedisClient,
+  settings: AppSettings,
+  client_key: ClientKey,
+) -> Me:
+  """Open a session and set its cookie; answer as /me does."""
+  new = await auth.login(
+    session,
+    redis,
+    email=body.email,
+    password=body.password,
+    client_key=client_key,
+    ttl_days=settings.session_ttl_days,
+  )
+  response.set_cookie(
+    SESSION_COOKIE,
+    new.token,
+    max_age=settings.session_ttl_days * 86400,
+    path="/",
+    secure=settings.session_cookie_secure,
+    httponly=True,
+    samesite="lax",
+  )
+  return await auth.get_me(session, new.user_id)
+
+
+@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+  session: DbSession, redis: RedisClient, settings: AppSettings, token: SessionToken = None
+) -> Response:
+  """End the session, if there is one, and clear the cookie either way."""
+  await auth.logout(session, redis, token)
+  response = Response(status_code=status.HTTP_204_NO_CONTENT)
+  response.delete_cookie(
+    SESSION_COOKIE,
+    path="/",
+    secure=settings.session_cookie_secure,
+    httponly=True,
+    samesite="lax",
+  )
+  return response
+
+
+@router.get("/me")
+async def me(current: CurrentUser, session: DbSession) -> Me:
+  """The logged-in user and their organizations."""
+  return await auth.get_me(session, current.user_id)

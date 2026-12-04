@@ -159,3 +159,19 @@ def test_no_env_file_outside_repo(tmp_path: Path) -> None:
   assert config.find_env_file(tmp_path) is None
   with pytest.raises(ValidationError):
     get_settings()
+
+
+def test_email_outbox_dir_defaults_to_dot_outbox() -> None:
+  assert required().email_outbox_dir == Path(".outbox")
+
+
+def test_email_outbox_dir_comes_from_the_environment(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+  monkeypatch.setenv("EMAIL_OUTBOX_DIR", str(tmp_path / "mail"))
+
+  settings = Settings(
+    env="test", database_url=DATABASE_URL, redis_url=REDIS_URL, clickhouse_url=CLICKHOUSE_URL
+  )
+
+  assert settings.email_outbox_dir == tmp_path / "mail"

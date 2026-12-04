@@ -16,7 +16,7 @@ Monorepo: `apps/backend` (Python 3.13, uv, FastAPI, package `mieru` under `src/`
 - Layers: `api/routes -> services -> repositories -> models`. Routes never touch SQL.
 - Pipelines (ingest, writer): pure step functions plus thin I/O adapters.
 - Every tenant query is scoped by `org_id` or `site_id`. The ClickHouse `site_id` comes from the server, never the client.
-- Never log or store IPs, user agents or request bodies. The raw IP never leaves `mieru.ingest`.
+- Never log or store IPs, user agents or request bodies. A visitor's raw IP never leaves `mieru.ingest`; the api keeps only a hash of a user's IP, for the login limiter.
 - Time comes from `mieru.core.clock`, never `datetime.now()`.
 - Errors: raise `AppError` subclasses. Async everywhere; blocking work goes through `asyncio.to_thread`.
 - Never delete, skip or weaken a test. If a test looks wrong, say so and stop.
