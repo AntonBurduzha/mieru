@@ -49,8 +49,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # No Postgres, no start. A query that hangs fails the start too, so Docker restarts it
     async with asyncio.timeout(REFRESH_TIMEOUT_S), sessions() as session:
       await refresh_once(session, app.state.sites, app.state.salts, today=clock.today())
-    # Refresh the caches every REFRESH_INTERVAL_S until cancelled
-    task = asyncio.create_task(refresh_forever(sessions, app.state.sites, app.state.salts))
+    # Refresh the caches every REFRESH_INTERVAL_S, and when the api announces a site change
+    task = asyncio.create_task(
+      refresh_forever(sessions, app.state.sites, app.state.salts, redis=app.state.redis)
+    )
     stack.push_async_callback(stop, task)
 
     app.state.delivery = Delivery(

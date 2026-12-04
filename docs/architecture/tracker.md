@@ -34,6 +34,7 @@ The source is `apps/tracker/src/p.js`; `node build.mjs` minifies it with terser 
 <script defer data-domain="example.com" src="https://in.mieru.example/js/p.js"></script>
 ```
 
+- **Where it comes from:** the api returns it in each site's `snippet` (T17, [api.md](api.md)), with the site's domain and the ingest host of the environment (`INGEST_BASE_URL`).
 - **Where events go:** `new URL('/api/event', script.src)`, so always to the host the script came from. `d` is `data-domain`, or `location.hostname` when the attribute is missing.
 - **The body** always has the five keys of [api.md](api.md): `n`, `d`, `u` (`location.href`), `r` (`document.referrer`, or `null` when empty) and `p` (`{}`, or the props with every value through `String()`). A rejected request is swallowed: no error on the customer's page, no retry ([decision 8](decisions.md)).
 - **Page views:** one on load, then one after `history.pushState` or on `popstate` only when `location.pathname` changed. A new query string or hash is not a page view.

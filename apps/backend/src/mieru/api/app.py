@@ -5,7 +5,7 @@ import structlog
 from fastapi import FastAPI
 
 from mieru.api.origin import OriginCheckMiddleware
-from mieru.api.routes import auth, health
+from mieru.api.routes import auth, health, sites
 from mieru.core import clickhouse, redis
 from mieru.core.config import Settings, get_settings
 from mieru.core.email import OutboxMailer
@@ -60,4 +60,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
   register_exception_handlers(app, hide_internal_errors=settings.env != "local")
   app.include_router(health.router)
   app.include_router(auth.router)
+  app.include_router(sites.router)
   return app

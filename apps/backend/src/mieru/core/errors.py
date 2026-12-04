@@ -85,6 +85,11 @@ class BadOrigin(AppError):
   status_code = 403
 
 
+class InvalidDomain(AppError):
+  code = "invalid_domain"
+  status_code = 422
+
+
 _HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 
