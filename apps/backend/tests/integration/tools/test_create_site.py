@@ -67,6 +67,18 @@ async def test_an_error_exits_1_and_writes_nothing(
   assert await db_session.scalar(select(Site).where(Site.domain == "new.test")) is None
 
 
+@pytest.mark.parametrize("domain", ["localhost", "tool.test:8080", "*.tool.test"])
+async def test_an_invalid_domain_exits_1_with_invalid_domain_and_writes_nothing(
+  db_session: AsyncSession, capsys: pytest.CaptureFixture[str], domain: str
+) -> None:
+  assert await run(parse_args(["--domain", domain, "--org-name", "Invalid"]), db_session) == 1
+  output = capsys.readouterr()
+  assert output.out == ""
+  assert output.err.startswith("invalid_domain: ")
+  assert await organizations_named(db_session, "Invalid") == 0
+  assert await db_session.scalar(select(Site).where(Site.domain == domain)) is None
+
+
 @pytest.mark.parametrize(
   "argv",
   [

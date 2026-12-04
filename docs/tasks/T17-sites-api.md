@@ -2,7 +2,7 @@
 id: T17
 title: Sites API
 mode: agent
-status: build
+status: done
 features: [A2]
 depends: [T16]
 branch: t17-sites-api
@@ -115,5 +115,20 @@ A verified user can add a site through the dashboard API, list, change and delet
 
 ## Notes
 - Domain squatting is an accepted risk: domains are unique across organizations, as in Plausible, so whoever adds a domain first holds it. A dispute is settled by hand.
+- Tests first (`test-writer`): 76 new tests. Before the build each failed on a missing name (`clean_domain`, `snippet`, `InvalidDomain`), the 404 of a route that wasn't there, or `refresh_forever`'s missing `redis` keyword; the existing 736 passed.
+- Build: an empty `PATCH` answers the site and leaves `sites:version` alone. A path id outside 1 to 2^31-1 answers `422`, before Postgres would fail on it. `stats.events` and `services.sites` import `ClickHouse` only for type checking, so ingest, which imports the sites service, still loads no ClickHouse driver. Checks: pytest 812 passed, e2e 1 passed, ruff, format and mypy clean.
+- Review fixes: one new test (an unreadable `sites:version`), so 77 new tests in all; pytest 813 passed, e2e 1 passed.
+- The flow walkthrough was proven on a stand: a scratch worktree with these changes, api, ingest and writer on `mieru_test` and Redis 13. Its rows were deleted afterwards. The developer's local `mieru` holds no organizations, users or sites now, so the walkthrough starts with a registration.
 
 ## Review
+**Reviewer, 2026-12-04:** 0 must-fix, 2 should-fix, 4 nits.
+1. [should-fix, fixed] `services/sites.py` `check_install`: the request held a pooled Postgres connection, in an open transaction, while it waited on ClickHouse (up to 30 s), so a hung ClickHouse and a few polling tabs could drain the pool. It commits before the ClickHouse query now.
+2. [should-fix, fixed] `ingest/refresh.py`: an error other than `RedisError` while reading `sites:version` (a value that isn't UTF-8 raises `UnicodeDecodeError`) ended the refresh task silently, and with it the salt refresh. Any error now counts as no change and logs `sites_version_unavailable` once per run of failures. Its new test failed before the fix.
+3. [nit, left] `services/sites.py`: `site_created`, `site_updated` and `site_deleted` are logged after the `INCR`, so a failed `INCR` leaves a committed change unlogged.
+4. [nit, left] `services/sites.py` `clean_domain`: the stdlib `idna` codec follows IDNA 2003, so `straße.de` becomes `strasse.de`, and `ς` and the zero-width joiners differ from what browsers report (UTS 46).
+5. [nit, left] tests: no test checks the log lines `site_created`, `site_updated`, `site_deleted` and `sites_reloaded`, or that they carry ids only.
+6. [nit, fixed] `data-model.md`: a lost `sites:version` may repeat a value ingest has seen; the row says so now.
+
+**Verifier, 2026-12-04: NEED_HUMAN.** 1-9 pass (exit 0) · 10 human: for run 2 · pytest 813 passed · e2e 1 passed · A2 stays false (its check needs `apps/web`, T23) · Scope clean · Test integrity clean.
+
+**Done, 2026-12-04:** the developer ran the lab against the running api, ingest and writer, and confirmed criterion 10 with `/task T17`; final verdict DONE. A2 stays `passes: false` until T23 adds the web half.

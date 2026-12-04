@@ -6,6 +6,7 @@ from fastapi import Cookie, Depends, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings
 from mieru.core.email import Mailer
 from mieru.services.auth import CurrentSession, authenticate
@@ -23,6 +24,12 @@ def get_redis(request: Request) -> Redis:
   """The app's Redis client."""
   redis: Redis = request.app.state.redis
   return redis
+
+
+def get_clickhouse(request: Request) -> ClickHouse:
+  """The app's ClickHouse client, connected on first use."""
+  clickhouse: ClickHouse = request.app.state.clickhouse
+  return clickhouse
 
 
 def get_mailer(request: Request) -> Mailer:
@@ -46,6 +53,7 @@ def client_key(request: Request) -> str:
 
 DbSession = Annotated[AsyncSession, Depends(get_session)]
 RedisClient = Annotated[Redis, Depends(get_redis)]
+ClickHouseDep = Annotated[ClickHouse, Depends(get_clickhouse)]
 MailerDep = Annotated[Mailer, Depends(get_mailer)]
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
 ClientKey = Annotated[str, Depends(client_key)]

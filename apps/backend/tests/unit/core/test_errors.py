@@ -4,6 +4,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from mieru.core import errors
 from mieru.core.errors import (
   AppError,
   Conflict,
@@ -72,6 +73,17 @@ def test_subclass_defaults(error_class: type[AppError], status: int, code: str) 
   assert (error.status_code, error.code, error.message, error.details) == (
     status,
     code,
+    "message",
+    None,
+  )
+
+
+def test_invalid_domain_is_a_422_with_the_code_invalid_domain() -> None:
+  error = errors.InvalidDomain("message")
+  assert isinstance(error, AppError)
+  assert (error.status_code, error.code, error.message, error.details) == (
+    422,
+    "invalid_domain",
     "message",
     None,
   )

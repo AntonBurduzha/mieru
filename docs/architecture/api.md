@@ -51,3 +51,19 @@
 - **CSRF.** `mieru.api.origin.OriginCheckMiddleware` answers `403 bad_origin` to a `POST`, `PUT`, `PATCH` or `DELETE` whose `Origin` header is present and isn't `APP_BASE_URL` (a `null` origin included). It runs inside the request-id middleware, so the `403` carries `X-Request-Id`.
 - **Email.** The api sends through `mieru.core.email.Mailer`. Until the Resend sender (T27), `OutboxMailer` writes each email as an `.eml` file to `EMAIL_OUTBOX_DIR` ([decision 60](decisions.md)).
 - **Logs** carry ids only: `user_registered`, `email_verified`, `login_succeeded`, `login_failed` (`reason`), `login_rate_limited` (`scope`: `ip` or `email`), `register_rate_limited` (`scope`: `ip` or `email`), `logged_out`, `email_written` (`file`). Never an email address, a password, a token or an IP.
+
+**Sites endpoints** (built in T17, under `/api/v1`, every one with a session; the domain rules: [conventions.md](../conventions.md) section 5)
+
+| Request | Response |
+|---|---|
+| `GET /sites` | `200` with the sites of every organization the caller belongs to, oldest first: `[{"id", "organization_id", "domain", "timezone", "status", "created_at", "snippet"}]` |
+| `POST /sites {domain, timezone?}` | `201` with the site. It goes to the caller's own organization, the oldest one they own; `timezone` defaults to `UTC`. `422 invalid_domain` for a domain that isn't one hostname, `422 validation_failed` for an unknown timezone, `409 conflict` for a domain any organization holds, `403 forbidden` "Verify your email to add a site" for an unverified user |
+| `GET /sites/{site_id}` | `200` with the site; `404` |
+| `PATCH /sites/{site_id} {domain?, timezone?}` | `200` with the site; only the fields given change. The same `422` and `409` as `POST`; `404` |
+| `DELETE /sites/{site_id}` | `204`. The site's ClickHouse rows stay ([decision 64](decisions.md)); `404` |
+| `GET /sites/{site_id}/verify` | `200 {"installed": bool}`: has any event of the site reached ClickHouse (`mieru.stats.events.has_events`, one granule read through the sort key); `404` |
+
+- **Who may do what.** Reading needs a membership in the site's organization, and a change or a delete needs the `owner` role. Anything else answers `404 not_found`, so ids can't be probed. A `site_id` outside 1 to 2^31-1 answers `422`.
+- **The snippet** is the two lines of [tracker.md](tracker.md), "The snippet", with the site's domain and `INGEST_BASE_URL`, so the same web build shows the right ingest host in every environment.
+- **Ingest follows within a second.** After a change commits, the service runs `INCR sites:version`, and ingest reloads its site cache on its next read of the key ([decision 63](decisions.md)). If the `INCR` fails, the request answers `500` like any Redis failure, the change stands, and ingest sees it on its 30 s reload.
+- **Logs** carry ids only: `site_created` (`site_id`, `organization_id`), `site_updated`, `site_deleted` (`site_id`).

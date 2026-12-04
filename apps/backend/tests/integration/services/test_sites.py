@@ -1,10 +1,12 @@
 import uuid
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tests.factories import make_organization, make_site
 
-from mieru.core.errors import Conflict, NotFound, ValidationFailed
+from mieru.core.errors import AppError, Conflict, NotFound, ValidationFailed
+from mieru.models import Site
 from mieru.services.sites import create_site
 
 pytestmark = pytest.mark.integration
@@ -47,3 +49,21 @@ async def test_two_sites_get_different_integer_ids(db_session: AsyncSession) -> 
   second = await create_site(db_session, organization.id, "two.example", "UTC")
   assert isinstance(first.id, int)
   assert first.id != second.id
+
+
+async def test_stores_a_pasted_url_as_its_cleaned_domain(db_session: AsyncSession) -> None:
+  organization = await make_organization(db_session)
+  site = await create_site(db_session, organization.id, " https://www.Bücher.example/ ", "UTC")
+  assert site.domain == "xn--bcher-kva.example"
+
+
+@pytest.mark.parametrize("domain", ["localhost", "shop.example/blog", "*.shop.example"])
+async def test_an_invalid_domain_is_refused_with_invalid_domain_and_nothing_is_stored(
+  db_session: AsyncSession, domain: str
+) -> None:
+  organization = await make_organization(db_session)
+  with pytest.raises(AppError) as refused:
+    await create_site(db_session, organization.id, domain, "UTC")
+  assert (refused.value.code, refused.value.status_code) == ("invalid_domain", 422)
+  query = select(Site.domain).where(Site.organization_id == organization.id)
+  assert (await db_session.scalars(query)).all() == []

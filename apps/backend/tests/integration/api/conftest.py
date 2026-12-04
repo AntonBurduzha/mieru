@@ -30,6 +30,7 @@ VERIFY = "/api/v1/auth/verify-email"
 LOGIN = "/api/v1/auth/login"
 LOGOUT = "/api/v1/auth/logout"
 ME = "/api/v1/me"
+SITES = "/api/v1/sites"
 
 COOKIE = "mieru_session"
 SESSION_TTL_DAYS = 30
