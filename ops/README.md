@@ -124,7 +124,9 @@ A rollback is a deploy of an earlier commit on `main`; the checkout, `compose.pr
 - From GitHub: Actions -> Deploy -> Run workflow, branch `main`, with the commit's full sha. `git log --first-parent --format='%H %s' origin/main` lists the candidates.
 - By hand: `ssh deploy@<ip> /srv/mieru/ops/deploy.sh <sha>`.
 
-Migrations follow expand, migrate, contract, so the previous image still works with the newer schema. A rollback never undoes a migration. From T05 on, the older commit's deploy runs `alembic upgrade head` too, which does nothing while its image knows the database's revision. An image older than the database's revision doesn't know it, so its deploy fails with `Can't locate revision` and stops before any restart. ClickHouse is more lenient: when the database has a file the older image doesn't, `ch_migrate` prints a warning and goes on, since the schema only expands. A commit from before T05 runs no migrations, and its code doesn't read the tables. How to roll back across a migration is an open question in the [roadmap](../docs/roadmap.md), settled before the second migration. A commit from before T04 has no `ops/deploy.sh`. The CI key refuses it, because it would lock CI out, so roll back to it by hand only. The server then has no `deploy.sh` either, so deploy the next commit from a local checkout at T04 or later, which pipes its copy of the script:
+Migrations follow expand, migrate, contract, so the previous image still works with the newer schema. A rollback never undoes a migration. From T05 on, the older commit's deploy runs `alembic upgrade head` too, which does nothing while its image knows the database's revision. An image older than the database's revision doesn't know it, and Alembic fails with `Can't locate revision identified by '<revision>'`. From T16 on, `deploy.sh` recognises that failure, logs `Postgres is ahead of this image (a rollback): migrations skipped`, and goes on with the restarts ([decision 57](../docs/architecture/decisions.md)). Any other migration failure still stops the deploy before any restart. ClickHouse is just as lenient: when the database has a file the older image doesn't, `ch_migrate` prints a warning and goes on, since the schema only expands. A commit from before T05 runs no migrations, and its code doesn't read the tables.
+
+Rolling back across a migration therefore works for a target at T16 or later. A T05-T15 commit's `deploy.sh` still stops at `Can't locate revision` while the database is at `0002` or later, before any restart, so nothing breaks: fix forward instead, or redeploy the newer commit. That a rollback can skip a migration relies on every migration being expand-only; a migration that drops or renames something must wait until no deployable commit reads it. A commit from before T04 has no `ops/deploy.sh`. The CI key refuses it, because it would lock CI out, so roll back to it by hand only. The server then has no `deploy.sh` either, so deploy the next commit from a local checkout at T04 or later, which pipes its copy of the script:
 
 ```bash
 ssh deploy@<ip> 'bash -s -- <newer sha>' < ops/deploy.sh
@@ -142,7 +144,7 @@ cd /srv/mieru && docker compose -f compose.prod.yaml up -d --wait <service>
 
 ## 12. Create a site
 
-Until there are accounts, sites are created by hand, in the running `api` container:
+Until the sites API (T17), sites are created by hand, in the running `api` container:
 
 ```bash
 cd /srv/mieru
@@ -153,8 +155,11 @@ docker compose -f compose.prod.yaml exec api python -m mieru.tools.create_site \
 
 - The domain is stored lowercase, without a leading `www.`. `--timezone` is an IANA name and defaults to `UTC`.
 - For another site of the same organization, pass `--org-id <uuid>` from the first output instead of `--org-name`.
+- For a site of a user who has signed up, pass `--org-id` with the id of their personal organization: `organizations[0].id` in their `GET /api/v1/me`, or `SELECT o.id, o.name FROM organizations o JOIN memberships m ON m.organization_id = o.id JOIN users u ON u.id = m.user_id WHERE u.email = '<email>'` in `psql`.
 - On an error the tool writes nothing and exits 1 with the reason on stderr: `conflict` (the domain is taken), `not_found` (no such organization) or `validation_failed` (an unknown timezone).
 - What exists: `docker compose -f compose.prod.yaml exec postgres psql -U mieru -d mieru -c 'SELECT id, domain, timezone, status FROM sites'`.
+
+**Accounts before T27.** Registration in production answers `500` until the Resend sender (T27): the dev outbox can't write under `/app` in the image ([decision 60](../docs/architecture/decisions.md)). The user row is committed first, so each such attempt leaves an unverified account. To see them: `docker compose -f compose.prod.yaml exec postgres psql -U mieru -d mieru -c 'SELECT id, created_at, email_verified_at FROM users'`.
 
 **Install the script** on the site: put this in every page's `<head>`, with the domain exactly as `create_site` printed it.
 

@@ -99,8 +99,20 @@ migrate() {
   # stops the deploy here, before .env names the new tag and before any restart.
   # --no-deps: the databases are already up. -T: CI's ssh session has no terminal.
   log "Migrating Postgres"
-  MIERU_TAG=$SHA docker compose -f compose.prod.yaml run --rm --no-deps -T api \
-    alembic upgrade head || die "Postgres migrations failed; nothing was restarted"
+  local output
+  # The output is kept to tell one failure apart, and printed either way
+  if output=$(MIERU_TAG=$SHA docker compose -f compose.prod.yaml run --rm --no-deps -T api \
+    alembic upgrade head 2>&1); then
+    printf '%s\n' "$output"
+  elif [[ $output == *"Can't locate revision"* ]]; then
+    # A rollback past a migration: the database knows a revision this older image doesn't.
+    # Migrations only expand the schema, so the older code runs on it (ops/README.md)
+    printf '%s\n' "$output"
+    log "Postgres is ahead of this image (a rollback): migrations skipped"
+  else
+    printf '%s\n' "$output" >&2
+    die "Postgres migrations failed; nothing was restarted"
+  fi
   log "Migrating ClickHouse"
   MIERU_TAG=$SHA docker compose -f compose.prod.yaml run --rm --no-deps -T api \
     python -m mieru.tools.ch_migrate || die "ClickHouse migrations failed; nothing was restarted"

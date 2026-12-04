@@ -1,6 +1,8 @@
+import asyncio
 from collections.abc import Mapping, Sequence
 from itertools import count
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from clickhouse_connect.driver.asyncclient import AsyncClient
@@ -13,6 +15,9 @@ from mieru.ingest.stream import StreamEntry
 from mieru.models import Organization, Site
 from mieru.repositories.organizations import insert_organization
 from mieru.repositories.sites import insert_site
+
+if TYPE_CHECKING:
+  from mieru.models import Membership, User
 
 # Unique names, domains and ids within a test run
 _sequence = count(1)
@@ -57,6 +62,45 @@ async def make_site(
     organization = await make_organization(session)
   domain = domain or f"site-{next(_sequence)}.test"
   return await insert_site(session, organization.id, domain, timezone)
+
+
+async def make_user(
+  session: AsyncSession,
+  *,
+  email: str | None = None,
+  password: str = "correct horse battery staple",  # noqa: S107 (a test password)
+  verified: bool = True,
+) -> "User":
+  """A user with the password hashed as login expects; verified unless asked otherwise."""
+  # Imported here, not at the top: every integration test imports this module
+  from mieru.core.security import hash_password
+  from mieru.models import User
+
+  now = clock.now()
+  user = User(
+    email=email or f"user-{next(_sequence)}@example.com",
+    # argon2 is slow on purpose, so it runs off the event loop as the service runs it
+    password_hash=await asyncio.to_thread(hash_password, password),
+    email_verified_at=now if verified else None,
+    created_at=now,
+  )
+  session.add(user)
+  await session.flush()
+  return user
+
+
+async def make_membership(
+  session: AsyncSession, *, user: "User", organization: Organization, role: str = "owner"
+) -> "Membership":
+  """The user's membership in the organization."""
+  from mieru.models import Membership
+
+  membership = Membership(
+    user_id=user.id, organization_id=organization.id, role=role, created_at=clock.now()
+  )
+  session.add(membership)
+  await session.flush()
+  return membership
 
 
 def make_event(site_id: int, **overrides: object) -> dict[str, object]:

@@ -58,21 +58,22 @@ mieru/
     │   ├── migrations/       # Alembic, Postgres only: env.py, versions/0001_<slug>.py ...
     │   ├── clickhouse/       # 0000_schema_migrations.sql, 0001_events.sql ... applied by mieru.tools.ch_migrate
     │   ├── data/             # dbip-country-lite.mmdb, from ops/fetch-geoip.sh, gitignored; the image copies it
+    │   ├── .outbox/          # the dev email outbox: one .eml per email (EMAIL_OUTBOX_DIR), gitignored
     │   ├── src/mieru/
-    │   │   ├── core/         # config, logging, errors, clock, redis, clickhouse, health
+    │   │   ├── core/         # config, logging, errors, clock, redis, clickhouse, health, security (+ common_passwords.txt), email, ratelimit
     │   │   ├── db/           # SQLAlchemy engine and sessions
     │   │   ├── models/       # SQLAlchemy tables: the database shape
-    │   │   ├── schemas/      # (later) Pydantic models: the API shape
+    │   │   ├── schemas/      # Pydantic models: the API shape
     │   │   ├── repositories/ # SQL only, always scoped by org or site
-    │   │   ├── services/     # business rules: sites and salts, then auth
-    │   │   ├── api/          # dashboard API: app.py, deps.py, routes/
+    │   │   ├── services/     # business rules: sites, salts, auth
+    │   │   ├── api/          # dashboard API: app.py, deps.py, origin.py (the CSRF check), routes/
     │   │   ├── ingest/       # app, routes, pipeline, bots (+ referrer_spam.txt), visitor, geo, salts, site_cache, refresh, stream, delivery, counters, tracker
     │   │   ├── writer/       # __main__, consumer, batch, enrich, useragent, sources, sessions, inserter
     │   │   ├── stats/        # (later) query_builder, metrics, filters, cache
     │   │   ├── worker/       # __main__, rotation (the hourly salt rotation); later more tasks
     │   │   └── tools/        # command-line tools: create_site.py, ch_migrate.py, later seed.py
     │   └── tests/
-    │       ├── factories.py  # make_organization, make_site, make_event, make_entry: valid objects with overridable defaults
+    │       ├── factories.py  # make_organization, make_site, make_user, make_membership, make_event, make_entry: valid objects with overridable defaults
     │       ├── unit/         # no I/O, milliseconds
     │       ├── integration/  # real Postgres, Redis and ClickHouse from compose
     │       └── e2e/          # the whole pipeline: payload -> ClickHouse (the stats API from T18)
@@ -171,11 +172,11 @@ flowchart LR
 | ClickHouse tables | `events`, `sessions`, `sessions_mv`, `schema_migrations` |
 | ClickHouse read-only user for stats | `mieru_reader`, in `ops/clickhouse/users.xml` |
 | Redis stream / consumer group / consumer | `events` / `writers` / `writer-1` |
-| Redis keys | [architecture/data-model.md](architecture/data-model.md) "Redis keys", plus `auth:{token_hash}` (session lookup cache, 60 s), `sites:version` (site cache invalidation) and `rl:login:{sha256(ip)[:16]}:{minute}` (5 logins a minute) |
+| Redis keys | [architecture/data-model.md](architecture/data-model.md) "Redis keys" (among them `auth:{token_hash}`, `rl:login:{client_key}:{minute}`, `rl:login-email:{sha256(email)[:16]}:{hour}`, `rl:register:{client_key}:{hour}` and `rl:register-email:{sha256(email)[:16]}:{hour}`), plus `sites:version` (site cache invalidation) |
 | Redis database for tests | 15 |
 | Drop reasons (header `X-Mieru-Dropped`, log and metric label) | `unknown_site`, `blocked`, `over_quota`, `no_salt`, `bot`, `spam_referrer`, `rate_limited`, `backpressure`, `redis_unavailable`: the `DropReason` literal in `mieru.ingest.pipeline` |
 | Session cookie | `mieru_session` |
-| Dev email outbox (when `RESEND_API_KEY` is empty) | `apps/backend/.outbox/` |
+| Dev email outbox (every email until the Resend sender, T27) | `EMAIL_OUTBOX_DIR`, by default `.outbox` in the working directory: `apps/backend/.outbox/` for the local commands |
 
 **Work items**
 
@@ -260,16 +261,17 @@ Response shapes, in order: aggregate, timeseries, breakdown, realtime.
 
 `change` is `null` until comparison exists.
 
-**Error codes.** `mieru.core.errors` defines `not_found` (404), `conflict` (409), `unauthorized` (401), `forbidden` (403), `quota_exceeded` (402), `validation_failed` (422), `rate_limited` (429), `invalid_event` (400, a malformed ingest body) and `internal_error` (500). Tasks add `invalid_domain`, `bad_origin` (403) and `stats_unavailable` (503). In production a 500 never shows internals; the response carries the `X-Request-Id`.
+**Error codes.** `mieru.core.errors` defines `not_found` (404), `conflict` (409), `unauthorized` (401), `forbidden` (403), `quota_exceeded` (402), `validation_failed` (422), `rate_limited` (429), `invalid_event` (400, a malformed ingest body), `invalid_token` (400, an unknown, used or expired email link), `bad_origin` (403, the CSRF check) and `internal_error` (500). Tasks add `invalid_domain` and `stats_unavailable` (503). In production a 500 never shows internals; the response carries the `X-Request-Id`.
 
 **Backend names fixed in advance**
 
 | Area | Names |
 |---|---|
-| Core | `mieru.core.security`: `new_token`, `hash_token`, `hash_password`, `verify_password` |
-| Services | `services/sites.py` (`normalize_domain`, `create_site`), `services/salts.py` (`ensure_salts`, `rotate_salts`) |
+| Core | `mieru.core.security`: `new_token`, `hash_token`, `hash_password`, `verify_password`, `needs_rehash`, `is_common_password`. `mieru.core.email`: `Email(to, subject, text)`, the `Mailer` protocol (`async send(email)`), `OutboxMailer(directory)`. `mieru.core.ratelimit.hit(redis, key, *, window_s)` (`INCR` and `EXPIRE NX`, returns the count) |
+| Auth | `mieru.services.auth`: `register`, `verify_email`, `login` (returns `NewSession(token, user_id)`), `logout`, `authenticate` (returns `CurrentSession(user_id, token_hash)`), `get_me` (returns `schemas.auth.Me`); each commits its own work. `mieru.api.deps`: `get_session`, `get_redis`, `get_mailer`, `client_key`, `current_session` and its alias `CurrentUser`, `SESSION_COOKIE`. `mieru.api.origin.OriginCheckMiddleware`. The app holds `state.sessionmaker` and `state.mailer`. Tests: `auth_app`, `auth_client`, `outbox()` and `register_verified(...)` in `tests/integration/api/conftest.py` |
+| Services | `services/sites.py` (`normalize_domain`, `create_site`), `services/salts.py` (`ensure_salts`, `rotate_salts`), `services/auth.py` (above) |
 | Repositories | `get_site_for_user(session, user_id, site_id)`, `get_site_by_domain(session, domain)` |
-| Postgres | `email_tokens(id, user_id, token_hash unique, purpose, expires_at, used_at)` for email links. Constraint names: `pk_<table>`, `fk_<table>_<column>_<referred table>`, `uq_<table>_<column>`, `ck_<table>_<name>`, `ix_<table>_<column>`. Migrations: `migrations/versions/<NNNN>_<slug>.py` with revision id `<NNNN>`, made by `alembic revision --autogenerate --rev-id <NNNN> -m "<what>"` and read before committing |
+| Postgres | `email_tokens(id, user_id, token_hash unique, purpose, password_hash, expires_at, used_at)` for email links. Constraint names: `pk_<table>`, `fk_<table>_<column>_<referred table>`, `uq_<table>_<column>`, `ck_<table>_<name>`, `ix_<table>_<column>`. Migrations: `migrations/versions/<NNNN>_<slug>.py` with revision id `<NNNN>`, made by `alembic revision --autogenerate --rev-id <NNNN> -m "<what>"` and read before committing |
 | ClickHouse | migrations `clickhouse/<NNNN>_<slug>.sql`, `0000_schema_migrations.sql` ... `0003_sessions_mv.sql`: one statement per file, always `IF NOT EXISTS`. An applied file never changes: its sha256 is recorded, so add a new file instead. `events` has `non_replicated_deduplication_window = 1000` |
 | Worker | `mieru.worker.rotation`: `rotate_once` runs `rotate_salts` for today in its own transaction and logs `salts_rotated` (`today`, `created`, `deleted`); `rotate_forever` runs it at every full UTC hour, and a failure logs `job_failed` (`task`, `error_type`). `mieru.db.session.SessionFactory` is the session factory that it and ingest's refresh take |
 | Tools | `python -m mieru.tools.create_site --domain <d> [--timezone <tz>] (--org-name <name> \| --org-id <uuid>)` (prints `site_id=<int> organization_id=<uuid> domain=<normalized>`; exit 1 on `conflict`, `not_found` or `validation_failed`, with nothing written); `python -m mieru.tools.seed --site-id 1 --events 1000000 --days 90` (fake traffic into ClickHouse); `python -m mieru.tools.ch_migrate [--dir clickhouse]` (applies the pending `clickhouse/*.sql` in order, `--dir` relative to the working directory; prints `applied <name>` per file, or `up to date (<latest>)`; exit 1 on `migration_failed` (a failed statement, a changed applied file, a bad file name), with stderr naming the file; a recorded version with no file is only a warning) |
@@ -448,17 +450,17 @@ Privacy is the product's main promise, so it gets tests like any other feature.
 
 | Control | Rule |
 |---|---|
-| Passwords | At least 10 characters, not on a short common-password list; argon2id; rehashed on login when the parameters change |
-| Login errors | One message, "Invalid email or password", and the same work for unknown emails (hash a dummy password) |
-| Registration | "Check your inbox" for new and existing emails alike; an existing account gets a "you already have an account" email |
-| Rate limits | Login: 5 a minute per IP and 10 an hour per email. Registration and password reset: 5 an hour per IP |
+| Passwords | 10 to 1,024 characters, and not on the common-password list (`mieru/core/common_passwords.txt`: the 10+ character entries of SecLists' NCSC 100k list, compared without case); argon2id at OWASP's minimum, at most 4 hashes at once ([decision 58](architecture/decisions.md)); rehashed on login when the parameters change |
+| Login errors | One message, "Invalid email or password", and the same work for unknown emails (hash a dummy password). Emails are stripped and lowercased everywhere. Login reads the user `FOR SHARE`, so a verify committing meanwhile can't miss the new session or lose its password to a rehash |
+| Registration | "Check your inbox" for new and existing emails alike; a verified account gets a "you already have an account" email. A registration never changes an existing account: for an unverified one it sends another link, which carries that registration's password ([decision 61](architecture/decisions.md)) |
+| Rate limits | Login: 5 a minute per IP and 10 an hour per email. Registration (and password reset, after the MVP): 5 an hour per IP, and 3 an hour per email from any IP. Checked before the password; over a limit is `429 rate_limited`, except registration's per-email limit, which answers the usual `202` and sends nothing ([decision 62](architecture/decisions.md)). The keys hold a hash of the IP ([decision 59](architecture/decisions.md)) |
 | Session token | `secrets.token_urlsafe(32)` in cookie `mieru_session`; only its SHA-256 is stored, in `auth_sessions` |
 | Cookie | `HttpOnly; Secure; SameSite=Lax; Path=/`; `Secure` follows `SESSION_COOKIE_SECURE` |
-| Lifetime | 30 days (`SESSION_TTL_DAYS`); deleted on logout, all of a user's sessions deleted on a password change |
+| Lifetime | 30 days (`SESSION_TTL_DAYS`); deleted on logout, all of a user's sessions deleted on a password change (after the MVP). The lookup is cached in Redis for 60 s at most, never past the session's end, and logout deletes the cache too |
 | Fixation | A new token on every login; never accepted from a query string |
-| Email verification | Single-use link, expires in 24 hours; an unverified user can log in but can't add sites |
+| Email verification | Single-use link, expires in 24 hours. Opening it sets the password of the registration that sent it, so whoever owns the inbox chooses the password; the user's other links stop working, and every session opened before it ends. An unverified user can log in, with the first registration's password, but can't add sites (T17) |
 
-**CSRF**, three layers: `SameSite=Lax` cookies; a middleware that refuses `POST`, `PUT`, `PATCH` and `DELETE` when an `Origin` header is present and isn't `APP_BASE_URL` (`bad_origin`); and JSON-only endpoints, which a cross-site HTML form can't call. Webhooks are exempt and checked by signature.
+**CSRF**, three layers: `SameSite=Lax` cookies; a middleware (`mieru.api.origin.OriginCheckMiddleware`) that refuses `POST`, `PUT`, `PATCH` and `DELETE` when an `Origin` header is present and isn't `APP_BASE_URL` (`403 bad_origin`, a `null` origin included); and JSON-only endpoints, which a cross-site HTML form can't call. Webhooks are exempt and checked by signature.
 
 ### 7.4 Tenant isolation
 

@@ -8,6 +8,7 @@
 erDiagram
     users ||--o{ memberships : has
     users ||--o{ auth_sessions : has
+    users ||--o{ email_tokens : has
     organizations ||--o{ memberships : has
     organizations ||--o{ sites : owns
     organizations ||--o{ usage_monthly : metered_by
@@ -43,6 +44,15 @@ erDiagram
         uuid user_id FK
         text token_hash UK
         timestamptz expires_at
+    }
+    email_tokens {
+        uuid id PK
+        uuid user_id FK
+        text token_hash UK
+        text purpose "verify_email"
+        text password_hash
+        timestamptz expires_at
+        timestamptz used_at
     }
     sites {
         int id PK "also the site_id in ClickHouse"
@@ -96,9 +106,9 @@ erDiagram
     }
 ```
 
-**MVP tables:** `users`, `organizations`, `memberships`, `auth_sessions`, `sites`, `salts`. The others are created with their features after the MVP.
+**MVP tables:** `users`, `organizations`, `memberships`, `auth_sessions`, `email_tokens`, `sites`, `salts`. The others are created with their features after the MVP.
 
-**Built so far:** `organizations`, `sites` and `salts`, created by Alembic revision `0001` (`apps/backend/migrations/`). The models are in `mieru.models`. `organizations` has only `id`, `name` and `created_at` for now; the plan and Stripe columns come with billing.
+**Built so far:** `organizations`, `sites` and `salts`, created by Alembic revision `0001` (`apps/backend/migrations/`), then `users`, `memberships`, `auth_sessions` and `email_tokens` by `0002` (T16). The models are in `mieru.models`. `organizations` has only `id`, `name` and `created_at` for now; the plan and Stripe columns come with billing. Every table has a `created_at` (decision 6 below).
 
 Decisions worth noting:
 
@@ -111,6 +121,8 @@ Decisions worth noting:
 7. **Every constraint is named by a convention** on `Base.metadata`: `pk_sites`, `uq_sites_domain`, `ck_sites_status`, `fk_sites_organization_id_organizations`, `ix_sites_organization_id`. A later migration can then drop or change a constraint by a name it knows, on every database.
 8. **`salts` has one row per UTC day**, shared by every site: `day` is the key, and a CHECK keeps `salt` at exactly 16 bytes. When rows are created and deleted: [privacy.md](privacy.md), "Salt lifecycle". The key also makes creation safe to race: `repositories.salts.insert_salt` is `INSERT ... ON CONFLICT (day) DO NOTHING`, so the first salt written for a day is the one every process reads. It returns whether it stored the row. `repositories.salts.delete_salts_before` deletes the days before a given one; the worker calls it every hour, so the table holds three rows: yesterday's, today's and tomorrow's.
 9. **`ingest` reads every site** (`repositories.sites.list_all_sites`), across all organizations, to fill its in-memory cache. It is the one query not scoped by organization or site ([conventions.md](../conventions.md) section 2), and its rows never leave `ingest`.
+10. **Users and their organizations.** `users.email` is unique and stored stripped and lowercased (`mieru.services.auth.normalize_email`), so `Ann@Example.com ` and `ann@example.com` are one account. `email_verified_at` is null until the link is used. `memberships` has the key `(user_id, organization_id)`, `role` is `owner` or `member` (a CHECK), and an index on `organization_id` serves "who is in this organization". Deleting a user or an organization deletes its memberships, and deleting a user deletes their sessions and email tokens (`ON DELETE CASCADE`).
+11. **Tokens are stored only as hashes.** `auth_sessions.token_hash` and `email_tokens.token_hash` hold the SHA-256 hex of a `secrets.token_urlsafe(32)` token (`mieru.core.security`), so a leaked table opens no session and no link. The token itself goes only into the cookie or the emailed link. Each is unique and indexed, since every lookup is by hash. A session is live while `expires_at` is ahead (30 days, `SESSION_TTL_DAYS`); logout deletes its row. An email token is usable while `used_at` is null and `expires_at` (24 h) is ahead. A `verify_email` token also holds the argon2 hash of the password given at the registration that sent it (decision 61). Using it runs `UPDATE users SET email_verified_at, password_hash ... WHERE email_verified_at IS NULL` (`repositories.users.verify_user`), sets its `used_at`, and deletes the user's other unused links and all their sessions. The `WHERE` makes a second link, or one left from before, open nothing; it is also what serializes two links opened at once, so the token row takes no lock. Used links keep their copy of the hash until the cleanup job (T25). `purpose` is a CHECK with `verify_email` only, so a later link kind is a one-line migration. Expired rows of both stay until a cleanup job deletes them (T25).
 
 ## ClickHouse (events)
 
@@ -227,6 +239,11 @@ FROM (
 | `events` | Stream + consumer group `writers` | Buffer between `ingest` and `writer`. Entry fields: [conventions.md](../conventions.md) section 5 | Entry deleted after acknowledgement. Never trimmed: `XADD` runs without `MAXLEN`, which would delete entries the writer hasn't stored |
 | `sess:{site_id}:{visitor_id}` | Hash | A live session (`mieru.writer.sessions.SessionRecord`): `sid`, `start` and `last` (event times in ms), `source`, `referrer`, `utm_*`, `cc`, `device`, `browser`, `os`. Written by the writer with the batch's acknowledgement. After midnight a session found under yesterday's id moves to today's key, and yesterday's is deleted | 2 h, reset on each write. Only cleanup: the 30-minute gap is measured on event times, and the 2 h cover a writer up to 90 minutes behind ([decision 55](decisions.md)) |
 | `rl:{site_id}:{minute}` | Counter | Per-site rate limit: events of the site in one UTC minute, `minute` being the Unix time divided by 60 (`rl:7:29910960` is 2026-11-14 12:00 UTC). `ingest` runs `INCR` and `EXPIRE … 120 NX` in one pipeline (`mieru.ingest.stream.count_event`) and drops events past the site's `rate_limit_per_min` | 120 s from the first event of the minute; `NX` keeps later events from moving it |
+| `auth:{token_hash}` | String | The user id of a live session, so most dashboard requests skip Postgres. Written by `mieru.services.auth.authenticate` after a miss; logout deletes it, and verifying an email deletes it for all of the user's sessions, after the commit. A write that races a logout is undone: `authenticate` reads the row again after the write | 60 s, or the time the session has left when that is shorter |
+| `rl:login:{client_key}:{minute}` | Counter | Login attempts from one IP in one UTC minute (`minute` as in `rl:{site_id}:{minute}`); the 6th gets `429`. `client_key` is the first 16 hex characters of the IP's SHA-256 (`mieru.api.deps.client_key`), never the IP. `INCR` and `EXPIRE … NX` in one pipeline (`mieru.core.ratelimit.hit`) | 60 s from the first attempt |
+| `rl:login-email:{sha256(email)[:16]}:{hour}` | Counter | Login attempts for one email in one UTC hour (`hour` is the Unix time divided by 3600), from any IP; the 11th gets `429` | 1 h from the first attempt |
+| `rl:register:{client_key}:{hour}` | Counter | Registrations from one IP in one UTC hour; the 6th gets `429` | 1 h from the first attempt |
+| `rl:register-email:{sha256(email)[:16]}:{hour}` | Counter | Registrations of one email in one UTC hour, from any IP; from the 4th on, the usual `202` and no email, link or change ([decision 62](decisions.md)) | 1 h from the first attempt |
 | `usage:{org_id}:{yyyymm}` | Counter | *(after MVP)* Events accepted this month | 60 days |
 | `cache:stats:{hash}` | String | Cached query result | 30 s or 24 h |
 | `alert:cooldown:{rule_id}` | Flag | *(after MVP)* Stops a rule firing repeatedly | 1 h |
