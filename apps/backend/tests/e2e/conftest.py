@@ -11,11 +11,12 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine
-from tests.factories import make_organization, make_site
+from tests.factories import make_membership, make_organization, make_site, make_user
+from tests.integration.api.conftest import PASSWORD, Account
 from tests.integration.conftest import *  # noqa: F403
 
 from mieru.db.session import make_sessionmaker
-from mieru.models import Organization, Site
+from mieru.models import Membership, Organization, Site, User
 
 
 @pytest.fixture
@@ -38,4 +39,28 @@ async def live_site(db_engine: AsyncEngine) -> AsyncIterator[Site]:
     async with sessions() as session:
       await session.execute(delete(Site).where(Site.id == site.id))
       await session.execute(delete(Organization).where(Organization.id == organization.id))
+      await session.commit()
+
+
+@pytest.fixture
+async def live_owner(db_engine: AsyncEngine, live_site: Site) -> AsyncIterator[Account]:
+  """A committed, verified owner of live_site, who logs in with PASSWORD.
+
+  Deleted at teardown, membership first, before live_site deletes the site and its
+  organization. Deleting the user deletes the sessions its logins made.
+  """
+  sessions = make_sessionmaker(db_engine)
+  async with sessions() as session:
+    organization = await session.get(Organization, live_site.organization_id)
+    assert organization is not None
+    user = await make_user(session, email=f"e2e-{uuid4().hex[:12]}@example.com", password=PASSWORD)
+    await make_membership(session, user=user, organization=organization, role="owner")
+    await session.commit()
+    user_id, email = user.id, user.email
+  try:
+    yield Account(email=email, password=PASSWORD)
+  finally:
+    async with sessions() as session:
+      await session.execute(delete(Membership).where(Membership.user_id == user_id))
+      await session.execute(delete(User).where(User.id == user_id))
       await session.commit()

@@ -30,6 +30,7 @@ class Settings(BaseSettings):
   database_url: Secret[PostgresDsn]
   redis_url: Secret[RedisDsn]
   clickhouse_url: Secret[AnyHttpUrl]
+  clickhouse_reader_url: Secret[AnyHttpUrl] | None = None
 
   session_ttl_days: int = Field(default=30, ge=1)
   session_cookie_secure: bool = True

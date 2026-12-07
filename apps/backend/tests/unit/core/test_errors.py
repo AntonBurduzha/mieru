@@ -89,6 +89,39 @@ def test_invalid_domain_is_a_422_with_the_code_invalid_domain() -> None:
   )
 
 
+def test_stats_unavailable_is_a_503_with_the_code_stats_unavailable() -> None:
+  error = errors.StatsUnavailable("message")
+  assert isinstance(error, AppError)
+  assert (error.status_code, error.code, error.message, error.details) == (
+    503,
+    "stats_unavailable",
+    "message",
+    None,
+  )
+
+
+async def test_stats_unavailable_answers_503_in_the_unified_shape() -> None:
+  app = FastAPI()
+  register_exception_handlers(app, hide_internal_errors=True)
+
+  @app.get("/stats")
+  async def stats() -> None:
+    raise errors.StatsUnavailable("Stats are unavailable, try again shortly")
+
+  transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+  async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+    response = await client.get("/stats")
+
+  assert response.status_code == 503
+  assert response.json() == {
+    "error": {
+      "code": "stats_unavailable",
+      "message": "Stats are unavailable, try again shortly",
+      "details": None,
+    }
+  }
+
+
 async def test_app_error_uses_unified_shape(client: httpx.AsyncClient) -> None:
   response = await client.get("/site")
   assert response.status_code == 404

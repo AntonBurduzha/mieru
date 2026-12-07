@@ -61,15 +61,20 @@ def settings(geoip_db: Path) -> Settings:
   redis_url = with_database(str(base.redis_url.get_secret_value()), "15")
   database_url = with_database(str(base.database_url.get_secret_value()), TEST_DATABASE)
   clickhouse_url = with_database(str(base.clickhouse_url.get_secret_value()), TEST_DATABASE)
-  return base.model_copy(
-    update={
-      "env": "test",
-      "redis_url": Secret(RedisDsn(redis_url)),
-      "database_url": Secret(PostgresDsn(database_url)),
-      "clickhouse_url": Secret(AnyHttpUrl(clickhouse_url)),
-      "geoip_db_path": geoip_db,
-    }
-  )
+  update: dict[str, object] = {
+    "env": "test",
+    "redis_url": Secret(RedisDsn(redis_url)),
+    "database_url": Secret(PostgresDsn(database_url)),
+    "clickhouse_url": Secret(AnyHttpUrl(clickhouse_url)),
+    "geoip_db_path": geoip_db,
+  }
+  # The read-only user (T18), on mieru_test too. Only when .env has CLICKHOUSE_READER_URL:
+  # without it the reader falls back to clickhouse_url, and test_reader.py says what's missing
+  reader_url = base.clickhouse_reader_url
+  if reader_url is not None:
+    reader_test_url = with_database(str(reader_url.get_secret_value()), TEST_DATABASE)
+    update["clickhouse_reader_url"] = Secret(AnyHttpUrl(reader_test_url))
+  return base.model_copy(update=update)
 
 
 @pytest.fixture(scope="session")

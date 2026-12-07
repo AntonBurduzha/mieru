@@ -6,8 +6,10 @@ import json
 import httpx
 import pytest
 from redis.asyncio import Redis
+from tests.integration.api.conftest import Account, cookie, log_in
 from tests.integration.conftest import serve
 
+from mieru.api.app import create_app as create_api_app
 from mieru.core import clock
 from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings
@@ -40,7 +42,7 @@ async def post(client: httpx.AsyncClient, body: bytes) -> httpx.Response:
 
 
 async def test_tracker_events_reach_clickhouse(
-  settings: Settings, live_site: Site, redis_db: Redis
+  settings: Settings, live_site: Site, live_owner: Account, redis_db: Redis
 ) -> None:
   # ClickHouse keeps whole seconds, so the lower bound is the start rounded down
   started = int(clock.now().timestamp())
@@ -111,3 +113,22 @@ async def test_tracker_events_reach_clickhouse(
   assert [tuple(row) for row in in_sessions.result_rows] == [(session_id, 2, 3)]
   # Stored and deleted: nothing is left in the stream
   assert await redis_db.xlen(STREAM) == 0
+
+  # Since T18 the site's owner reads them back through the real api app: one visitor's one
+  # visit, with two page views and three events
+  async with serve(create_api_app(settings)) as api:
+    token = await log_in(api, live_owner.email, live_owner.password)
+    stats = await api.get(
+      f"/api/v1/sites/{live_site.id}/stats/aggregate",
+      params={"period": "today", "metrics": "visitors,visits,pageviews,events"},
+      headers=cookie(token),
+    )
+  assert stats.status_code == 200, stats.text
+  assert stats.json() == {
+    "results": {
+      "visitors": {"value": 1, "change": None},
+      "visits": {"value": 1, "change": None},
+      "pageviews": {"value": 2, "change": None},
+      "events": {"value": 3, "change": None},
+    }
+  }

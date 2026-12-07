@@ -35,7 +35,8 @@ async def test_not_ready_when_redis_is_down(settings: Settings) -> None:
 async def test_starts_and_not_ready_when_clickhouse_is_down(settings: Settings) -> None:
   # Port 1 has nothing listening; the api must still start and report the outage
   down = Secret(AnyHttpUrl("http://mieru:mieru@localhost:1/mieru"))
-  broken = settings.model_copy(update={"clickhouse_url": down})
+  # The api reads through the reader's URL when it's set (T18), so both point at port 1
+  broken = settings.model_copy(update={"clickhouse_url": down, "clickhouse_reader_url": down})
   app = create_app(broken)
   async with app.router.lifespan_context(app):
     transport = httpx.ASGITransport(app=app)

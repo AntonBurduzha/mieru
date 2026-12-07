@@ -1,0 +1,30 @@
+<!-- The api's read-only user. Mounted as /etc/clickhouse-server/users.d/mieru.xml by
+     compose.yaml and compose.prod.yaml; ClickHouse rereads users files by itself. -->
+<clickhouse>
+  <profiles>
+    <mieru_reader>
+      <!-- No writes, and no SETTINGS in a query, so the limits below can't be raised -->
+      <readonly>1</readonly>
+      <!-- One dashboard query must not starve the writer's inserts on a 2 GB server -->
+      <max_execution_time>10</max_execution_time>
+      <max_memory_usage>268435456</max_memory_usage>
+      <max_threads>2</max_threads>
+    </mieru_reader>
+  </profiles>
+  <users>
+    <mieru_reader>
+      <!-- From the ClickHouse container's environment: CLICKHOUSE_READER_PASSWORD -->
+      <password from_env="CLICKHOUSE_READER_PASSWORD"/>
+      <profile>mieru_reader</profile>
+      <quota>default</quota>
+      <networks>
+        <ip>::/0</ip>
+      </networks>
+      <grants>
+        <query>GRANT SELECT ON mieru.*</query>
+        <!-- The test database (docs/conventions.md 6.3); absent on the server -->
+        <query>GRANT SELECT ON mieru_test.*</query>
+      </grants>
+    </mieru_reader>
+  </users>
+</clickhouse>

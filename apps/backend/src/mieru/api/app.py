@@ -5,7 +5,7 @@ import structlog
 from fastapi import FastAPI
 
 from mieru.api.origin import OriginCheckMiddleware
-from mieru.api.routes import auth, health, sites
+from mieru.api.routes import auth, health, sites, stats
 from mieru.core import clickhouse, redis
 from mieru.core.config import Settings, get_settings
 from mieru.core.email import OutboxMailer
@@ -25,8 +25,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
   """
   settings: Settings = app.state.settings
   async with AsyncExitStack() as stack:
-    # Lazy: the api starts while ClickHouse is down and /health/ready reports it
-    app.state.clickhouse = clickhouse.ClickHouse(settings)
+    # Lazy: the api starts while ClickHouse is down and /health/ready reports it.
+    # The read-only user: the api never writes to ClickHouse
+    app.state.clickhouse = clickhouse.ClickHouse(settings, reader=True)
     stack.push_async_callback(app.state.clickhouse.close)
     app.state.redis = redis.connect(settings)
     stack.push_async_callback(app.state.redis.aclose)
@@ -61,4 +62,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
   app.include_router(health.router)
   app.include_router(auth.router)
   app.include_router(sites.router)
+  app.include_router(stats.router)
   return app
