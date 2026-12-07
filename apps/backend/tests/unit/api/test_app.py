@@ -108,7 +108,9 @@ async def test_failed_startup_closes_opened_clients(monkeypatch: pytest.MonkeyPa
   def broken_engine(_settings: Settings) -> None:
     raise RuntimeError("engine could not be built")
 
-  monkeypatch.setattr(clickhouse_module, "ClickHouse", lambda _settings: FakeClickHouse(closed))
+  monkeypatch.setattr(
+    clickhouse_module, "ClickHouse", lambda _settings, **_kwargs: FakeClickHouse(closed)
+  )
   monkeypatch.setattr(redis_module, "connect", lambda _settings: FakeRedis(closed))
   monkeypatch.setattr(api_app, "make_engine", broken_engine)
   app = api_app.create_app(make_settings("test"))

@@ -33,19 +33,12 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 3s --health-retries 10
-      clickhouse:
-        image: clickhouse/clickhouse-server:26.8.34.13
-        env:
-          CLICKHOUSE_DB: mieru
-          CLICKHOUSE_USER: mieru
-          CLICKHOUSE_PASSWORD: mieru
-        ports: ["8123:8123"]
-        options: --ulimit nofile=262144:262144
     env:
       ENV: test
       DATABASE_URL: postgresql+asyncpg://mieru:mieru@localhost:5432/mieru
       REDIS_URL: redis://localhost:6379/0
       CLICKHOUSE_URL: http://mieru:mieru@localhost:8123/mieru
+      CLICKHOUSE_READER_URL: http://mieru_reader:mieru@localhost:8123/mieru
     defaults:
       run:
         working-directory: apps/backend
@@ -61,8 +54,9 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy src tests
-      - name: Wait for ClickHouse
-        run: curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8123/ping
+      - name: Start ClickHouse
+        working-directory: .
+        run: docker compose up -d --wait clickhouse
       - run: uv run pytest --cov=mieru --cov-report=term-missing
       # The pipeline test: payload, ingest, stream, writer, ClickHouse
       - run: uv run pytest -m e2e

@@ -6,14 +6,9 @@ if TYPE_CHECKING:
 
 
 async def has_events(ch: "ClickHouse", site_id: int) -> bool:
-  """Whether any event of the site has reached ClickHouse: the "is it installed?" check.
-
-  The sort key starts with site_id, so the query reads one granule of one site at most.
-  """
-  client = await ch.client()
+  """Whether any event of the site has reached ClickHouse: the "is it installed?" check."""
   # {site_id:UInt32} is a server-side parameter: the value travels apart from the SQL
-  result = await client.query(
-    "SELECT 1 FROM events WHERE site_id = {site_id:UInt32} LIMIT 1",
-    parameters={"site_id": site_id},
+  rows = await ch.select(
+    "SELECT 1 FROM events WHERE site_id = {site_id:UInt32} LIMIT 1", {"site_id": site_id}
   )
-  return result.row_count > 0
+  return bool(rows)

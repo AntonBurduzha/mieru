@@ -40,6 +40,7 @@ MIERU_TAG=$(git rev-parse HEAD)
 MIERU_DOMAIN=$domain
 POSTGRES_PASSWORD=$(openssl rand -hex 32)
 CLICKHOUSE_PASSWORD=$(openssl rand -hex 32)
+CLICKHOUSE_READER_PASSWORD=$(openssl rand -hex 32)
 ACME_EMAIL=$email
 EOF
 )
@@ -141,6 +142,20 @@ A failed deploy stops where it failed: the services it hadn't reached keep the o
 ```bash
 cd /srv/mieru && docker compose -f compose.prod.yaml up -d --wait <service>
 ```
+
+**Once, before T18's merge: the read-only ClickHouse user.** T18 gives `clickhouse` a users file (`ops/clickhouse/users.xml`) and a second password, and the api reads as `mieru_reader` from then on. If the merge deploys first, the new api connects as a user ClickHouse doesn't know, and the deploy stops at its `/health/ready`. So, after the branch is pushed and before the merge, as `deploy`:
+
+```bash
+cd /srv/mieru
+grep -q '^CLICKHOUSE_READER_PASSWORD=' .env || echo "CLICKHOUSE_READER_PASSWORD=$(openssl rand -hex 32)" >> .env
+git fetch --quiet origin t18-stats-query-builder && git checkout --quiet --detach FETCH_HEAD
+docker compose -f compose.prod.yaml up -d --wait clickhouse
+docker compose -f compose.prod.yaml exec clickhouse sh -c 'clickhouse-client -u mieru_reader --password "$CLICKHOUSE_READER_PASSWORD" -q "SELECT currentUser()"'
+```
+
+The last line prints `mieru_reader`. ClickHouse is down for a few seconds: the writer holds the events in the stream, and the old api's install check fails until it's back. Leave the checkout on the branch until the merge's deploy moves it. Back on an older commit, `users.xml` would be gone, and on its next start Docker would mount an empty folder in its place.
+
+The same holds for any later rollback past T18 (section 10): the checkout loses `users.xml` while `clickhouse` still mounts it. Before rolling forward again, remove the empty folder Docker may have left (`sudo rmdir ops/clickhouse/users.xml`, only if it is a folder), and after that deploy recreate `clickhouse` as above.
 
 ## 12. Create a site
 

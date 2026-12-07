@@ -57,6 +57,7 @@ One `Caddyfile` in `ops/caddy/` describes both sites.
 - Cloudflare hosts DNS in DNS-only mode ([decision 21](decisions.md)).
 - DNS has A records only, no AAAA ([decision 30](decisions.md)).
 - Server layout: one `deploy` user with an SSH key, the `docker` group and passwordless sudo ([decision 32](decisions.md)). The repository is checked out at `/srv/mieru`, and the stack's variables live in `/srv/mieru/.env`, mode 600 ([decision 33](decisions.md)). `ops/bootstrap.sh` prepares a fresh server; `ops/README.md` is the runbook.
+- **ClickHouse users.** `mieru` writes: the writer, the migrations and the seed tool. The api reads as `mieru_reader`, a read-only user with query limits, defined in `ops/clickhouse/users.xml` and mounted into `users.d/` ([decision 65](decisions.md)). Each password is in the server's `.env`: `CLICKHOUSE_PASSWORD` and `CLICKHOUSE_READER_PASSWORD`.
 - Secrets live in an `.env` file on the server, readable only by the deploy user, never in the repository. CI holds one SSH deploy key, in the GitHub `production` environment, which only `main` can use. It needs no registry token on the server: the image on GHCR is public, and CI pushes it with the job's own `GITHUB_TOKEN`.
 
 **Deploy pipeline**
@@ -94,7 +95,7 @@ R2's free tier covers 10 GB. Before launch, one restore drill: new server, boots
 
 **Keeping the server healthy:** automatic security updates, a size cap on container logs, a memory limit per container, containers set to start on boot, and a disk alert at 70%.
 
-**Local development:** the same Compose file with a dev override. Postgres, Redis and ClickHouse run in Docker; the Python services and the web app run natively with reload.
+**Local development:** the same Compose file with a dev override. Postgres, Redis and ClickHouse run in Docker; the Python services and the web app run natively with reload. Since T18, CI starts ClickHouse from the same `compose.yaml`: a GitHub service container starts before the checkout, so it can't mount `users.xml`.
 
 **What this gives up compared with a platform like Railway:** a preview environment per pull request, managed TLS and deploys, and any protection against the server itself failing.
 

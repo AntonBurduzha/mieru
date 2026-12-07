@@ -15,7 +15,7 @@ from uuid import UUID
 import httpx
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, Secret
 from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,10 +33,12 @@ from tests.integration.api.conftest import (
   SITES,
   RegisterVerified,
   auth_settings_for,
+  build_auth_app,
   cookie,
   fresh_ip,
   log_in,
 )
+from tests.integration.conftest import serve
 
 from mieru.core.config import Settings
 from mieru.models import Organization, Site, User
@@ -48,6 +50,8 @@ SITES_VERSION = "sites:version"
 INGEST_BASE_URL = "https://collect.mieru.test"
 # The largest id a sites row can hold (int4): the sequence never gets near it
 UNKNOWN_SITE_ID = 2**31 - 1
+# Nothing listens on port 1
+DEAD_READER_URL = "http://mieru_reader:mieru@127.0.0.1:1/mieru_test"
 
 
 @dataclass(frozen=True)
@@ -665,3 +669,29 @@ async def test_verify_answers_404_to_an_outsider(
 
   assert response.status_code == 404, response.text
   assert error_code(response) == "not_found"
+
+
+async def test_verify_answers_503_stats_unavailable_when_clickhouse_is_unavailable(
+  settings: Settings,
+  tmp_path: Path,
+  auth_client: httpx.AsyncClient,
+  caller: Caller,
+  db_session: AsyncSession,
+) -> None:
+  site = await make_site(db_session, organization=caller.organization)
+  await db_session.commit()
+  # A second api app on the same session and Redis, whose reader points at a dead port
+  dead = auth_settings_for(
+    settings,
+    tmp_path,
+    ingest_base_url=AnyHttpUrl(INGEST_BASE_URL),
+    clickhouse_reader_url=Secret(AnyHttpUrl(DEAD_READER_URL)),
+  )
+
+  async with serve(build_auth_app(dead, db_session)) as client:
+    response = await client.get(site_path(site.id, "/verify"), headers=caller.headers)
+
+  assert response.status_code == 503, response.text
+  body = response.json()["error"]
+  assert body["code"] == "stats_unavailable"
+  assert set(body) == {"code", "message", "details"}

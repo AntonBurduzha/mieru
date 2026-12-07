@@ -175,3 +175,38 @@ def test_email_outbox_dir_comes_from_the_environment(
   )
 
   assert settings.email_outbox_dir == tmp_path / "mail"
+
+
+# The reader's URL (T18): optional, read from CLICKHOUSE_READER_URL, never printed
+
+READER_URL = f"http://mieru_reader:{PASSWORD}@localhost:8123/mieru"
+
+
+def test_clickhouse_reader_url_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+  monkeypatch.setenv("CLICKHOUSE_READER_URL", READER_URL)
+
+  settings = Settings(
+    env="test", database_url=DATABASE_URL, redis_url=REDIS_URL, clickhouse_url=CLICKHOUSE_URL
+  )
+
+  assert settings.clickhouse_reader_url is not None
+  assert str(settings.clickhouse_reader_url.get_secret_value()) == READER_URL
+
+
+@pytest.mark.parametrize("env", ["test", "prod"])
+def test_clickhouse_reader_url_defaults_to_none(env: str) -> None:
+  # Optional even in prod: compose.prod.yaml's ${CLICKHOUSE_READER_PASSWORD:?} guards the server
+  assert required(env=env).clickhouse_reader_url is None
+
+
+def test_clickhouse_reader_url_password_is_not_printed() -> None:
+  settings = required(clickhouse_reader_url=READER_URL)
+
+  for shown in (
+    repr(settings),
+    str(settings),
+    str(settings.model_dump()),
+    settings.model_dump_json(),
+    repr(settings.clickhouse_reader_url),
+  ):
+    assert PASSWORD not in shown

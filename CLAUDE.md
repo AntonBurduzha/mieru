@@ -42,6 +42,7 @@ From `apps/backend`:
 - `uv run uvicorn --factory mieru.ingest.app:create_app --reload --port 8001`
 - `uv run python -m mieru.writer`: the writer, from the stream into ClickHouse; Ctrl+C stops it cleanly
 - `uv run python -m mieru.worker`: the worker, which rotates the salts at startup and every full UTC hour; Ctrl+C stops it cleanly
+- `uv run python -m mieru.tools.seed --site-id <id> [--events 1000] [--days 30]`: fake traffic with known answers into ClickHouse; with `--end` too, a rerun gives the same rows and stores nothing twice; refused when `ENV=prod`
 
 From the repo root:
 - `docker compose up -d`: Postgres, Redis, ClickHouse

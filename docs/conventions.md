@@ -69,14 +69,14 @@ mieru/
     │   │   ├── api/          # dashboard API: app.py, deps.py, origin.py (the CSRF check), routes/
     │   │   ├── ingest/       # app, routes, pipeline, bots (+ referrer_spam.txt), visitor, geo, salts, site_cache, refresh, stream, delivery, counters, tracker
     │   │   ├── writer/       # __main__, consumer, batch, enrich, useragent, sources, sessions, inserter
-    │   │   ├── stats/        # ClickHouse reads for the api: events (the install check); later query_builder, metrics, filters, cache
+    │   │   ├── stats/        # ClickHouse reads for the api: events (the install check), periods, metrics, filters, query_builder, queries; later cache
     │   │   ├── worker/       # __main__, rotation (the hourly salt rotation); later more tasks
-    │   │   └── tools/        # command-line tools: create_site.py, ch_migrate.py, later seed.py
+    │   │   └── tools/        # command-line tools: create_site.py, ch_migrate.py, seed.py
     │   └── tests/
     │       ├── factories.py  # make_organization, make_site, make_user, make_membership, make_event, make_entry: valid objects with overridable defaults
     │       ├── unit/         # no I/O, milliseconds
     │       ├── integration/  # real Postgres, Redis and ClickHouse from compose
-    │       └── e2e/          # the whole pipeline: payload -> ClickHouse (the stats API from T18)
+    │       └── e2e/          # the whole pipeline: payload -> ClickHouse -> the stats API
     ├── web/                  # (later) the React dashboard; design in frontend.md
     │   ├── index.html
     │   ├── vite.config.ts    # React, Tailwind, the router plugin, dev proxy /api -> :8000
@@ -170,7 +170,7 @@ flowchart LR
 | Postgres database / test database | `mieru` / `mieru_test` |
 | ClickHouse database / test database | `mieru` / `mieru_test` |
 | ClickHouse tables | `events`, `sessions`, `sessions_mv`, `schema_migrations` |
-| ClickHouse read-only user for stats | `mieru_reader`, in `ops/clickhouse/users.xml` |
+| ClickHouse read-only user for stats | `mieru_reader`, in `ops/clickhouse/users.xml`; its password is `CLICKHOUSE_READER_PASSWORD` (the ClickHouse container's), and the api connects with `CLICKHOUSE_READER_URL` |
 | Redis stream / consumer group / consumer | `events` / `writers` / `writer-1` |
 | Redis keys | [architecture/data-model.md](architecture/data-model.md) "Redis keys" (among them `auth:{token_hash}`, `rl:login:{client_key}:{minute}`, `rl:login-email:{sha256(email)[:16]}:{hour}`, `rl:register:{client_key}:{hour}` and `rl:register-email:{sha256(email)[:16]}:{hour}`), plus `sites:version` (site cache invalidation) |
 | Redis database for tests | 15 |
@@ -240,16 +240,18 @@ The model is `mieru.ingest.stream.StreamEntry`, and `STREAM = "events"`. `to_fie
 - A gap of 30 minutes or more between a visitor's event times starts a new session.
 - A site's default `rate_limit_per_min` is 6000.
 
-**Stats API** (`/api/v1/sites/{site_id}/stats/{aggregate|timeseries|breakdown|realtime}`)
+**Stats API** (`/api/v1/sites/{site_id}/stats/{aggregate|timeseries|breakdown|realtime}`; aggregate and timeseries built in T18, the rest in T19)
 
 | Parameter | Values |
 |---|---|
-| `period` | `today`, `yesterday`, `7d`, `30d`, `month`, `12mo`, `custom` (with `from` and `to` as `YYYY-MM-DD`, inclusive, in the site's timezone) |
-| `metrics` | comma list of `visitors`, `visits`, `pageviews`, `events`, `bounce_rate`, `visit_duration` |
+| `period` | `today`, `yesterday`, `7d`, `30d` (the default), `month`, `12mo`, `custom` (with `from` and `to` as `YYYY-MM-DD`, inclusive, in the site's timezone, at most 366 days) |
+| `metrics` | comma list of `visitors`, `visits`, `pageviews`, `events`, `bounce_rate`, `visit_duration`; repeats dropped. Defaults: aggregate `visitors,visits,pageviews,bounce_rate,visit_duration`, timeseries `visitors` |
 | `property` (breakdown) | `source`, `utm_source`, `utm_medium`, `utm_campaign`, `page`, `entry_page`, `exit_page`, `country`, `device`, `browser`, `os` |
-| `filters` | `property==value` pairs joined by `;`, for example `source==Google;country==DE` |
-| `interval` (timeseries) | `hour`, `day` |
+| `filters` | `property==value` pairs joined by `;`, for example `source==Google;country==DE`: equality only, each property once, a value of at most 2,000 characters, empty parts ignored. Properties: `source`, `utm_source`, `utm_medium`, `utm_campaign`, `page`, `country`, `device`, `browser`, `os` (`entry_page` and `exit_page` come with their breakdowns in T19) |
+| `interval` (timeseries) | `hour`, `day`; by default `hour` for up to 2 days and `day` beyond; `hour` over more than 2 days is refused |
 | `limit`, `page` | breakdown paging; defaults 10 and 1 |
+
+A refused query is `422 validation_failed` with `details.reason`: `unknown_metric`, `malformed_filter`, `unknown_filter`, `duplicate_filter`, `filter_too_long`, `dates_required`, `dates_without_custom`, `from_after_to`, `range_too_long`, `interval_too_fine`. An unknown `period` or `interval`, or a bad date (not `YYYY-MM-DD`, or outside 1970-01-01 to 2105-12-31), is FastAPI's own `422`.
 
 Response shapes, in order: aggregate, timeseries, breakdown, realtime.
 
@@ -262,7 +264,7 @@ Response shapes, in order: aggregate, timeseries, breakdown, realtime.
 
 `change` is `null` until comparison exists.
 
-**Error codes.** `mieru.core.errors` defines `not_found` (404), `conflict` (409), `unauthorized` (401), `forbidden` (403), `quota_exceeded` (402), `validation_failed` (422), `rate_limited` (429), `invalid_event` (400, a malformed ingest body), `invalid_token` (400, an unknown, used or expired email link), `bad_origin` (403, the CSRF check), `invalid_domain` (422, a site domain that isn't one hostname) and `internal_error` (500). T18 adds `stats_unavailable` (503). In production a 500 never shows internals; the response carries the `X-Request-Id`.
+**Error codes.** `mieru.core.errors` defines `not_found` (404), `conflict` (409), `unauthorized` (401), `forbidden` (403), `quota_exceeded` (402), `validation_failed` (422), `rate_limited` (429), `invalid_event` (400, a malformed ingest body), `invalid_token` (400, an unknown, used or expired email link), `bad_origin` (403, the CSRF check), `invalid_domain` (422, a site domain that isn't one hostname), `stats_unavailable` (503, ClickHouse busy or unreachable: [decision 66](architecture/decisions.md)) and `internal_error` (500). In production a 500 never shows internals; the response carries the `X-Request-Id`.
 
 **Backend names fixed in advance**
 
@@ -271,11 +273,12 @@ Response shapes, in order: aggregate, timeseries, breakdown, realtime.
 | Core | `mieru.core.security`: `new_token`, `hash_token`, `hash_password`, `verify_password`, `needs_rehash`, `is_common_password`. `mieru.core.email`: `Email(to, subject, text)`, the `Mailer` protocol (`async send(email)`), `OutboxMailer(directory)`. `mieru.core.ratelimit.hit(redis, key, *, window_s)` (`INCR` and `EXPIRE NX`, returns the count) |
 | Auth | `mieru.services.auth`: `register`, `verify_email`, `login` (returns `NewSession(token, user_id)`), `logout`, `authenticate` (returns `CurrentSession(user_id, token_hash)`), `get_me` (returns `schemas.auth.Me`); each commits its own work. `mieru.api.deps`: `get_session`, `get_redis`, `get_mailer`, `client_key`, `current_session` and its alias `CurrentUser`, `SESSION_COOKIE`. `mieru.api.origin.OriginCheckMiddleware`. The app holds `state.sessionmaker` and `state.mailer`. Tests: `auth_app`, `auth_client`, `outbox()` and `register_verified(...)` in `tests/integration/api/conftest.py` |
 | Services | `services/sites.py`: `normalize_domain`, `clean_domain`, `snippet(domain, ingest_base_url)`, `create_site` (for the tool and `add_site`; the caller commits), `list_sites`, `get_site`, `add_site`, `update_site`, `delete_site`, `check_install` (each commits its own work and returns `schemas.sites.SiteOut` or `InstallCheck`), `SITES_VERSION`. `services/salts.py` (`ensure_salts`, `rotate_salts`), `services/auth.py` (above) |
-| Repositories | `repositories/sites.py`: `insert_site`, `list_all_sites` (ingest only), `list_sites_for_user(session, user_id)`, `get_site_for_user(session, user_id, site_id, *, owner=False)`, `update_site_fields`, `delete_site_by_id`. Stats: `mieru.stats.events.has_events(ch, site_id)`. The api holds `state.clickhouse`, and `mieru.api.deps` has `get_clickhouse` and `ClickHouseDep` |
+| Repositories | `repositories/sites.py`: `insert_site`, `list_all_sites` (ingest only), `list_sites_for_user(session, user_id)`, `get_site_for_user(session, user_id, site_id, *, owner=False)`, `update_site_fields`, `delete_site_by_id`. Stats: `mieru.stats.events.has_events(ch, site_id)`. The api holds `state.clickhouse`, `ClickHouse(settings, reader=True)`, and `mieru.api.deps` has `get_clickhouse` and `ClickHouseDep` |
+| Stats | `mieru.core.clickhouse.ClickHouse(settings, *, reader=False)`: `reader=True` connects with `CLICKHOUSE_READER_URL` (or `CLICKHOUSE_URL` when it's unset) and a 15 s timeout; `select(sql, parameters)` returns the rows and raises `StatsUnavailable` when ClickHouse is busy or unreachable. `mieru.stats.periods` (pure): `Period`, `Interval`, `DateRange(first, last)`, `resolve_period(period, today, *, date_from, date_to)`, `utc_bounds(dates, timezone)`, `choose_interval(dates, interval)`, `buckets(dates, timezone, interval)`. `mieru.stats.metrics`: `Metric`, `METRICS`, `EVENT_METRICS`, `SESSION_METRICS`, `AGGREGATE_DEFAULT`, `TIMESERIES_DEFAULT`, `parse_metrics(raw, *, default)`. `mieru.stats.filters`: `FILTER_PROPERTIES`, `Filter(property, value)`, `parse_filters(raw)`. `mieru.stats.query_builder` (pure): `Query(sql, parameters)`, `events_query(...)`, `sessions_query(...)`. `mieru.stats.queries`: `aggregate(ch, site_id, *, timezone, dates, metrics, filters)`, `timeseries(..., interval, ...)`. `mieru.services.stats`: `get_aggregate`, `get_timeseries`. `mieru.schemas.stats`: `MetricValue`, `AggregateOut`, `TimeseriesPoint`, `TimeseriesOut`. A refusal is `ValidationFailed` with `details={"reason": ...}` |
 | Postgres | `email_tokens(id, user_id, token_hash unique, purpose, password_hash, expires_at, used_at)` for email links. Constraint names: `pk_<table>`, `fk_<table>_<column>_<referred table>`, `uq_<table>_<column>`, `ck_<table>_<name>`, `ix_<table>_<column>`. Migrations: `migrations/versions/<NNNN>_<slug>.py` with revision id `<NNNN>`, made by `alembic revision --autogenerate --rev-id <NNNN> -m "<what>"` and read before committing |
 | ClickHouse | migrations `clickhouse/<NNNN>_<slug>.sql`, `0000_schema_migrations.sql` ... `0003_sessions_mv.sql`: one statement per file, always `IF NOT EXISTS`. An applied file never changes: its sha256 is recorded, so add a new file instead. `events` has `non_replicated_deduplication_window = 1000` |
 | Worker | `mieru.worker.rotation`: `rotate_once` runs `rotate_salts` for today in its own transaction and logs `salts_rotated` (`today`, `created`, `deleted`); `rotate_forever` runs it at every full UTC hour, and a failure logs `job_failed` (`task`, `error_type`). `mieru.db.session.SessionFactory` is the session factory that it and ingest's refresh take |
-| Tools | `python -m mieru.tools.create_site --domain <d> [--timezone <tz>] (--org-name <name> \| --org-id <uuid>)` (prints `site_id=<int> organization_id=<uuid> domain=<normalized>`; exit 1 on `conflict`, `not_found`, `validation_failed` or `invalid_domain`, with nothing written); `python -m mieru.tools.seed --site-id 1 --events 1000000 --days 90` (fake traffic into ClickHouse); `python -m mieru.tools.ch_migrate [--dir clickhouse]` (applies the pending `clickhouse/*.sql` in order, `--dir` relative to the working directory; prints `applied <name>` per file, or `up to date (<latest>)`; exit 1 on `migration_failed` (a failed statement, a changed applied file, a bad file name), with stderr naming the file; a recorded version with no file is only a warning) |
+| Tools | `python -m mieru.tools.create_site --domain <d> [--timezone <tz>] (--org-name <name> \| --org-id <uuid>)` (prints `site_id=<int> organization_id=<uuid> domain=<normalized>`; exit 1 on `conflict`, `not_found`, `validation_failed` or `invalid_domain`, with nothing written); `python -m mieru.tools.seed --site-id <id> [--events 1000] [--days 30] [--seed 1] [--end <ISO 8601, default now>]` (fake traffic into ClickHouse through `CLICKHOUSE_URL`: page-view visits of 1 to 6 pages, some with a `signup`, hostname `seed.example`. The same arguments, `--end` included, give the same rows and the same dedup tokens, so such a rerun stores nothing twice; without `--end` the end is now, and each run adds new traffic; prints `inserted <n> events for site <id>`; exit 1 with nothing written when `ENV=prod`. `generate(site_id, *, events, days, end, seed)` is the pure generator the stats tests use); `python -m mieru.tools.ch_migrate [--dir clickhouse]` (applies the pending `clickhouse/*.sql` in order, `--dir` relative to the working directory; prints `applied <name>` per file, or `up to date (<latest>)`; exit 1 on `migration_failed` (a failed statement, a changed applied file, a bad file name), with stderr naming the file; a recorded version with no file is only a warning) |
 | Ingest defences | `mieru.ingest.bots`: `is_bot(user_agent)`, `spam_domains()` (the shipped `referrer_spam.txt`, cached), `is_spam_referrer(referrer, domains)`. `mieru.ingest.delivery.Delivery(redis, *, high_water, fallback_size)`: `send(accepted, *, now)` returns `None` or a `DropReason`; `run()` measures the stream and drains the `FallbackQueue` every second; `flush()` is the last drain at shutdown. `mieru.ingest.counters`: `Counters`, `report`, `report_forever`. The app holds them as `state.delivery` and `state.counters`. Log lines: [architecture/observability.md](architecture/observability.md) |
 | Enrichment | `mieru.ingest.geo`: `UNKNOWN_COUNTRY` (`ZZ`), `Geo(reader=None)` with `country(ip)`, `build_date` and `close()`, `open_geo(path)`; the app holds it as `state.geo`, and `process` takes it as `geo=`. `mieru.writer.useragent`: `UserAgent(browser, os, device)`, `parse_user_agent(user_agent)`, `OTHER`. `mieru.writer.sources`: `Source(source, utm_source, utm_medium, utm_campaign)`, `classify_source(url, referrer)`, `DIRECT`, `KNOWN_SOURCES`. The rules: [architecture/write-path.md](architecture/write-path.md) |
 | Sessions | `mieru.writer.sessions`: `SESSION_GAP_MS`, `SESSION_TTL_S`, `session_key(site_id, visitor_id)`, `session_id(entry_id)`, `SessionRecord`, `Assignment(rows, records, moved, started)`, `session_keys(events)`, `assign_sessions(events, found)` (pure), `load_sessions(redis, keys)`, `store_sessions(pipe, assignment)`. `mieru.writer.batch.BatchEvent(entry_id, previous_visitor_id, row)`; `Batch.events`. `run_once` and `run_forever` take `crash_after_insert`, which `__main__` sets from `WRITER_TEST_CRASH_AFTER_INSERT`. The rules: [architecture/write-path.md](architecture/write-path.md), step 4 |
@@ -346,6 +349,8 @@ Names reserved so later work fits. Don't build them in MVP tasks.
 
 **ClickHouse fixtures** (`tests/integration/conftest.py`). `ch_test_database` runs once per run without being asked for, and returns the time it started. It connects to the developer's database `mieru`, because a client can't connect to a database that doesn't exist, and from there drops and creates `mieru_test`. Then it runs `migrate` on `mieru_test`. `ch` is one `AsyncClient` for `mieru_test`, shared by the run. `site_id` gives each test the next number from 100,000 up. `make_event(site_id, **overrides)` builds a valid page view, and `insert_events(client, events)` inserts a list in one block, as the writer does. The runner's own test works on a scratch database, `mieru_test_migrations`, with its SQL files in `tmp_path`.
 
+**Stats fixtures** (T18). When `.env` has `CLICKHOUSE_READER_URL`, `settings` points it at `mieru_test` too, so the api under test reads as `mieru_reader`; without it the reader falls back to `CLICKHOUSE_URL`, and `tests/integration/stats/test_reader.py` fails with a message naming the missing line. In `tests/integration/stats/conftest.py`, `reader` is `ClickHouse(settings, reader=True)`, and `seeded` stores 1,500 rows from `mieru.tools.seed.generate` with a fixed seed under the test's `site_id`. `expected_metrics(rows, start, end, *, where, page)` computes the six metrics from those rows in plain Python, sharing no code with the queries it checks. ClickHouse down, for the API: a second app whose reader URL is `127.0.0.1:1`, where nothing listens (`tests/integration/api/test_stats.py`).
+
 ClickHouse has no cheap rollback, and truncating per test costs tens of milliseconds. Every real query filters by `site_id` anyway, so a unique id per test is free isolation. The database is recreated, not truncated, because of the dedup window: ClickHouse may drop a block identical to one it stored before, and `TRUNCATE` is not sure to clear that memory. Tests with a frozen clock and a counter that restarts at 100,000 insert identical blocks run after run.
 
 ### 6.4 Time and data
@@ -360,13 +365,13 @@ ClickHouse has no cheap rollback, and truncating per test costs tens of millisec
 
 **The pipeline test** (`tests/e2e/test_pipeline.py`) runs on every PR and proves the backend half of T1-T4; the tracker's Playwright tests prove the browser half.
 
-- **As built (T11, T13, T14):**
+- **As built (T11, T13, T14, T18):**
   - `live_site` (`tests/e2e/conftest.py`) commits an org and a site, so the real ingest app's own startup loads them, along with today's salts. The conftest reuses the integration fixtures with a star import;
   - the test posts the three bodies the tracker sends, as `text/plain` with a browser user agent and `X-Real-IP`: a page view, an SPA page view with a query string, and a custom event with props;
   - it runs one writer cycle (`run_once`), then checks ClickHouse: three rows with their paths, `props` and referrer, one shared visitor id, and an empty stream;
   - since T13 the posts come from `198.51.100.10`, which the test country file maps to `NL`, and every row has country `NL`, browser Chrome, OS macOS, device desktop, source `news.example` and no UTM tags;
-  - since T14 the three rows share one non-zero `session_id` and `session_start`, and `sessions` holds one session for the site with 2 page views and 3 events.
-- **Still to come:** T18 the stats API (1 visitor, 2 page views, 3 events).
+  - since T14 the three rows share one non-zero `session_id` and `session_start`, and `sessions` holds one session for the site with 2 page views and 3 events;
+  - since T18 the site has a committed, verified owner (`live_owner`), who logs in to the real api app and asks for `stats/aggregate?period=today&metrics=visitors,visits,pageviews,events`: 1 visitor, 1 visit, 2 page views and 3 events.
 
 **The privacy test** (section 7.6).
 
@@ -541,7 +546,7 @@ A task in an area merges only when its rows hold.
 | Server and deploy | Firewall 22/80/443 (TCP); SSH keys only; only Caddy publishes ports; HTTP redirects to HTTPS; no client IP in any proxy log |
 | Auth | argon2id; hashed session tokens; cookie flags; login limiter; generic errors; the Origin check |
 | Ingest | Size limits; IP discarded; drop reasons counted; `X-Real-IP` only |
-| Stats | Query parameters (`{name:Type}`) and whitelists for properties; the read-only ClickHouse user; query time and memory limits; `stats_unavailable` on timeout |
+| Stats | Query parameters (`{name:Type}`) for every value and whitelists for metrics and properties, so no SQL text comes from the client; the read-only ClickHouse user (`mieru_reader`, `readonly=1`); its limits: 10 s, 256 MiB, 2 threads; `stats_unavailable` (503) on a timeout, the memory limit, a full server or no answer |
 | Security pass | The tenant-isolation test over all routes; the privacy test in CI; scanners in CI; headers checked with `curl -I`; a port scan from outside |
 | *(after MVP)* Shared links | Slugs from `secrets`; a rate limit; `no-referrer` and `noindex` |
 | *(after MVP)* Billing | Signature checked on the raw body; idempotent webhook handling; live keys refused unless `ENV=prod` |

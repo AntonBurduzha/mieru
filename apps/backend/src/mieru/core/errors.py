@@ -90,6 +90,11 @@ class InvalidDomain(AppError):
   status_code = 422
 
 
+class StatsUnavailable(AppError):
+  code = "stats_unavailable"
+  status_code = 503
+
+
 _HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 

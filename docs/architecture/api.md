@@ -25,7 +25,7 @@
 |---|---|
 | Auth | `POST /auth/register`, `/auth/login`, `/auth/logout`, `/auth/verify-email`; `GET /me` |
 | Sites | `GET/POST /sites`, `GET/PATCH/DELETE /sites/{id}`, `GET /sites/{id}/verify` (has any event arrived?) |
-| Stats | `GET /sites/{id}/stats/aggregate`, `/timeseries`, `/breakdown`, `/realtime`. Common parameters: `period` or `from`/`to`, `metrics`, `property`, `filters`, `limit` |
+| Stats | `GET /sites/{id}/stats/aggregate`, `/timeseries`, `/breakdown`, `/realtime`. Common parameters: `period` (`from`/`to` with `custom`), `metrics`, `property`, `filters`, `limit` |
 | Goals *(after MVP)* | `GET/POST /sites/{id}/goals`, `DELETE /goals/{id}` |
 | Sharing *(after MVP)* | `POST /sites/{id}/shared-links`; `GET /share/{slug}/stats/...` (no login, read-only) |
 | Billing *(after MVP)* | `GET /billing/usage`, `POST /billing/checkout`, `POST /billing/portal`, `POST /billing/webhook` |
@@ -61,9 +61,21 @@
 | `GET /sites/{site_id}` | `200` with the site; `404` |
 | `PATCH /sites/{site_id} {domain?, timezone?}` | `200` with the site; only the fields given change. The same `422` and `409` as `POST`; `404` |
 | `DELETE /sites/{site_id}` | `204`. The site's ClickHouse rows stay ([decision 64](decisions.md)); `404` |
-| `GET /sites/{site_id}/verify` | `200 {"installed": bool}`: has any event of the site reached ClickHouse (`mieru.stats.events.has_events`, one granule read through the sort key); `404` |
+| `GET /sites/{site_id}/verify` | `200 {"installed": bool}`: has any event of the site reached ClickHouse (`mieru.stats.events.has_events`, one granule read through the sort key, as the read-only user since T18); `404`; `503 stats_unavailable` while ClickHouse is busy or unreachable |
 
 - **Who may do what.** Reading needs a membership in the site's organization, and a change or a delete needs the `owner` role. Anything else answers `404 not_found`, so ids can't be probed. A `site_id` outside 1 to 2^31-1 answers `422`.
 - **The snippet** is the two lines of [tracker.md](tracker.md), "The snippet", with the site's domain and `INGEST_BASE_URL`, so the same web build shows the right ingest host in every environment.
 - **Ingest follows within a second.** After a change commits, the service runs `INCR sites:version`, and ingest reloads its site cache on its next read of the key ([decision 63](decisions.md)). If the `INCR` fails, the request answers `500` like any Redis failure, the change stands, and ingest sees it on its 30 s reload.
 - **Logs** carry ids only: `site_created` (`site_id`, `organization_id`), `site_updated`, `site_deleted` (`site_id`).
+
+**Stats endpoints** (built in T18, under `/api/v1`, every one with a session; how they read: [read-path.md](read-path.md), "Built in T18"; the parameters: [conventions.md](../conventions.md) section 5)
+
+| Request | Response |
+|---|---|
+| `GET /sites/{site_id}/stats/aggregate?period&from&to&metrics&filters` | `200 {"results": {"visitors": {"value": 120, "change": null}, ...}}`, the metrics in the order asked. Default metrics `visitors,visits,pageviews,bounce_rate,visit_duration` |
+| `GET /sites/{site_id}/stats/timeseries?period&from&to&metrics&filters&interval` | `200 {"results": [{"date": "2026-11-01", "visitors": 10}, ...]}`, one point per bucket, oldest first, zeros included, each carrying only the metrics asked. Default metric `visitors`; `interval` defaults to `hour` up to 2 days and `day` beyond |
+
+- **Both:** `period` defaults to `30d`. Any membership of the site's organization reads; anything else is `404 not_found`. `503 stats_unavailable` when ClickHouse is busy or unreachable ([decision 66](decisions.md)).
+- **`422 validation_failed`** with `details.reason`: `unknown_metric`, `malformed_filter`, `unknown_filter`, `duplicate_filter`, `filter_too_long`, `dates_required` (`custom` without both dates), `dates_without_custom`, `from_after_to`, `range_too_long` (over 366 days), `interval_too_fine` (`hour` over more than 2 days). An unknown `period` or `interval`, or a date that isn't `YYYY-MM-DD` or falls outside 1970-01-01 to 2105-12-31 (what ClickHouse's `DateTime` holds), is FastAPI's own `422`.
+- **`change`** is always `null` until the comparison with the previous period (after the MVP).
+- **Logs:** `stats_unavailable` (`code`: the ClickHouse error code, or none when no answer came). `/health/ready` and `verify` also read through the read-only user.
