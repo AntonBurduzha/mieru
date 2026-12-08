@@ -1,6 +1,6 @@
 ---
 name: task
-description: Run one roadmap task in two runs. Run 1 writes the spec, gets it approved, then builds it (agent mode) or writes the tutorial (human mode). Run 2, after the developer's test, checks, fixes and makes the task's one commit.
+description: Run one roadmap task in two runs. Run 1 writes the spec and gets it approved, then, after a `/clear`, builds it (agent mode) or writes the tests and the tutorial (human mode). Run 2, after the developer's test, checks, fixes and makes the task's one commit.
 argument-hint: <task id, e.g. T07> [--agent|--human] [feedback from your test]
 disable-model-invocation: true
 ---
@@ -26,7 +26,7 @@ This file is the procedure. `docs/workflow.md` explains the same flow to people;
 |---|---|
 | none | Run 1: Spec, then Gate 1 |
 | `spec` | Gate 1: an earlier session ended before the answer |
-| `build`, agent mode | Agent build: resume where the spec's Notes and `git status` say it stopped |
+| `build`, agent mode | Agent build. With no build progress in Notes and only the spec commit on the branch, start at step 1; otherwise resume where Notes and `git status` say it stopped |
 | `build`, human mode, no tutorial yet | Tutorial |
 | `build`, human mode, tutorial written | Run 2: Feedback, Human check, Finish |
 | `test` | Run 2: Feedback, Finish |
@@ -35,6 +35,7 @@ This file is the procedure. `docs/workflow.md` explains the same flow to people;
 ## Rules
 
 - **Two runs per task.**
+  - Run 1 has two sessions, split at gate 1 to keep each context small. The first writes the spec and commits it once approved. The developer runs `/clear`, then `/task <ID>`, and the second starts fresh from `status: build`: the agent build, or the tests and the tutorial.
   - Run 1 ends when it's the developer's turn: the lab over Claude's code in agent mode, the tutorial in human mode. Both are the private `docs/learn/<ID>-<slug>.md`.
   - Run 2 ends with the task's one commit.
   - A third run happens only after a reported problem, or a fix the developer has to type.
@@ -51,7 +52,7 @@ This file is the procedure. `docs/workflow.md` explains the same flow to people;
 
   The developer never edits docs by hand. In human mode they write everything else.
 - **Allowed files only.** If the work needs a file outside the spec's list, stop and ask.
-- **Subagents** (`test-writer`, `reviewer`, `verifier`) get the spec's path in their prompt.
+- **Subagents** (`test-writer`, `reviewer`, `verifier`, `lab-writer`) get the spec's path in their prompt. Keep only their reports in this session.
 - **Commit messages go in a file.** `.claude/hooks/protect.sh` blocks an inline message that mentions `.env` or a destructive command, so write it to a file and use `git commit -F`.
 - **End every run with a short block:** what happened, the status now, and the exact command the developer runs next.
 
@@ -78,7 +79,7 @@ This file is the procedure. `docs/workflow.md` explains the same flow to people;
 ### Gate 1
 
 1. **Show** the goal, the criteria (one line each), the allowed files, and any decision the developer might disagree with.
-2. **Ask with AskUserQuestion:** "Approve the <ID> spec and start the build (<mode> mode)?" The options are "Approve" and "Not now"; changes come as text through "Other".
+2. **Ask with AskUserQuestion:** "Approve the <ID> spec (<mode> mode)? The build starts in a fresh session." The options are "Approve" and "Not now"; changes come as text through "Other".
 3. **Re-read the spec file,** since the developer may have edited it while the question waited.
    - Changes asked for: apply them, and ask again.
    - "Not now": stop, and leave the status as it is.
@@ -86,8 +87,9 @@ This file is the procedure. `docs/workflow.md` explains the same flow to people;
    - The tree must hold only the spec and the roadmap.
    - `git switch -c <branch>`.
    - Set `status: build`.
+   - Before the commit, write into the spec's Notes what the build needs and the spec doesn't say: findings from the code you read, versions, risks, the patterns to follow. The next session sees only the files.
    - Commit both files as `docs(tasks): <ID> spec`.
-   - Continue with the Agent build or the Tutorial.
+   - Stop. End the session with: "Spec committed on `<branch>`, status: build. Next: `/clear`, then `/task <ID>` (<mode> mode)." Don't start the build in this session.
 
 ### Agent build
 
@@ -106,8 +108,8 @@ Note progress in the spec's Notes, so an interrupted run can resume.
 6. **Verify.** Run the `verifier` subagent.
    - On FAIL, fix the cause and verify again.
    - After three FAILs in a row: record the last report in Review, keep `status: build`, and stop with its "To reach DONE" list.
-7. **Write the lab** `docs/learn/<ID>-<slug>.md`, following `.claude/skills/task/human.md` ("Shape" and "A scenario in a lab"). The app runs in watch mode next to a data pane, a shell, Bruno and the SQL client, and each guarantee gets a scenario: the key lines of code, the Bruno request or CLI call, the log line, a temporary `print` and what it shows, the `redis-cli` or `SELECT` result, and a "Зламай". No `breakpoint()`. Prove every command and output on a stand (a scratch worktree with the uncommitted changes, its own databases), never in the developer's tree or data.
-   A bug the stand shows is fixed like a problem the developer reported: a test first, then the checks, and the `reviewer` and `verifier` again.
+7. **Write the lab** `docs/learn/<ID>-<slug>.md` with the `lab-writer` subagent, so its reads and its stand stay out of this session. Give it the spec's path, the lab's path, and the review's gaps that show from outside. It follows `.claude/skills/task/human.md`, proves everything on a stand, and returns the scenarios, the stand's bugs and its assumptions; don't read the lab back in full.
+   A bug the stand shows is fixed like a problem the developer reported: a test first, then the checks, and the `reviewer` and `verifier` again. Then send `lab-writer` the fix (SendMessage to the same agent, or a new call naming the scenarios) to prove those scenarios again.
 8. **Fill in the Review section** in the template's compact form.
 9. **Set `status: test`.** End the run with:
    - the verdict, one line per criterion;
@@ -132,7 +134,7 @@ Running `/task <ID>` now means "I tested it and it works". It also confirms the 
 - **Evidence** (pasted output): keep it for Review, and go on.
 - **A request** ("apply nit 2"): apply it, and go on.
 - **A problem:**
-  - Agent mode: reproduce it in a test, fix it, and run the checks. Then run the `reviewer` (if the fix is more than a few lines) and the `verifier`. Update a scenario in the lab whose output the fix changes; the lab has no Troubleshooting section.
+  - Agent mode: reproduce it in a test, fix it, and run the checks. Then run the `reviewer` (if the fix is more than a few lines) and the `verifier`. Update a scenario in the lab whose output the fix changes: yourself for a line or two, with `lab-writer` when the fix changes what a scenario shows. The lab has no Troubleshooting section.
   - Human mode, a small fix (a few lines in one function, no design change): apply it, and explain it in a "Виправ" entry.
   - Human mode, a bigger fix: write a "Виправ" entry with the exact fix for the developer to type.
 

@@ -80,10 +80,11 @@ To run them under the debugger instead, use the Cursor configs in `.vscode/launc
 ```mermaid
 flowchart TD
     R1["/task T07 (run 1)"] --> SPEC["Claude writes the spec<br/>status: spec"]
-    SPEC --> G1{"Gate 1: you approve,<br/>in the same run"}
+    SPEC --> G1{"Gate 1: you approve,<br/>in the same session"}
     G1 -- "changes" --> SPEC
-    G1 -- "approve" --> BR["Branch t07-slug, spec committed<br/>status: build"]
-    BR --> MODE{"Mode"}
+    G1 -- "approve" --> BR["Branch t07-slug, spec committed<br/>status: build; the session stops"]
+    BR --> CLR["/clear, then /task T07<br/>(run 1, a fresh session)"]
+    CLR --> MODE{"Mode"}
     MODE -- "agent" --> BUILD["Failing tests, code, docs,<br/>review and fixes, verify, private lab"]
     BUILD --> TEST["status: test<br/>you follow the lab and review the diff in Cursor"]
     TEST -- "a problem:<br/>/task T07 what's wrong" --> FIXP["Claude fixes it"]
@@ -101,9 +102,9 @@ flowchart TD
 ```
 
 **You run `/task` twice per task.**
-- **Run 1** writes the spec and asks you to approve it in the same session. While the question waits, you can edit the spec in Cursor.
-  - In agent mode, it then builds everything, writes your lab, and stops for your test.
-  - In human mode, it writes your tutorial and stops.
+- **Run 1** writes the spec and asks you to approve it in the same session. While the question waits, you can edit the spec in Cursor. Once approved, the spec is committed and the session stops: run `/clear`, then `/task <ID>` again. Splitting there keeps each context small, so the build doesn't carry the spec's research along.
+  - In agent mode, the fresh session builds everything, writes your lab, and stops for your test.
+  - In human mode, it writes the tests and your tutorial, and stops.
 - **Run 2** means "I tested it and it works". It finishes the checks, fixes what matters, makes the task's one commit, and gives you the push line.
 - **A third run** happens only when you report a problem, or a review finding needs you to type the fix.
 
@@ -113,7 +114,7 @@ flowchart TD
 |---|---|---|
 | `todo` | Not started | `/task <ID>` |
 | `spec` | The spec waits for your approval (gate 1) | Answer the question. If the session ended, `/task <ID>` asks again |
-| `build` | Agent mode: Claude is building. Human mode: you're following the tutorial | Agent: wait (`/task <ID>` resumes an interrupted build). Human: `/task <ID>` once the tutorial's cleanup and final test run are clean |
+| `build` | Spec approved and committed. Agent mode: Claude is building. Human mode: you're following the tutorial | Right after gate 1: `/clear`, then `/task <ID>` to start the build or the tutorial. Agent: then wait (`/task <ID>` resumes an interrupted build). Human: `/task <ID>` once the tutorial's cleanup and final test run are clean |
 | `test` | Agent mode: built, reviewed and verified; it waits for your test with the lab | `/task <ID>` if it works, `/task <ID> <what's wrong>` if not |
 | `done` | Set in the task's commit; true once merged | Push, open the PR, merge, then `/task <next>` |
 
@@ -126,7 +127,7 @@ Each run picks up from the status, so it's safe to stop and come back the next d
 | Command | What it does |
 |---|---|
 | `/status` | Reads the roadmap, git state and open PRs, and runs the fast checks. It changes nothing, and gives 15 lines: what's in progress, what each task waits on, and what to run next |
-| `/task <ID>` | Run 1: the spec, your approval, then the build (agent) or the tutorial (human). Run 2: the checks, the fixes, the one commit and the push line |
+| `/task <ID>` | Run 1: the spec and your approval; then, after `/clear` and `/task <ID>` again, the build (agent) or the tests and the tutorial (human). Run 2: the checks, the fixes, the one commit and the push line |
 | `/task <ID> <feedback>` | Run 2 with feedback: a problem from your test, a request ("apply nit 2"), or output a `human:` criterion needs |
 | `/task <ID> --human` / `--agent` | Overrides the mode. Works only before the build starts |
 | `/verify <ID>` | Runs the proof-of-done checks in a separate read-only agent. Gives `VERDICT: DONE / FAIL / NEED_HUMAN` with evidence per criterion |

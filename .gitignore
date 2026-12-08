@@ -29,9 +29,13 @@ apps/backend/.outbox/
 .claude/worktrees/
 CLAUDE.local.md
 
-# private: human-mode tutorials and their template
+# private: human-mode tutorials, debug labs, their template and the lab's subagent
 docs/learn/
 .claude/skills/task/human.md
+.claude/agents/lab-writer.md
+
+# private: the /task context benchmark
+.claude/bench/
 
 # finder's per-folder metadata file
 .DS_Store
