@@ -2,11 +2,12 @@
 
 import asyncio
 from collections.abc import Sequence
-from datetime import date
-from typing import Any
+from datetime import date, datetime, timedelta
+from typing import Any, Final
 
 from mieru.core.clickhouse import ClickHouse
-from mieru.schemas.stats import TimeseriesPoint
+from mieru.schemas.stats import BreakdownOut, BreakdownRow, TimeseriesPoint
+from mieru.stats.breakdowns import VISIT_PAGES, BreakdownProperty
 from mieru.stats.filters import Filter
 from mieru.stats.metrics import (
   EVENT_METRICS,
@@ -16,10 +17,19 @@ from mieru.stats.metrics import (
   visit_duration,
 )
 from mieru.stats.periods import DateRange, Interval, buckets, day_label, hour_label, utc_bounds
-from mieru.stats.query_builder import Query, events_query, sessions_query
+from mieru.stats.query_builder import (
+  Query,
+  events_breakdown_query,
+  events_query,
+  realtime_query,
+  sessions_breakdown_query,
+  sessions_query,
+)
 
 # The counts of an empty period: (visitors, pageviews, events) and (visits, bounces, seconds)
 NOTHING = (0, 0, 0)
+# "Current visitors": anyone with an event this recently (D4)
+REALTIME_WINDOW: Final = timedelta(minutes=5)
 
 
 async def aggregate(
@@ -66,6 +76,73 @@ async def timeseries(
     point.update((metric, values[metric]) for metric in metrics)
     points.append(TimeseriesPoint.model_validate(point))
   return points
+
+
+async def breakdown(
+  ch: ClickHouse,
+  site_id: int,
+  *,
+  timezone: str,
+  dates: DateRange,
+  by: BreakdownProperty,
+  metrics: Sequence[Metric],
+  filters: Sequence[Filter],
+  limit: int,
+  page: int,
+) -> BreakdownOut:
+  """One page of the property's values, most first, each with the metrics asked."""
+  start, end = utc_bounds(dates, timezone)
+  counts: dict[str, tuple[Sequence[int], Sequence[int]]]
+  # One row more than the page holds: if it comes back, another page follows
+  fetch_rows, offset = limit + 1, (page - 1) * limit
+  if by in VISIT_PAGES:
+    query = sessions_breakdown_query(
+      site_id,
+      by=by,
+      start=start,
+      end=end,
+      timezone=timezone,
+      filters=filters,
+      limit=fetch_rows,
+      offset=offset,
+    )
+    rows = await ch.select(query.sql, query.parameters)
+    counts = {row[0]: (NOTHING, row[1:]) for row in rows[:limit]}
+  else:
+    query = events_breakdown_query(
+      site_id,
+      by=by,
+      start=start,
+      end=end,
+      timezone=timezone,
+      filters=filters,
+      limit=fetch_rows,
+      offset=offset,
+    )
+    rows = await ch.select(query.sql, query.parameters)
+    visits: dict[str, Sequence[int]] = {}
+    if rows and needs(metrics, SESSION_METRICS):
+      # The visits of this page's values only, so the page's order comes from one query
+      keys = [row[0] for row in rows[:limit]]
+      query = sessions_breakdown_query(
+        site_id, by=by, start=start, end=end, timezone=timezone, filters=filters, keys=keys
+      )
+      visits = {row[0]: row[1:] for row in await ch.select(query.sql, query.parameters)}
+    counts = {row[0]: (row[1:], visits.get(row[0], NOTHING)) for row in rows[:limit]}
+  results = []
+  for value, (event_counts, session_counts) in counts.items():
+    values = metric_values(event_counts, session_counts)
+    row: dict[str, object] = {by: value}
+    row.update((metric, values[metric]) for metric in metrics)
+    results.append(BreakdownRow.model_validate(row))
+  return BreakdownOut(results=results, next_page=page + 1 if len(rows) > limit else None)
+
+
+async def current_visitors(ch: ClickHouse, site_id: int, *, now: datetime) -> int:
+  """The unique visitors with an event in the 5 minutes before now."""
+  query = realtime_query(site_id, since=now - REALTIME_WINDOW)
+  rows = await ch.select(query.sql, query.parameters)
+  return int(rows[0][0]) if rows else 0
 
 
 def label(key: int | date, timezone: str) -> str:

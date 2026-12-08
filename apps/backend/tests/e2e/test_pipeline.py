@@ -123,6 +123,13 @@ async def test_tracker_events_reach_clickhouse(
       params={"period": "today", "metrics": "visitors,visits,pageviews,events"},
       headers=cookie(token),
     )
+    # Since T19: the top sources of today, and the visitors of the last 5 minutes
+    sources = await api.get(
+      f"/api/v1/sites/{live_site.id}/stats/breakdown",
+      params={"property": "source", "period": "today"},
+      headers=cookie(token),
+    )
+    live = await api.get(f"/api/v1/sites/{live_site.id}/stats/realtime", headers=cookie(token))
   assert stats.status_code == 200, stats.text
   assert stats.json() == {
     "results": {
@@ -132,3 +139,9 @@ async def test_tracker_events_reach_clickhouse(
       "events": {"value": 3, "change": None},
     }
   }
+  # One visitor from news.example, and no second page
+  assert sources.status_code == 200, sources.text
+  assert sources.json() == {"results": [{"source": "news.example", "visitors": 1}]}
+  # The events were posted seconds ago, so their visitor is live
+  assert live.status_code == 200, live.text
+  assert live.json() == {"visitors": 1}

@@ -9,6 +9,14 @@
       <max_execution_time>10</max_execution_time>
       <max_memory_usage>268435456</max_memory_usage>
       <max_threads>2</max_threads>
+      <!-- The reader's total, over all its queries at once. A dashboard load runs 7 to 10
+           queries (aggregate 2, timeseries 1, realtime 1, three panels 1 or 2 each), so 16
+           hold one load and most of a second. 768 MiB is three queries at their 256 MiB
+           limit, leaving over 1 GiB of the server's 2 GiB to inserts, merges and caches.
+           Past either, the query fails with code 202 or 241, which the api answers as
+           503 stats_unavailable -->
+      <max_concurrent_queries_for_user>16</max_concurrent_queries_for_user>
+      <max_memory_usage_for_user>805306368</max_memory_usage_for_user>
     </mieru_reader>
   </profiles>
   <users>

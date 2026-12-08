@@ -25,7 +25,7 @@
 |---|---|
 | Auth | `POST /auth/register`, `/auth/login`, `/auth/logout`, `/auth/verify-email`; `GET /me` |
 | Sites | `GET/POST /sites`, `GET/PATCH/DELETE /sites/{id}`, `GET /sites/{id}/verify` (has any event arrived?) |
-| Stats | `GET /sites/{id}/stats/aggregate`, `/timeseries`, `/breakdown`, `/realtime`. Common parameters: `period` (`from`/`to` with `custom`), `metrics`, `property`, `filters`, `limit` |
+| Stats | `GET /sites/{id}/stats/aggregate`, `/timeseries`, `/breakdown`, `/realtime`. Common parameters: `period` (`from`/`to` with `custom`), `metrics`, `property`, `filters`, `limit`, `page` |
 | Goals *(after MVP)* | `GET/POST /sites/{id}/goals`, `DELETE /goals/{id}` |
 | Sharing *(after MVP)* | `POST /sites/{id}/shared-links`; `GET /share/{slug}/stats/...` (no login, read-only) |
 | Billing *(after MVP)* | `GET /billing/usage`, `POST /billing/checkout`, `POST /billing/portal`, `POST /billing/webhook` |
@@ -68,14 +68,17 @@
 - **Ingest follows within a second.** After a change commits, the service runs `INCR sites:version`, and ingest reloads its site cache on its next read of the key ([decision 63](decisions.md)). If the `INCR` fails, the request answers `500` like any Redis failure, the change stands, and ingest sees it on its 30 s reload.
 - **Logs** carry ids only: `site_created` (`site_id`, `organization_id`), `site_updated`, `site_deleted` (`site_id`).
 
-**Stats endpoints** (built in T18, under `/api/v1`, every one with a session; how they read: [read-path.md](read-path.md), "Built in T18"; the parameters: [conventions.md](../conventions.md) section 5)
+**Stats endpoints** (aggregate and timeseries built in T18, breakdown and realtime in T19, under `/api/v1`, every one with a session; how they read: [read-path.md](read-path.md), "Built in T18" and "Built in T19"; the parameters: [conventions.md](../conventions.md) section 5)
 
 | Request | Response |
 |---|---|
 | `GET /sites/{site_id}/stats/aggregate?period&from&to&metrics&filters` | `200 {"results": {"visitors": {"value": 120, "change": null}, ...}}`, the metrics in the order asked. Default metrics `visitors,visits,pageviews,bounce_rate,visit_duration` |
 | `GET /sites/{site_id}/stats/timeseries?period&from&to&metrics&filters&interval` | `200 {"results": [{"date": "2026-11-01", "visitors": 10}, ...]}`, one point per bucket, oldest first, zeros included, each carrying only the metrics asked. Default metric `visitors`; `interval` defaults to `hour` up to 2 days and `day` beyond |
+| `GET /sites/{site_id}/stats/breakdown?property&period&from&to&metrics&filters&limit&page` | `200 {"results": [{"source": "Google", "visitors": 30}, ...], "next_page": 2}`: one page of the property's values, most first by `visitors` (`visits` for `entry_page` and `exit_page`), then by value; each row carries its property and only the metrics asked; `next_page` only when more rows follow; a page past the end is `{"results": []}`. Default metric: the one that orders the rows. `limit` 1-100 (default 10), `page` 1-1000 (default 1) |
+| `GET /sites/{site_id}/stats/realtime` | `200 {"visitors": 7}`: unique visitors with an event in the last 5 minutes. No parameters, no filters |
 
-- **Both:** `period` defaults to `30d`. Any membership of the site's organization reads; anything else is `404 not_found`. `503 stats_unavailable` when ClickHouse is busy or unreachable ([decision 66](decisions.md)).
-- **`422 validation_failed`** with `details.reason`: `unknown_metric`, `malformed_filter`, `unknown_filter`, `duplicate_filter`, `filter_too_long`, `dates_required` (`custom` without both dates), `dates_without_custom`, `from_after_to`, `range_too_long` (over 366 days), `interval_too_fine` (`hour` over more than 2 days). An unknown `period` or `interval`, or a date that isn't `YYYY-MM-DD` or falls outside 1970-01-01 to 2105-12-31 (what ClickHouse's `DateTime` holds), is FastAPI's own `422`.
+- **All four:** `period` defaults to `30d` (realtime has none). Any membership of the site's organization reads; anything else is `404 not_found`. `503 stats_unavailable` when ClickHouse is busy or unreachable ([decision 66](decisions.md)).
+- **`422 validation_failed`** with `details.reason`: `unknown_metric`, `malformed_filter`, `unknown_filter`, `duplicate_filter`, `filter_too_long`, `dates_required` (`custom` without both dates), `dates_without_custom`, `from_after_to`, `range_too_long` (over 366 days), `interval_too_fine` (`hour` over more than 2 days), `property_required` (a breakdown without `property`), `unsupported_metric` (a metric the property can't be broken down by: [decision 69](decisions.md)). An unknown `period`, `interval` or `property`, a `limit` or `page` out of range, or a date that isn't `YYYY-MM-DD` or falls outside 1970-01-01 to 2105-12-31 (what ClickHouse's `DateTime` holds), is FastAPI's own `422`.
+- **Cached** in Redis: 30 s, or 24 h once the range ended 2 hours ago; realtime 10 s ([decision 70](decisions.md)). The membership check comes first, so the cache never answers another organization.
 - **`change`** is always `null` until the comparison with the previous period (after the MVP).
 - **Logs:** `stats_unavailable` (`code`: the ClickHouse error code, or none when no answer came). `/health/ready` and `verify` also read through the read-only user.

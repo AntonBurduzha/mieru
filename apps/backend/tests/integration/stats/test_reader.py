@@ -80,6 +80,20 @@ async def test_the_reader_runs_under_its_limits(settings: Settings, reader: Clic
   assert result.result_rows == [(1, 10, 268_435_456, 2)]
 
 
+async def test_the_reader_has_a_total_limit_across_its_queries(
+  settings: Settings, reader: ClickHouse
+) -> None:
+  # Two dashboard loads at once, and three queries at their 256 MiB limit (768 MiB)
+  require_reader_url(settings)
+  client = await reader.client()
+
+  result = await client.query(
+    "SELECT getSetting('max_concurrent_queries_for_user'), getSetting('max_memory_usage_for_user')"
+  )
+
+  assert result.result_rows == [(16, 805_306_368)]
+
+
 async def test_the_reader_cannot_insert(
   settings: Settings, reader: ClickHouse, ch: AsyncClient, site_id: int
 ) -> None:

@@ -228,7 +228,7 @@ FROM (
 
 `session_start` is carried on every event so that all partial rows of one session share the same sort key and partition. Without it, the sessions table could not be filtered by date.
 
-**How the stats API reads them (T18).** `mieru.stats.query_builder` reads `sessions` as above, grouped by `session_id, session_start` and placed by `session_start`. ClickHouse returns three counts: visits, bounces (`pageviews = 1`) and the total of `max(last_seen) - session_start`. Python turns them into `bounce_rate` (whole percent) and `visit_duration` (whole seconds) with `round`. `sessions` holds no paths besides the entry and exit pages, so the `page` filter keeps the visits whose `session_id` is in a subquery on `events`: a page view of that path in the range. The query runs as the read-only `mieru_reader` ([read-path.md](read-path.md), "Built in T18"). Rows from the seed tool (`mieru.tools.seed`) have the hostname `seed.example`.
+**How the stats API reads them (T18).** `mieru.stats.query_builder` reads `sessions` as above, grouped by `session_id, session_start` and placed by `session_start`. ClickHouse returns three counts: visits, bounces (`pageviews = 1`) and the total of `max(last_seen) - session_start`. Python turns them into `bounce_rate` (whole percent) and `visit_duration` (whole seconds) with `round`. `sessions` holds no paths besides the entry and exit pages, so the `page` filter keeps the visits whose `session_id` is in a subquery on `events`: a page view of that path in the range. Since T19 the `entry_page` and `exit_page` filters and breakdowns read the merged `argMinMerge(entry_page)` and `argMaxMerge(exit_page)`. The query runs as the read-only `mieru_reader` ([read-path.md](read-path.md), "Built in T18"). Rows from the seed tool (`mieru.tools.seed`) have the hostname `seed.example`.
 
 - **Its own deduplication window.** ClickHouse 26.8 sends a retried block on to the view (`deduplicate_blocks_in_dependent_materialized_views` is on by default) and drops it in `sessions` only through the window there. Without it, the block the writer retries after a crash would count its sessions' page views twice; the writer crash test checks it ([write-path.md](write-path.md), "Delivery guarantees").
 - **`WHERE session_id != 0`** keeps out the rows of a writer older than T14: the one still running while a deploy migrates, or one a rollback brings back.
@@ -248,7 +248,7 @@ FROM (
 | `rl:register:{client_key}:{hour}` | Counter | Registrations from one IP in one UTC hour; the 6th gets `429` | 1 h from the first attempt |
 | `rl:register-email:{sha256(email)[:16]}:{hour}` | Counter | Registrations of one email in one UTC hour, from any IP; from the 4th on, the usual `202` and no email, link or change ([decision 62](decisions.md)) | 1 h from the first attempt |
 | `usage:{org_id}:{yyyymm}` | Counter | *(after MVP)* Events accepted this month | 60 days |
-| `cache:stats:{hash}` | String | Cached query result | 30 s or 24 h |
+| `cache:stats:{hash}` | String | One stats answer as JSON (`mieru.stats.cache`); `hash` is the SHA-256 of the resolved query, so no filter value shows in the key ([read-path.md](read-path.md), "Built in T19") | 30 s, or 24 h once the range ended 2 hours ago; realtime 10 s ([decision 70](decisions.md)) |
 | `alert:cooldown:{rule_id}` | Flag | *(after MVP)* Stops a rule firing repeatedly | 1 h |
 | Task queue keys | Lists | *(after MVP)* Background job queue | Until processed |
 
