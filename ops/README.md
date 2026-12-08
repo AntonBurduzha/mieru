@@ -157,6 +157,20 @@ The last line prints `mieru_reader`. ClickHouse is down for a few seconds: the w
 
 The same holds for any later rollback past T18 (section 10): the checkout loses `users.xml` while `clickhouse` still mounts it. Before rolling forward again, remove the empty folder Docker may have left (`sudo rmdir ops/clickhouse/users.xml`, only if it is a folder), and after that deploy recreate `clickhouse` as above.
 
+**After a change to `users.xml` or `low-memory.xml`.** Compose mounts each as a single file, and a checkout replaces the file rather than rewriting it, so the running container keeps reading the old copy (or none at all) and `up -d` sees no change to apply. After the deploy, recreate it:
+
+```bash
+cd /srv/mieru && docker compose -f compose.prod.yaml up -d --force-recreate --wait clickhouse
+```
+
+T19 is such a change: it adds the reader's limits over all its queries at once. Until the recreate, the old per-query limits hold and nothing breaks. Check it afterwards:
+
+```bash
+docker compose -f compose.prod.yaml exec clickhouse sh -c "clickhouse-client -u mieru_reader --password \"\$CLICKHOUSE_READER_PASSWORD\" -q \"SELECT getSetting('max_concurrent_queries_for_user'), getSetting('max_memory_usage_for_user')\""
+```
+
+It prints `16	805306368`.
+
 ## 12. Create a site
 
 Until the sites API (T17), sites are created by hand, in the running `api` container:

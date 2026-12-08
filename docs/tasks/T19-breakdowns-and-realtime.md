@@ -2,7 +2,7 @@
 id: T19
 title: Breakdowns and realtime
 mode: agent
-status: build
+status: done
 features: [D3, D4]
 depends: [T18]
 branch: t19-breakdowns-and-realtime
@@ -56,7 +56,7 @@ A member of a site's organization gets the top values of every MVP property, ten
   | `GET /sites/{site_id}/stats/realtime` | `200 {"visitors": 7}`: unique visitors with an event in the last 5 minutes; no parameters, no filters |
 
   Breakdown: `property` is required; its Python name is `by` (`Query(alias="property")`), as `from` is `date_from`. `limit` 1-100 (default 10), `page` 1-1000 (default 1), and an unknown `property` are FastAPI's own `422`. New reasons: `property_required`, `unsupported_metric`. Both: `404`; `503 stats_unavailable`.
-- **The reader's total** (`ops/clickhouse/users.xml`, profile `mieru_reader`): `max_concurrent_queries_for_user` 16 (two dashboard loads of about 8 queries at once), `max_memory_usage_for_user` 805306368 (768 MiB: three queries at their 256 MiB limit, leaving over 1 GiB of the server's 2 GiB to inserts, merges and caches). Their errors, 202 and 241, are already `503`.
+- **The reader's total** (`ops/clickhouse/users.xml`, profile `mieru_reader`): `max_concurrent_queries_for_user` 16 (one dashboard load of 7 to 10 queries and most of a second), `max_memory_usage_for_user` 805306368 (768 MiB: three queries at their 256 MiB limit, leaving over 1 GiB of the server's 2 GiB to inserts, merges and caches). Their errors, 202 and 241, are already `503`.
 
 ## Acceptance criteria
 1. The pure parts are exact: the breakdowns table and `unsupported_metric`; eleven filter properties; the breakdown, entry and exit and realtime SQL with no value in its text, and a property outside the whitelist a `ValueError`; a cache key that every part changes, the filter order doesn't, and no filter value is in; the TTL's 2-hour boundary. (auto: `uv run --directory apps/backend pytest tests/unit/stats`)
@@ -79,6 +79,23 @@ A member of a site's organization gets the top values of every MVP property, ten
 - D3 and D4 stay `passes: false`: their check also needs `apps/web` (T22).
 
 ## Notes
-- After the merge's deploy, on the server: `docker compose -f compose.prod.yaml up -d --force-recreate --wait clickhouse` (ops/README.md section 11). A bind-mounted file keeps the old copy until the container is recreated; until then the old limits hold, and nothing breaks. Locally: `docker compose up -d --force-recreate --wait clickhouse`.
+- After the merge's deploy, on the server: `docker compose -f compose.prod.yaml up -d --force-recreate --wait clickhouse` (ops/README.md section 11). A bind-mounted file keeps the old copy until the container is recreated; until then the old limits hold, and nothing breaks. Locally: `docker compose up -d --force-recreate --wait clickhouse`. Seen in the build: after an edit of `users.xml` the container saw no file at that path until it was recreated.
+- Tests first (`test-writer`): 4 new files and new cases in 8, about 560 new cases. Before the build each failed on a missing module or name, a 404 of a route that wasn't there, `unknown_filter` for the new filters, no `cache:stats:*` key, or the reader's `(0, 0)` limits. `stats_key` sorts the filters itself; `order_metric` is a function.
+- Build: all 1,488 tests and the e2e test pass, with ruff, format and mypy clean.
 
 ## Review
+**Reviewer, 2026-12-07:** 0 must-fix, 1 should-fix, 7 nits.
+1. [should-fix, fixed] `ops/clickhouse/users.xml`, `read-path.md`, `decisions.md` row 71: a dashboard load runs 7 to 10 queries, not about 8, so 16 hold one load and most of a second; the cost line now says a second load at once can get a `503` on a panel. The value stays 16, as approved; the memory total is what protects inserts.
+2. [nit, left] `stats/queries.py:138`: on page 1000 of a property with more values, `next_page` is 1001, which the route refuses (`422`).
+3. [nit, left] `ops/clickhouse/users.xml:2`: the header still says ClickHouse rereads users files by itself; ops/README.md section 11 says to recreate the container.
+4. [nit, left] `ops/README.md` section 11: "the old copy (or none at all)"; on the Linux server it is the old copy, while Docker Desktop showed no file, which would drop `mieru_reader` until the recreate.
+5. [nit, left] `decisions.md` row 70 and `read-path.md`: the lists of what goes into the cache key leave out `limit` (and row 70 the kind).
+6. [nit, left] `stats/cache.py`, `decisions.md` row 70: "the writer keeps a visit 2 h (decision 55)" overstates decision 55 (the key's expiry); a visit active past 02:00 can still change yesterday's cached numbers.
+7. [nit, left] `stats/cache.py`: `CACHE_VERSION` should also rise when a number's formula changes, not only the shape.
+8. [nit, left] `read-path.md`: the sample breakdown SQL filters `name = 'pageview'`; the built one counts every event and pages.
+
+**Verifier, 2026-12-07: NEED_HUMAN.** 1-8 pass (exit 0) · 9 human: the lab · pytest 1488 passed · e2e 1 passed · ruff, format, mypy clean · D3, D4 stay false (their check needs `apps/web`, T22) · Scope clean · Test integrity clean. CI runs on the PR.
+
+**Stand, 2026-12-07:** the lab's requests, SQL, `print`, both "Зламай", the cache helpers and realtime through ingest and the writer were proven on a scratch worktree against `mieru_test` and Redis 13, with the same seed as the developer's site 5; nothing of it is left.
+
+**Done, 2026-12-08:** the developer followed the lab and confirmed 9. Before the commit: pytest 1488 passed, e2e 1 passed, ruff, format and mypy clean. D3, D4 stay `passes: false` until T22.

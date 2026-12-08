@@ -12,10 +12,11 @@ from zoneinfo import ZoneInfo
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
 from tests.factories import insert_events, make_event
-from tests.integration.stats.conftest import expected_metrics
+from tests.integration.stats.conftest import entry_of, exit_of, expected_metrics, visits_of
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.schemas.stats import TimeseriesPoint
+from mieru.stats.filters import Filter
 from mieru.stats.metrics import Metric
 from mieru.stats.periods import DateRange
 from mieru.stats.queries import aggregate, timeseries
@@ -270,3 +271,83 @@ async def test_timeseries_each_seeded_day_equals_the_answer_from_the_rows(
     {"date": day.isoformat()} | expected_metrics(seeded, *kyiv_day_bounds(day)) for day in days
   ]
   assert [point.model_dump(exclude_none=True) for point in points] == expected
+
+
+# T19: the entry and exit page filters
+
+
+@pytest.mark.parametrize("prop", ["entry_page", "exit_page"])
+async def test_timeseries_with_an_entry_or_exit_page_filter_equals_the_answer_from_the_rows(
+  reader: ClickHouse, site_id: int, seeded: list[EventRow], prop: str
+) -> None:
+  visits = list(visits_of(seeded).values())
+  pages = Counter(entry_of(v) if prop == "entry_page" else exit_of(v) for v in visits)
+  value = pages.most_common(1)[0][0]
+  days = local_days(date(2026, 11, 12), date(2026, 11, 18))
+
+  points = await timeseries(
+    reader,
+    site_id,
+    timezone=KYIV,
+    dates=DateRange(days[0], days[-1]),
+    interval="day",
+    metrics=ALL,
+    filters=[Filter(prop, value)],
+  )
+
+  entry_page = value if prop == "entry_page" else None
+  exit_page = value if prop == "exit_page" else None
+  expected = [
+    {"date": day.isoformat()}
+    | expected_metrics(seeded, *kyiv_day_bounds(day), entry_page=entry_page, exit_page=exit_page)
+    for day in days
+  ]
+  assert any(point["visits"] for point in expected), expected
+  assert [point.model_dump(exclude_none=True) for point in points] == expected
+
+
+async def test_timeseries_with_an_entry_page_filter_places_each_visit_and_its_events_by_hour(
+  reader: ClickHouse, ch: AsyncClient, site_id: int
+) -> None:
+  start = datetime(2026, 11, 2, 9, 50, tzinfo=UTC)
+  await insert_events(
+    ch,
+    [
+      # Enters on /pricing at 09:50 and views / at 10:05: both events count, in their hours
+      make_event(
+        site_id,
+        timestamp=start,
+        session_start=start,
+        session_id=1,
+        visitor_id=1,
+        pathname="/pricing",
+      ),
+      make_event(
+        site_id,
+        timestamp=start + timedelta(minutes=15),
+        session_start=start,
+        session_id=1,
+        visitor_id=1,
+        pathname="/",
+      ),
+      # Enters on / at 11:00: not kept
+      page_view(site_id, datetime(2026, 11, 2, 11, 0, tzinfo=UTC)),
+    ],
+  )
+
+  points = await timeseries(
+    reader,
+    site_id,
+    timezone="UTC",
+    dates=DateRange(date(2026, 11, 2), date(2026, 11, 2)),
+    interval="hour",
+    metrics=["visits", "pageviews"],
+    filters=[Filter("entry_page", "/pricing")],
+  )
+
+  counted = {9: {"visits": 1, "pageviews": 1}, 10: {"visits": 0, "pageviews": 1}}
+  assert [point.model_dump(exclude_none=True) for point in points] == [
+    {"date": f"2026-11-02T{hour:02d}:00:00+00:00"}
+    | counted.get(hour, {"visits": 0, "pageviews": 0})
+    for hour in range(24)
+  ]

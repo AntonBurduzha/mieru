@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
 from tests.factories import insert_events, make_event
-from tests.integration.stats.conftest import expected_metrics
+from tests.integration.stats.conftest import entry_of, exit_of, expected_metrics, visits_of
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.stats.filters import Filter
@@ -421,3 +421,162 @@ async def test_aggregate_treats_a_hostile_filter_value_as_a_plain_value(
     reader, site_id, timezone="UTC", dates=ONE_DAY, metrics=["events"], filters=[]
   )
   assert everything == {"events": 2}
+
+
+# T19: the entry and exit page filters
+
+
+def most_common_entry_and_exit(rows: Sequence[EventRow]) -> tuple[str, str]:
+  visits = list(visits_of(rows).values())
+  return most_common([entry_of(v) for v in visits]), most_common([exit_of(v) for v in visits])
+
+
+async def test_aggregate_with_an_entry_page_filter_equals_the_answer_from_the_rows(
+  reader: ClickHouse, site_id: int, seeded: list[EventRow]
+) -> None:
+  entry, _exit = most_common_entry_and_exit(seeded)
+  expected = expected_metrics(seeded, SEEDED_START, SEEDED_END, entry_page=entry)
+  assert 0 < expected["visits"] < expected_metrics(seeded, SEEDED_START, SEEDED_END)["visits"]
+
+  result = await aggregate(
+    reader,
+    site_id,
+    timezone="UTC",
+    dates=SEEDED_DAYS,
+    metrics=ALL,
+    filters=[Filter("entry_page", entry)],
+  )
+
+  assert result == expected
+
+
+async def test_aggregate_with_an_exit_page_filter_over_kyiv_days_equals_the_answer_from_the_rows(
+  reader: ClickHouse, site_id: int, seeded: list[EventRow]
+) -> None:
+  _entry, exit_page = most_common_entry_and_exit(seeded)
+  expected = expected_metrics(seeded, KYIV_START, KYIV_END, exit_page=exit_page)
+  assert expected["visits"] > 0
+
+  result = await aggregate(
+    reader,
+    site_id,
+    timezone=KYIV,
+    dates=KYIV_DAYS,
+    metrics=ALL,
+    filters=[Filter("exit_page", exit_page)],
+  )
+
+  assert result == expected
+
+
+async def test_aggregate_with_entry_page_and_a_session_filter_keeps_what_matches_both(
+  reader: ClickHouse, site_id: int, seeded: list[EventRow]
+) -> None:
+  entry, _exit = most_common_entry_and_exit(seeded)
+  source = most_common([row.source for row in seeded])
+  expected = expected_metrics(
+    seeded, SEEDED_START, SEEDED_END, where=lambda row: row.source == source, entry_page=entry
+  )
+
+  result = await aggregate(
+    reader,
+    site_id,
+    timezone="UTC",
+    dates=SEEDED_DAYS,
+    metrics=ALL,
+    filters=[Filter("source", source), Filter("entry_page", entry)],
+  )
+
+  assert result == expected
+
+
+async def test_aggregate_with_entry_and_exit_page_filters_keeps_what_matches_both(
+  reader: ClickHouse, site_id: int, seeded: list[EventRow]
+) -> None:
+  entry, exit_page = most_common_entry_and_exit(seeded)
+  expected = expected_metrics(
+    seeded, SEEDED_START, SEEDED_END, entry_page=entry, exit_page=exit_page
+  )
+  assert expected["visits"] > 0
+
+  result = await aggregate(
+    reader,
+    site_id,
+    timezone="UTC",
+    dates=SEEDED_DAYS,
+    metrics=ALL,
+    filters=[Filter("entry_page", entry), Filter("exit_page", exit_page)],
+  )
+
+  assert result == expected
+
+
+async def test_aggregate_with_entry_and_exit_page_filters_counts_the_first_and_last_page_view(
+  reader: ClickHouse, ch: AsyncClient, site_id: int
+) -> None:
+  await insert_events(
+    ch,
+    [
+      # Enters on /, leaves from /pricing; the signup on /checkout after it isn't a page view
+      *visit(
+        site_id,
+        1,
+        T0,
+        [(0, "pageview", "/"), (40, "pageview", "/pricing"), (90, "signup", "/checkout")],
+      ),
+      # One view of /pricing: enters and leaves there
+      *visit(site_id, 2, T0 + timedelta(hours=1), [(0, "pageview", "/pricing")]),
+      # Started the day before on /pricing: neither its visit nor its events after midnight
+      # count, since the filter keeps the visits started in the period (decision 68)
+      *visit(
+        site_id,
+        3,
+        datetime(2026, 11, 4, 23, 50, tzinfo=UTC),
+        [(0, "pageview", "/pricing"), (20 * 60, "pageview", "/pricing")],
+      ),
+    ],
+  )
+
+  entry = await aggregate(
+    reader,
+    site_id,
+    timezone="UTC",
+    dates=ONE_DAY,
+    metrics=ALL,
+    filters=[Filter("entry_page", "/pricing")],
+  )
+  exit_ = await aggregate(
+    reader,
+    site_id,
+    timezone="UTC",
+    dates=ONE_DAY,
+    metrics=ALL,
+    filters=[Filter("exit_page", "/pricing")],
+  )
+  checkout = await aggregate(
+    reader,
+    site_id,
+    timezone="UTC",
+    dates=ONE_DAY,
+    metrics=["visits", "events"],
+    filters=[Filter("exit_page", "/checkout")],
+  )
+
+  assert entry == {
+    "visitors": 1,
+    "visits": 1,
+    "pageviews": 1,
+    "events": 1,
+    "bounce_rate": 100,
+    "visit_duration": 0,
+  }
+  # Visits 1 (90 s, three events) and 2 (a bounce, 0 s)
+  assert exit_ == {
+    "visitors": 2,
+    "visits": 2,
+    "pageviews": 3,
+    "events": 4,
+    "bounce_rate": 50,
+    "visit_duration": 45,
+  }
+  assert checkout == {"visits": 0, "events": 0}
