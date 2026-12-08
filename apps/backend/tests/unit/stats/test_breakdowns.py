@@ -5,6 +5,8 @@ from typing import Any, get_args
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+
+from mieru.core.errors import ValidationFailed
 from mieru.stats.breakdowns import (
   BREAKDOWN_METRICS,
   BREAKDOWN_PROPERTIES,
@@ -12,8 +14,6 @@ from mieru.stats.breakdowns import (
   order_metric,
   parse_breakdown_metrics,
 )
-
-from mieru.core.errors import ValidationFailed
 
 # The conventions' order (section 5, Stats API)
 ELEVEN: list[BreakdownProperty] = [

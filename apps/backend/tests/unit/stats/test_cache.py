@@ -8,9 +8,9 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from mieru.stats.cache import REALTIME_TTL_S, range_ttl, stats_key
 
 from mieru.stats import cache
+from mieru.stats.cache import REALTIME_TTL_S, range_ttl, stats_key
 
 KEY = re.compile(r"cache:stats:[0-9a-f]{64}")
 SITE_ID = 42

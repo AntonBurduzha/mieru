@@ -12,7 +12,6 @@ from typing import Any, cast
 
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
-from mieru.stats.breakdowns import BreakdownProperty
 from tests.factories import insert_events, make_event
 from tests.integration.stats.conftest import (
   ORDERED_BY,
@@ -24,6 +23,7 @@ from tests.integration.stats.conftest import (
 )
 
 from mieru.core.clickhouse import ClickHouse
+from mieru.stats.breakdowns import BreakdownProperty
 from mieru.stats.filters import Filter
 from mieru.stats.metrics import Metric
 from mieru.stats.periods import DateRange
