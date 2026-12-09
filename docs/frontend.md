@@ -6,7 +6,7 @@
 
 ## 1. Summary
 
-A **React single-page app built with Vite**, served as static files by Caddy on the same origin as the API. Routing and URL state come from **TanStack Router**, server data from **TanStack Query** over a client typed from the API's OpenAPI schema, UI from **shadcn/ui** (Radix primitives, Tailwind), and charts from **Recharts** through shadcn's chart component.
+A **React single-page app built with Vite**, served as static files by Caddy on the same origin as the API. Routing and URL state come from **TanStack Router**, server data from **TanStack Query** over a client typed from the API's OpenAPI schema, UI from **shadcn/ui** (Radix primitives, Tailwind), and the chart from **visx**, SVG primitives over d3's scales and shapes.
 
 | Decision | Choice | Main alternative | Why |
 |---|---|---|---|
@@ -15,7 +15,7 @@ A **React single-page app built with Vite**, served as static files by Caddy on 
 | Server state | TanStack Query | Router loaders only | Caching, polling, deduplication and background refresh, all needed by a live dashboard |
 | API client | `openapi-typescript` + `openapi-fetch` | Hand-written types; a generated SDK | Types come from the backend's real schema, and CI fails when they drift. A thin `fetch` wrapper, no runtime code generator |
 | UI | shadcn/ui on Radix, Tailwind v4 | Mantine | Accessible primitives, components owned in the repo, small bundle, theming by CSS variables |
-| Charts | Recharts via shadcn `chart` | uPlot | One time-series chart of at most a few hundred points; fast to build, themed like the rest of the UI. Loaded only on the dashboard route |
+| Charts | visx (`shape`, `scale`, `axis`, `curve`, `responsive`) | Recharts via shadcn `chart`; uPlot; Chart.js | One area chart of at most a few hundred points. visx adds about 30 KB gzipped where Recharts adds about 100 KB, draws SVG that the CSS tokens theme directly, and leaves the tooltip and keyboard reading to the app ([decision 75](architecture/decisions.md)). uPlot and Chart.js draw on a canvas, which the tokens and a screen reader can't reach |
 | Forms | React Hook Form + Zod | TanStack Form | A handful of forms; the most common pairing, and shadcn's form fields are built for it |
 
 ---
@@ -29,7 +29,7 @@ Top bar means measurable targets. Each one is checked in CI or before launch.
 | Metric | Target | Checked by |
 |---|---|---|
 | JS on first load, login page | ≤ 150 KB gzipped | CI size check (`pnpm --dir apps/web size`) |
-| JS on first load, dashboard | ≤ 250 KB gzipped, Recharts included | CI size check |
+| JS on first load, dashboard | ≤ 250 KB gzipped, the chart included | CI size check |
 | CSS | ≤ 30 KB gzipped | CI size check |
 | LCP, dashboard with data | ≤ 2.0 s at p75 | Lighthouse on the deployed app before launch; real-user data after MVP (section 11) |
 | INP | ≤ 100 ms at p75 | as above |
@@ -37,7 +37,9 @@ Top bar means measurable targets. Each one is checked in CI or before launch.
 
 These are starting budgets. A budget may go down, and it goes up only through a reviewed decision.
 
-**Measured at T20** (`pnpm --dir apps/web size`: the entry chunk, the route's lazy chunks and those of its layouts, and their static imports, gzipped at level 9): `/login` 137.9 KB, `/sites/$siteId` 165.9 KB (a stub page until T21 adds the dashboard and Recharts; the shell's toasts, sonner, load with the logged-in pages, not with the login page), CSS 7.2 KB. Most of the login page is React, the router and the query client. The full `zod` added about 18 KB, so schemas use `zod/mini` ([conventions.md](conventions.md) section 4).
+**Measured at T20** (`pnpm --dir apps/web size`: the entry chunk, the route's lazy chunks and those of its layouts, and their static imports, gzipped at level 9): `/login` 137.9 KB, `/sites/$siteId` 165.9 KB (a stub page until T21 adds the dashboard and its chart; the shell's toasts, sonner, load with the logged-in pages, not with the login page), CSS 7.2 KB. Most of the login page is React, the router and the query client. The full `zod` added about 18 KB, so schemas use `zod/mini` ([conventions.md](conventions.md) section 4).
+
+**Measured at T21:** `/login` 140.3 KB, `/sites/$siteId` 196.9 KB, CSS 9.1 KB. The dashboard's own chunk, visx included, is about 29 KB. The login page grew by the dashboard's search schema, which the router keeps in the entry chunk with the route tree. The custom range's calendar (react-day-picker, about 22 KB) is a lazy chunk that loads when the popover opens, so it isn't first-load JS and isn't counted.
 
 **Accessibility:** WCAG 2.2 AA. Every page works with the keyboard alone, at 320 px width, at 200% zoom, with `prefers-reduced-motion` and in both themes. Zero axe violations in the end-to-end tests.
 
@@ -78,7 +80,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'
 ```
 
 - `script-src 'self'` with no exceptions: the Vite build has no inline scripts, and the theme script (section 7) is a file. Scripts are where the real risk is.
-- `style-src` allows `'unsafe-inline'` because shadcn's chart component writes its colour variables into an inline `<style>` element, and positioning libraries set inline styles. Injected CSS is a much smaller risk than injected script.
+- `style-src` allows `'unsafe-inline'` because Radix positions its menus and popovers with inline styles, and the chart's tooltip is placed the same way. Injected CSS is a much smaller risk than injected script.
 - Once Mieru tracks its own dashboard (section 11), `script-src` and `connect-src` add `https://in.mieru.example`.
 
 **Browsers:** Vite's default target, the "widely available" web baseline. No polyfills.
@@ -196,8 +198,9 @@ There is no global store library. Server data is never copied into `useState` or
 | `metric` | the stat card driving the chart: `visitors`, `visits`, `pageviews`, `bounce_rate`, `visit_duration` | `visitors` |
 | `source`, `utm_source`, `utm_medium`, `utm_campaign`, `page`, `entry_page`, `exit_page`, `country`, `device`, `browser`, `os` | one value each, meaning "equals" | none |
 
-- One plain param per filter keeps URLs readable and shareable: `/sites/12?period=7d&source=Google&country=DE`. One function turns them into the API's `filters` string (`source==Google;country==DE`).
-- Default values are stripped from the URL (`stripSearchParams`). Invalid values fall back to the default (`.catch()`), so an edited or old link never crashes the page.
+- One plain param per filter keeps URLs readable and shareable: `/sites/12?period=7d&source=Google&country=DE`. `toApiFilters` turns them into the API's `filters` string (`source==Google;country==DE`), in the order of `FILTER_PARAMS`, and `statsParams` gives the parameters every stats request of the view shares: `period`, `from` and `to` with a custom range, and `filters`. The chart metric isn't one of them, so a card click asks for nothing.
+- The schema is `dashboardSearch` in `features/dashboard/search.ts`, written with `zod/mini`. Default values are stripped from the URL (`stripSearchParams`). Invalid values fall back to the default (`.catch()`), so an edited or old link never crashes the page.
+- A broken custom range (a date missing or not a real day, `from` after `to`, over 366 days) is the last 30 days. A filter value containing `;`, or longer than 2,000 characters, is dropped: the API's `filters` has no escape for `;`. A value the router reads as a number (`?utm_campaign=2024`) is kept as text.
 - Dates and hours are shown exactly as the API returns them, already in the site's timezone. The browser's timezone is never used to compute "today" or a bucket.
 
 **Theme.** Light, dark or system. A class on `<html>` holds the theme, and `localStorage` remembers the choice. `public/theme-init.js` is a few lines loaded in `<head>` before the CSS and the app, and sets the class before the first paint (it's a file, not an inline script, because of the CSP).
@@ -239,15 +242,16 @@ There is no global store library. Server data is never copied into `useState` or
 
 | Component | Behaviour |
 |---|---|
-| `DateRangePicker` | Preset periods plus a custom range (calendar in a popover). Writes `period`, `from`, `to` |
+| `DashboardHeader` | The domain as the page's `<h1>`, the `SiteSwitcher` (a menu of the user's sites, the current one marked, and "All sites"), and the `DateRangePicker` |
+| `DateRangePicker` | A menu of presets (Today, Yesterday, Last 7 days, Last 30 days, This month, Last 12 months) and "Custom range…", which opens shadcn's Calendar in a popover. The calendar is a lazy chunk, loaded when the popover opens ([decision 76](architecture/decisions.md)); it offers no day after the site's today, and Apply writes `period=custom&from&to` for a range of at most 366 days |
 | `RealtimeBadge` | Current visitors, polled every 30 s. Updates silently, with no live-region announcements every 30 s |
-| `FilterBar` | One chip per active filter; removing a chip removes its URL param |
-| `StatCards` | The five headline numbers. Clicking a card sets `metric`. Comparison arrows come after the MVP (D8), shown with text as well as colour |
-| `VisitorsChart` | Area chart of `metric`. Tooltip with the exact value. "Show as table" switches to a data table with the same numbers. Animation off under `prefers-reduced-motion` |
+| `FilterBar` | One chip per active filter ("Source is Google", "Country is Germany"); its × button, "Remove filter: Source is Google", removes the URL param |
+| `StatCards` | The five headline numbers, each a toggle button (`aria-pressed`); clicking one sets `metric`. Counts are compact, with the exact value in `title`. Comparison arrows come after the MVP (D8), shown with text as well as colour |
+| `VisitorsChart` | An area chart of `metric`, drawn with visx in `--chart-1`, without animation. Hovering, or the arrow keys once it has focus, shows a bucket and its exact value in a tooltip, which a screen reader hears too. "Show as table" (`aria-pressed`, local state) swaps in a table of the same points. Day buckets are labelled by their day and month, hour buckets by the API's local hour (`03:00`, or `Nov 3, 03:00` when the hours span two days), never moved to the browser's zone. Switching sites remounts the dashboard, so one site's numbers never stand under another's name |
 | `BreakdownPanel` | Tabs, 10 rows with a bar sized by share. Clicking a row adds its filter (D6). "Show more" opens a dialog with paging |
 | `InstallCheck` | On a site without data: the snippet with a copy button, and "is it installed?" turning green when the first event arrives (A2) |
 
-**Text from visitors** (page paths, referrers, UTM values) is rendered as text, never as HTML. A link to a referrer opens only `http(s)` URLs, with `rel="noopener noreferrer nofollow"`. `dangerouslySetInnerHTML` is blocked by lint, except inside the shadcn chart file.
+**Text from visitors** (page paths, referrers, UTM values) is rendered as text, never as HTML. A link to a referrer opens only `http(s)` URLs, with `rel="noopener noreferrer nofollow"`. `dangerouslySetInnerHTML` is blocked by lint, with no exception.
 
 ---
 
@@ -291,6 +295,8 @@ Mutations report success or failure with a toast (shadcn's `sonner`), always in 
   - log out.
 
   Each journey runs axe on every page it visits, in both themes.
+- **The dashboard's stand** (`e2e/stand.ts`): each journey registers and verifies a new user through the API, logs in through the page, creates a site with `POST /api/v1/sites`, and seeds it with `mieru.tools.seed` (400 events over 20 days). The expected numbers come from the API through `page.request`, never hard-coded, so old rows in a developer's ClickHouse can't break a test. `dashboard.spec.ts` holds two journeys: `dashboard` (the cards, the 7-day and today's buckets in the table, the Pageviews card, a reload) and `filter` (`?source=Google`, then removing its chip).
+- **Component tests of the dashboard** render the whole app at `/sites/1?...` (`renderDashboard` in `src/test/dashboard.ts`), with MSW handlers for the stats endpoints that answer 422 unless all five card metrics are asked for. jsdom has no `ResizeObserver`; `src/test/setup.ts` stubs it, so the chart stays at width 0 and the tests read its table. `format.test.ts` runs in `Pacific/Kiritimati`, so a label moved into the browser's zone shows.
 - The rules for tests written by agents are in [conventions.md](conventions.md) section 6.8, and they apply here too.
 
 ---

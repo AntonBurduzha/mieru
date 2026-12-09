@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| **Next** | T21 (agent) |
+| **Next** | T22 (agent) |
 | **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. |
 | **Updated** | 2026-12-09 |
 
@@ -76,7 +76,7 @@
 | T19 | **Breakdowns and realtime.** Breakdown by every MVP property with paging, current visitors, the stats cache | agent | D3, D4 (with T22) | T18 | done |
 | T20 | **Web foundation.** The Vite app per [frontend.md](frontend.md): router, typed client, query setup, app shell, theme, auth pages, sites list, the web CI job and size budgets | agent | A1 | T16, T17 | done |
 | T28 | **Web deploy.** The `mieru-web` image carrying `dist/` with `.gz` copies, `deploy.sh` copying the hashed assets and switching `current` atomically, Caddy's `file_server` with the cache headers of [frontend.md](frontend.md) section 3 in place of "coming soon" | agent | | T20 | done |
-| T21 | **Dashboard.** Date range, stat cards, the chart, filters in the URL | agent | D1, D2, D6 | T19, T20 | todo |
+| T21 | **Dashboard.** Date range, stat cards, the chart, filters in the URL | agent | D1, D2, D6 | T19, T20 | done |
 | T22 | **Breakdown panels.** Panels with tabs, click to filter, "show more", the realtime badge, loading, empty and error states, the "IP Geolocation by DB-IP" credit under the countries panel (CC BY 4.0) | agent | D3, D4, D6 | T21 | todo |
 | T23 | **Onboarding.** Add a site, the snippet with a copy button, the install check turning green | agent | A2 | T17, T20 | todo |
 
@@ -91,33 +91,25 @@
 | T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test, a port scan from outside | agent | SEC1 | T23, T28 | todo |
 | T27 | **Launch.** The Resend email sender (its key on the server, the domain's DNS records; until then registration in production answers `500`, decision 60), Mieru on your own sites and 3-5 friendly outside sites, a demo account with seeded data, status and numbers in the README | human | | T24, T25, T26 | todo |
 
-**Why these are human tasks:**
-
-- T02 and T03: the infrastructure you'll operate yourself.
-- T05 and T06: the data layer.
-- T07, T08 and T14: the pipeline core.
-- T16: auth.
-- T18: the query builder.
-- T27: the launch itself.
-
-These are the parts you must be able to explain and defend. Agent tasks are React (already your strength), CRUD, glue and ops automation.
-
 ---
 
 ## After the MVP
 
 Planned after the launch, roughly in this order. Each gets task ids when it's next:
 
-1. Goals and custom-property breakdowns (D5)
-2. Shared links (D7)
-3. Comparison and CSV export (D8)
-4. Plans, quotas and usage (A3)
-5. Stripe in test mode (A4)
-6. Email alerts and the weekly report (A5, A6)
-7. OpenTelemetry and Grafana; the dashboard's own web vitals
-8. Load tests and the rollup decision
-9. The Stats API (D8)
-10. A landing page
+1. OpenTelemetry and Grafana; the dashboard's own web vitals
+2. Improve and track web core vitals
+3. cleanup comments
+4. Workflow improvement
+5. Goals and custom-property breakdowns (D5)
+6. Shared links (D7)
+7. Comparison and CSV export (D8)
+8. Plans, quotas and usage (A3)
+9. Stripe in test mode (A4)
+10. Email alerts and the weekly report (A5, A6)
+11. Load tests and the rollup decision
+12. The Stats API (D8)
+13. A landing page
 
 ---
 

@@ -102,6 +102,107 @@ export function visitorsHandler(counts: Record<number, number>) {
   )
 }
 
+type TimeseriesOut = Schemas['TimeseriesOut']
+export type TimeseriesPoint = Schemas['TimeseriesPoint']
+
+/** The five numbers of the dashboard's cards, in the API's order. */
+export const DASHBOARD_METRICS = [
+  'visitors',
+  'visits',
+  'pageviews',
+  'bounce_rate',
+  'visit_duration',
+] as const
+export type DashboardMetric = (typeof DASHBOARD_METRICS)[number]
+export type Totals = Record<DashboardMetric, number>
+
+export function makeTotals(overrides: Partial<Totals> = {}): Totals {
+  return {
+    visitors: 845,
+    visits: 912,
+    pageviews: 2301,
+    bounce_rate: 41,
+    visit_duration: 151,
+    ...overrides,
+  }
+}
+
+/** One bucket carrying all five metrics, as the dashboard asks for them; missing ones are 0. */
+export function makePoint(date: string, values: Partial<Totals> = {}): TimeseriesPoint {
+  return {
+    date,
+    visitors: 0,
+    visits: 0,
+    pageviews: 0,
+    bounce_rate: 0,
+    visit_duration: 0,
+    ...values,
+  }
+}
+
+/** A stats request as a handler saw it: the site and the query string. */
+export interface StatsRequest {
+  siteId: number
+  query: URLSearchParams
+}
+
+export type StatsAnswer<T> = T | ((query: URLSearchParams) => T | HttpResponse<ErrorBody>)
+
+export const statsUnavailable = () => errorResponse(503, 'stats_unavailable', 'Stats are busy')
+export const internalError = () => errorResponse(500, 'internal_error', 'Internal server error')
+
+/** True when `metrics` asks for exactly the five card metrics, in any order. */
+function asksForAllFive(query: URLSearchParams): boolean {
+  const asked = (query.get('metrics') ?? '').split(',').sort()
+  return JSON.stringify(asked) === JSON.stringify([...DASHBOARD_METRICS].sort())
+}
+
+/**
+ * GET /sites/:id/stats/aggregate for the dashboard: `answer` gives the five totals (or a
+ * function of the query that gives them or an error). A request that doesn't ask for all five
+ * metrics answers 422. `requests` records every request.
+ */
+export function aggregateHandler(answer: StatsAnswer<Totals>, requests: StatsRequest[] = []) {
+  return http.get<{ siteId: string }>(
+    '/api/v1/sites/:siteId/stats/aggregate',
+    ({ params, request }) => {
+      const query = new URL(request.url).searchParams
+      requests.push({ siteId: Number(params.siteId), query })
+      if (!asksForAllFive(query)) {
+        return errorResponse(422, 'validation_failed', 'Unexpected stats metrics')
+      }
+      const totals = typeof answer === 'function' ? answer(query) : answer
+      if (totals instanceof HttpResponse) return totals
+      const results = Object.fromEntries(
+        DASHBOARD_METRICS.map((metric) => [metric, { value: totals[metric], change: null }]),
+      )
+      const body: AggregateOut = { results }
+      return HttpResponse.json(body)
+    },
+  )
+}
+
+/** GET /sites/:id/stats/timeseries for the dashboard, as aggregateHandler does. */
+export function timeseriesHandler(
+  answer: StatsAnswer<TimeseriesPoint[]>,
+  requests: StatsRequest[] = [],
+) {
+  return http.get<{ siteId: string }>(
+    '/api/v1/sites/:siteId/stats/timeseries',
+    ({ params, request }) => {
+      const query = new URL(request.url).searchParams
+      requests.push({ siteId: Number(params.siteId), query })
+      if (!asksForAllFive(query)) {
+        return errorResponse(422, 'validation_failed', 'Unexpected stats metrics')
+      }
+      const points = typeof answer === 'function' ? answer(query) : answer
+      if (points instanceof HttpResponse) return points
+      const body: TimeseriesOut = { results: points }
+      return HttpResponse.json(body)
+    },
+  )
+}
+
 /**
  * A logged-out visitor who can log in: GET /me is 401 until POST /auth/login succeeds,
  * then the user; POST /auth/logout ends it again. `logins` holds the bodies sent.
