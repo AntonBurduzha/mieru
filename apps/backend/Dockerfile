@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # The tracking script, which ingest serves at /js/p.js
-FROM node:24-slim AS tracker
+FROM node:25-slim AS tracker
 RUN npm install --global pnpm@12.11.2
 WORKDIR /repo/apps/tracker
 COPY apps/tracker/package.json apps/tracker/pnpm-lock.yaml ./
