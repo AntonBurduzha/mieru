@@ -78,13 +78,15 @@ mieru/
     │       ├── integration/  # real Postgres, Redis and ClickHouse from compose
     │       └── e2e/          # the whole pipeline: payload -> ClickHouse -> the stats API
     ├── web/                  # the React dashboard; design in frontend.md
-    │   ├── package.json      # pnpm, exact versions; scripts dev, build, preview, typecheck, lint, format, test, test:e2e, size, api:types
+    │   ├── package.json      # pnpm, exact versions; scripts dev, build, build:dist, preview, typecheck, lint, format, test, test:e2e, size, api:types
     │   ├── pnpm-workspace.yaml   # written by pnpm: versions excused from its one-day minimumReleaseAge
     │   ├── index.html
     │   ├── vite.config.ts    # React, Tailwind, the router plugin, dev and preview proxy /api -> :8000, Vitest
     │   ├── eslint.config.js, .prettierrc.json, tsconfig*.json
     │   ├── playwright.config.ts  # starts the api and `vite preview` on :3000
-    │   ├── scripts/size.mjs  # the gzipped budgets of frontend.md section 2, from the build's manifest
+    │   ├── scripts/          # size.mjs: the gzipped budgets of frontend.md section 2, from the build's manifest; precompress.mjs (+ test): the .gz copies of dist/
+    │   ├── Dockerfile        # the mieru-web image: dist/ and the install script, on busybox
+    │   ├── deploy/           # install.sh: install-web, which deploy.sh runs into /opt/mieru/web; install.test.sh <image>
     │   ├── components.json   # shadcn config
     │   ├── public/           # favicon.svg, theme-init.js
     │   ├── src/
@@ -396,8 +398,8 @@ ClickHouse has no cheap rollback, and truncating per test costs tens of millisec
 |---|---|
 | Editor save | ruff format, ruff check |
 | pre-commit | ruff format, ruff check, mypy |
-| Every PR (CI) | backend: ruff, format check, mypy, pytest with real databases, then `pytest -m e2e`. tracker: install from the lockfile, the build with its budget, the Playwright tests. image: the build, which builds the tracker too, then the smoke tests (the apps import, the script is in the image within budget). web: the API types regenerated with no diff, typecheck, lint, Vitest, the build within its size budgets, then the Playwright journeys against the real api with Postgres and Redis |
-| `main` (CI) | everything above, then the image push to GHCR and the deploy |
+| Every PR (CI) | backend: ruff, format check, mypy, pytest with real databases, then `pytest -m e2e`. tracker: install from the lockfile, the build with its budget, the Playwright tests. image: the `mieru-app` build, which builds the tracker too, then the smoke tests (the apps import, the script is in the image within budget); the `mieru-web` build, then `install.test.sh` against a temporary folder. web: the API types regenerated with no diff, typecheck, lint, Vitest, the build within its size budgets, then the Playwright journeys against the real api with Postgres and Redis |
+| `main` (CI) | everything above, then both images pushed to GHCR, and the deploy |
 | On demand *(after MVP)* | k6 load and resilience scenarios against the server |
 
 ### 6.8 Tests written by agents

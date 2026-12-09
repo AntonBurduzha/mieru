@@ -11,4 +11,17 @@
 !apps/tracker/pnpm-lock.yaml
 !apps/tracker/build.mjs
 !apps/tracker/src/
+!apps/web/package.json
+!apps/web/pnpm-lock.yaml
+!apps/web/pnpm-workspace.yaml
+!apps/web/index.html
+!apps/web/vite.config.ts
+!apps/web/tsconfig.json
+!apps/web/tsconfig.app.json
+!apps/web/tsconfig.node.json
+!apps/web/public/
+!apps/web/scripts/
+!apps/web/src/
+!apps/web/deploy/install.sh
 **/__pycache__
+**/*.test.*

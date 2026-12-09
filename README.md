@@ -40,6 +40,12 @@ uv run python -m mieru.tools.create_site --org-name Me --domain example.com --ti
 ops/fetch-geoip.sh                      # the image carries the country database
 docker build -f apps/backend/Dockerfile --build-arg GIT_SHA=$(git rev-parse HEAD) \
   -t ghcr.io/antonburduzha/mieru-app:local .   # builds the tracker too
+# The web app's files, installed as deploy.sh does, into ./.rehearsal/web (gitignored)
+docker build -f apps/web/Dockerfile -t mieru-web:local .
+mkdir -p .rehearsal/web
+# A new release id each time: an id that exists keeps its index.html (install.sh)
+docker run --rm --network none --read-only --user "$(id -u):$(id -g)" \
+  -v "$PWD/.rehearsal/web:/target" mieru-web:local "local-$(date +%s)"   # web: local-<n> is current; ...
 prod() { docker compose -f compose.prod.yaml --env-file ops/rehearsal.env "$@"; }
 prod up -d --wait postgres redis clickhouse
 prod run --rm --no-deps api alembic upgrade head          # the worker needs the salts table
@@ -47,10 +53,12 @@ prod run --rm --no-deps api python -m mieru.tools.ch_migrate
 # A site to send events for, made before ingest starts, so its startup loads it.
 # A second rehearsal prints conflict instead: the site is still in the volume
 prod run --rm --no-deps api python -m mieru.tools.create_site --org-name Me --domain example.com
-prod up -d --wait
+prod up -d --wait                               # recreates caddy if its web mount is new
 prod logs writer worker | grep startup_complete    # both started
 curl -sk https://localhost/api/v1/version       # the commit the image was built from
 curl -sk https://in.localhost/health/ready      # {"redis":"ok"}
+curl -sk https://localhost/sites | grep -c '<div id="root">'   # 1: the app's index.html
+curl -sk -D - -o /dev/null https://localhost/ | grep -i cache-control   # no-cache
 curl -sk -D - -o /dev/null -H 'Accept-Encoding: gzip' https://in.localhost/js/p.js   # 200, content-encoding: gzip
 # The body the tracker sends: 202, with no x-mieru-dropped header
 curl -sk -i -X POST https://in.localhost/api/event -H 'Content-Type: text/plain' \

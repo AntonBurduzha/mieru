@@ -13,6 +13,7 @@ set -euo pipefail
 
 readonly DEPLOY_USER=deploy
 readonly APP_DIR=/srv/mieru
+readonly WEB_DIR=/opt/mieru/web
 readonly REPO_URL=https://github.com/AntonBurduzha/mieru.git
 
 log() { printf '\n==> %s\n' "$*"; }
@@ -122,6 +123,12 @@ clone_repo() {
   fi
 }
 
+create_web_dir() {
+  log "Creating $WEB_DIR for the web app's files"
+  # deploy.sh installs each release there as deploy; Caddy mounts it read-only
+  install -d -m 0755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$WEB_DIR"
+}
+
 main() {
   export DEBIAN_FRONTEND=noninteractive
   # needrestart: only list the services that need a restart. Packages that restart
@@ -136,6 +143,7 @@ main() {
   create_deploy_user
   harden_ssh
   clone_repo
+  create_web_dir
 
   log "Done. Check from a second terminal before closing this one: ssh $DEPLOY_USER@<ip> sudo true"
   if [[ -f /var/run/reboot-required ]]; then

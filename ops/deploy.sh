@@ -10,13 +10,17 @@
 # changes nothing. Then the target commit's own copy of this script runs stage 2, so a
 # commit that changes the deploy steps is deployed by those steps.
 # Stage 2 migrates, sets MIERU_TAG and restarts writer, worker, ingest-1, ingest-2 and
-# api, each one ready before the next. A failure stops the deploy; the services not
+# api, each one ready before the next, then installs the web app's files. A failure stops the deploy; the services not
 # reached yet keep the old version. To roll back, deploy the previous commit (ops/README.md).
 # Everything is inside main(), called on the last line, so bash has read the whole
 # script before anything runs, even when the checkout replaces this file.
 set -euo pipefail
 
 readonly APP_DIR=/srv/mieru
+# The web app's files, which Caddy serves read-only (frontend.md section 3). A commit
+# from before T28 has no apps/web/Dockerfile and no web image: its deploy skips them
+readonly WEB_DIR=/opt/mieru/web
+readonly WEB_IMAGE=ghcr.io/antonburduzha/mieru-web
 # Restarted first, in this order: the stream's reader is new before any new ingest
 # writes to it (decision 46). No port, so ready means startup_complete in the log
 readonly BACKGROUND_SERVICES=(writer worker)
@@ -83,6 +87,9 @@ sync_checkout() {
   # timeout can't run a shell function, so this spells out compose()
   MIERU_TAG=$SHA timeout "$PULL_SECONDS" docker compose -f compose.prod.yaml pull --quiet api \
     || die "no image for $SHA within ${PULL_SECONDS}s: has CI published it?"
+  if has_web; then
+    check_web
+  fi
 
   log "Moving the checkout to $SHA"
   git checkout --quiet --detach "$SHA"
@@ -116,6 +123,31 @@ migrate() {
   log "Migrating ClickHouse"
   MIERU_TAG=$SHA docker compose -f compose.prod.yaml run --rm --no-deps -T api \
     python -m mieru.tools.ch_migrate || die "ClickHouse migrations failed; nothing was restarted"
+}
+
+# True when the commit ships the web app (T28 and later)
+has_web() { git cat-file -e "$SHA:apps/web/Dockerfile" 2>/dev/null; }
+
+# Before anything changes: install_web writes to WEB_DIR as this user, from the image
+# pulled here. Stage 1 calls it, and stage 2 again before migrating, because stage 1
+# may be an older copy of this script without it: after a rollback past T28, or when
+# the checkout was still before T28. Once pulled, the second pull is a quick no-op
+check_web() {
+  [[ -d $WEB_DIR && -w $WEB_DIR ]] \
+    || die "$WEB_DIR is not a directory deploy can write to: see ops/README.md section 11"
+  timeout "$PULL_SECONDS" docker pull --quiet "$WEB_IMAGE:$SHA" >/dev/null \
+    || die "no web image for $SHA within ${PULL_SECONDS}s: has CI published it, and is the package public?"
+}
+
+# A one-off container of the web image copies its files into WEB_DIR and switches
+# current to this release (apps/web/deploy/install.sh). No network, a read-only root,
+# and deploy's own uid, so the files on the host belong to deploy. --pull never: the
+# image is already here (check_web), and a pull now would have no timeout
+install_web() {
+  log "Installing the web app"
+  docker run --rm --pull never --network none --read-only --user "$(id -u):$(id -g)" \
+    -v "$WEB_DIR:/target" "$WEB_IMAGE:$SHA" "$SHA" \
+    || die "the web install failed: the app services run $SHA, current still names the previous release"
 }
 
 # Points MIERU_TAG in .env at the commit, so compose and later manual runs use its image
@@ -179,6 +211,9 @@ restart() {
 # Stage 2
 apply() {
   [[ $(git rev-parse HEAD) == "$SHA" ]] || die "the checkout is not at $SHA"
+  if has_web; then
+    check_web
+  fi
   migrate
   set_tag
 
@@ -194,6 +229,10 @@ apply() {
       sleep "$SETTLE_SECONDS"
     fi
   done
+
+  if has_web; then
+    install_web
+  fi
 
   log "Reloading Caddy's config"
   # A no-op when the Caddyfile hasn't changed

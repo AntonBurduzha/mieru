@@ -25,6 +25,9 @@ apps/backend/src/mieru/ingest/static/p.js
 # dev email outbox
 apps/backend/.outbox/
 
+# the web app's files on the Mac rehearsal stack (README.md)
+.rehearsal/
+
 # personal claude code files
 .claude/settings.local.json
 .claude/worktrees/
