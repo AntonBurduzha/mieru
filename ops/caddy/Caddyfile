@@ -88,7 +88,7 @@
 		}
 	}
 
-	# Until the web app is served from here (T20)
+	# Until the web app is served from here (T28)
 	handle {
 		respond "Mieru is coming soon" 200
 	}

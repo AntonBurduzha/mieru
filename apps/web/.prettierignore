@@ -1,0 +1,6 @@
+dist
+playwright-report
+test-results
+pnpm-lock.yaml
+pnpm-workspace.yaml
+src/routeTree.gen.ts

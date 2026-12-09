@@ -35,7 +35,9 @@ Top bar means measurable targets. Each one is checked in CI or before launch.
 | INP | ≤ 100 ms at p75 | as above |
 | CLS | ≤ 0.05 | as above; skeletons have fixed sizes |
 
-These are starting budgets. The task that sets up the app measures the real numbers. After that a budget may go down, and it goes up only through a reviewed decision.
+These are starting budgets. A budget may go down, and it goes up only through a reviewed decision.
+
+**Measured at T20** (`pnpm --dir apps/web size`: the entry chunk, the route's lazy chunks and those of its layouts, and their static imports, gzipped at level 9): `/login` 137.9 KB, `/sites/$siteId` 165.9 KB (a stub page until T21 adds the dashboard and Recharts; the shell's toasts, sonner, load with the logged-in pages, not with the login page), CSS 7.2 KB. Most of the login page is React, the router and the query client. The full `zod` added about 18 KB, so schemas use `zod/mini` ([conventions.md](conventions.md) section 4).
 
 **Accessibility:** WCAG 2.2 AA. Every page works with the keyboard alone, at 320 px width, at 200% zoom, with `prefers-reduced-motion` and in both themes. Zero axe violations in the end-to-end tests.
 
@@ -126,25 +128,24 @@ sequenceDiagram
         B-->>U: /login?redirect=/sites/12?period=7d
         U->>B: email and password
         B->>A: POST /api/v1/auth/login
-        A-->>B: 204 with Set-Cookie mieru_session (HttpOnly, Secure, SameSite=Lax)
-        B->>A: GET /api/v1/me
-        A-->>B: 200 with user
+        A-->>B: 200 with the /me body, and Set-Cookie mieru_session (HttpOnly, Secure, SameSite=Lax)
         B-->>U: back to /sites/12?period=7d
     end
 ```
 
-- **Guard.** `_app`'s `beforeLoad` calls `queryClient.ensureQueryData(meQuery)`. On a 401 it throws `redirect({ to: '/login', search: { redirect: location.href } })`.
+- **Guard.** `_app`'s `beforeLoad` reads `meQuery` through `queryClient.query({ ...meQuery, staleTime: 'static' })`: the cached user, or a fetch when there is none. On a 401 it throws `redirect({ to: '/login', search: { redirect: location.href } })`. Login puts its answer, the `/me` body, into the cache, so the guard asks nothing after it.
 - **Redirect target.** It is used only if it starts with `/` and not `//`, so the login page can't become an open redirect.
-- **Session ends elsewhere** (logout in another tab, expiry): the API client's middleware sees a 401 on any request, clears the query cache and goes to `/login` with the current page as the redirect.
+- **Session ends elsewhere** (logout in another tab, expiry): the API client's middleware sees a 401 on any request but `/api/v1/auth/*` (a wrong password is the login form's to show), and calls the handler `main.tsx` registers (`sessionExpired`): it clears the query cache and goes to `/login` with the current page as the redirect.
 - **Logout:** `POST /auth/logout`, then `queryClient.clear()`, then `/login`.
-- **Unverified users** can use the app but can't add sites. A banner offers to resend the email.
+- **Unverified users** can use the app but can't add sites. A banner says to verify by the emailed link; a "resend the email" button needs an endpoint the API doesn't have yet (after the MVP).
+- **Verifying.** The emailed link opens `/verify-email?token=`, which posts the token only when "Confirm" is clicked, never on load: mail scanners open links to check them, and would verify the account for whoever got the link ([decision 72](architecture/decisions.md)). Verifying ends every session, so the page goes on to `/login?verified=1`.
 - **Sign-up** always ends on "Check your inbox", whether or not the email already had an account, so emails can't be enumerated.
 
 ---
 
 ## 6. Data layer
 
-**Types from the API.** `openapi-typescript` generates `src/api/schema.d.ts` from `/api/v1/openapi.json` (`pnpm --dir apps/web api:types`). The file is committed and never edited by hand. CI regenerates it and fails on any difference, so a backend change without an updated client can't merge.
+**Types from the API.** `pnpm --dir apps/web api:types` runs `python -m mieru.tools.openapi`, which prints the api's schema without starting the api or connecting to anything, and `openapi-typescript` turns it into `src/api/schema.d.ts`. The file is committed and never edited by hand. CI regenerates it and fails on any difference, so a backend change without an updated client can't merge.
 
 **Client.** `src/api/client.ts` creates one `openapi-fetch` client with base URL `""` (same origin). Its middleware:
 - turns any non-2xx response into an `ApiError` (`status`, `code`, `message`, `details`, `requestId` from the `X-Request-Id` header), using the error shape from [conventions.md](conventions.md) section 5;
@@ -162,7 +163,7 @@ sequenceDiagram
 
 **Rules**
 
-- Route loaders call `queryClient.ensureQueryData` for the data a page needs first: the user, the site, and the top stats. Data starts loading in parallel with the route's code, so there is no fetch waterfall after render.
+- Route loaders call `queryClient.query({ ...options, staleTime: 'static' })` (`ensureQueryData`, deprecated in TanStack Query 5.108) for the data a page needs first: the user, the site, and the top stats. Data starts loading in parallel with the route's code, so there is no fetch waterfall after render.
 - Stats queries use `placeholderData: keepPreviousData`. When a filter changes, the old numbers stay on screen, dimmed, until the new ones arrive, with no flash of skeletons.
 - Polling stops while the tab is hidden (TanStack Query's default) and resumes when it is visible again.
 - **Retries:** network errors and 5xx are retried twice with backoff, and `stats_unavailable` (503) up to three times. 4xx errors are never retried.

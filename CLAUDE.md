@@ -1,7 +1,7 @@
 # Mieru: context for Claude Code
 
 Privacy-first web analytics (Plausible-like): a 1 KB tracking script, no cookies, one dashboard page.
-Monorepo: `apps/backend` (Python 3.13, uv, FastAPI, package `mieru` under `src/`), `apps/web` (React, not started), `apps/tracker` (plain JS, pnpm, Playwright tests).
+Monorepo: `apps/backend` (Python 3.13, uv, FastAPI, package `mieru` under `src/`), `apps/web` (React, Vite, pnpm, Vitest and Playwright tests), `apps/tracker` (plain JS, pnpm, Playwright tests).
 
 ## Docs: read the one the work needs
 - `docs/product.md`: what Mieru does and for whom; stories with acceptance criteria; MVP scope.
@@ -49,6 +49,11 @@ From the repo root:
 - `ops/fetch-geoip.sh`: the country database into `apps/backend/data/` (gitignored), for local runs and image builds; without it every country is `ZZ`
 - `pnpm --dir apps/tracker test`: builds the tracker within its 1 KB budget, then the Playwright tests (once: `pnpm --dir apps/tracker install && pnpm --dir apps/tracker exec playwright install chromium`)
 - `pnpm --dir apps/tracker dev`: the tracker's fixture pages on port 5179, printing each event
+- `pnpm --dir apps/web dev`: the dashboard on port 3000, proxying `/api` to the api on :8000 (once: `pnpm --dir apps/web install`)
+- `pnpm --dir apps/web typecheck`, `lint`, `test`: strict types, ESLint, the Vitest tests (no services needed)
+- `pnpm --dir apps/web build && pnpm --dir apps/web size`: the build, then the gzipped sizes against the budgets of `docs/frontend.md` section 2
+- `pnpm --dir apps/web test:e2e`: the Playwright journeys; starts the api and `vite preview` on :3000 itself, needs `docker compose up -d` (once: `pnpm --dir apps/web exec playwright install chromium`)
+- `pnpm --dir apps/web api:types`: regenerates `src/api/schema.d.ts` from the api's schema (`python -m mieru.tools.openapi`); commit the result
 - `ops/drills/deploy-under-traffic.sh`: the deploy drill, a deploy under traffic, then sent and stored counts compared; needs `MIERU_HOST` and `MIERU_DOMAIN`, or `--local` for the prod stack rehearsed on the Mac (`README.md`)
 
 ## When compacting

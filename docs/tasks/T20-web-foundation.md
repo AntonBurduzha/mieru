@@ -2,7 +2,7 @@
 id: T20
 title: Web foundation
 mode: agent
-status: build
+status: done
 features: [A1]
 depends: [T16, T17]
 branch: t20-web-foundation
@@ -89,5 +89,25 @@ A person signs up, verifies their email by clicking the emailed link, logs in, s
 - **`create_app` needs `ENV`** (Settings has no default) but opens no connection until the lifespan runs, so `app.openapi()` works offline. The tool must print the same schema in every env, since the docs URL is off only in `prod`.
 - **Generated files:** `src/routeTree.gen.ts` is committed (conventions section 1); ignore `.tanstack/` and any Playwright output that `.gitignore` doesn't already cover.
 - **PR size:** larger than the 300-line agent guideline, because of shadcn components, configs and `schema.d.ts`. Keep hand-written code lean.
+- **Build progress (2026-12-08).** Tests written (test-writer; the code landed while it wrote them, so red was shown afterwards by breaking 10 behaviours one at a time, each turning its test red, and the openapi test without the tool). App implemented. Pins chosen: TypeScript 6.0.3 (typescript-eslint 8.75 accepts `<6.1`), ESLint 9.39.5 (jsx-a11y 6.10.2 accepts up to 9). `ensureQueryData` is deprecated in Query 5.108: loaders use `queryClient.query({ ...options, staleTime: 'static' })`. MSW 3 uses `onUnhandledFrame`. shadcn 4.24 `init -b radix -p vega`; its `cn` npm package and Inter font removed, `cn` lives in `src/lib/cn.ts`. `safeRedirect` also refuses control characters (`/\t/evil.example`). All checks green, e2e 2 passed (port 3000 freed with the developer's OK). `pnpm-workspace.yaml` (written by pnpm 12) excuses 64 versions younger than its one-day `minimumReleaseAge`; without it `--frozen-lockfile` fails today. Docs updated. Review: 1 must-fix, 3 should-fix applied (sessionExpired replaces the history entry; NotFound is a `<div>`, the root wraps it in `<main>`; a failed logout toasts through sonner in the shell, `useLogout` in its own file so sonner stays out of the entry chunk; frontend.md names the openapi tool). Checks green again, 67 tests, e2e 2 passed. Verifier 1: FAIL, a flaky LoginForm test (3 in 12 suite runs). Cause: the focus-on-`<h1>` hook left a `requestAnimationFrame` pending when the app unmounted, and it focused the next test's heading mid-typing. Fixed: the hook (now `lib/useFocusHeadingOnNavigation.ts`) cancels a pending frame on cleanup and on a newer navigation; a test reproduces it every run. 20 of 20 suite runs clean (70 tests). Verifier 2: NEED_HUMAN, only criteria 10 and 11 left. Lab written (lab-writer, 9 scenarios proven on a stand). The stand found a bug against criterion 10: Settings from the account menu left focus on the Account button (Radix gives focus back to its trigger on close, after the heading took it). jsdom can't show it, so `e2e/focus.spec.ts` reproduces it in Chromium (red, then green 3 of 3); AccountMenu now skips the trigger focus when Settings was chosen. All checks green, e2e 3 passed. Verifier 3: NEED_HUMAN; it flagged Settings chosen on /settings losing focus (no new page, and the menu no longer gave focus back). Fixed: the trigger focus is skipped only when Settings leaves the current page; focus.spec.ts asserts both (red, then green). Verifier 4: NEED_HUMAN (10, 11). The lab's 3.9 has the menu step, proven on a fresh stand. Status test: the developer's turn.
 
 ## Review
+**Reviewer, 2026-12-08:** 1 must-fix, 3 should-fix, 8 nits.
+1. [must-fix, fixed] `src/router.tsx`: `sessionExpired` pushed `/login` on top of the guard's redirect, so Back from the login page reopened the page and came back; it now replaces the entry (a test asserts one history entry).
+2. [should-fix, fixed] `components/NotFound.tsx`: the not-found page drew its own `<main>` inside the shell's; it is a `<div>`, and the root wraps it in `<main>`.
+3. [should-fix, fixed] `features/auth/useLogout.ts`: a failed logout showed nothing; it toasts through sonner, whose `Toaster` sits in the shell, so the login page's budget is untouched.
+4. [should-fix, fixed] `docs/frontend.md` section 6: the types come from `python -m mieru.tools.openapi`, not `/api/v1/openapi.json`.
+5. [nit, left] `features/sites/SitesList.tsx`: several failed rows each have a button named just "Retry".
+6. [nit, left] `package.json` `api:types`: a failure part-way leaves `apps/web/openapi.json` behind, and `.gitignore` doesn't cover it.
+7. [nit, left] `components/ui/card.tsx`: nothing uses it.
+8. [nit, left] `docs/frontend.md` section 5: "Redirect target" doesn't mention `/\` and control characters.
+9. [nit, left] `docs/conventions.md` section 1: the tree's `api/` line lost its leading indent.
+10. [nit, left] `eslint.config.js`: `'react/no-danger': 'off'` names a plugin that isn't loaded.
+11. [nit, left] `scripts/size.mjs`: `new URL(...).pathname` breaks on a checkout path with spaces; `fileURLToPath` doesn't.
+12. [nit, left] `apps/web/pnpm-workspace.yaml`: pnpm's release-age exclusions are needed only while those versions are under a day old.
+
+**Verifier, 2026-12-08: NEED_HUMAN** (after a FAIL: a flaky LoginForm test, 3 in 12 suite runs; a focus move left pending by an unmounted app, fixed with a test). 1-9 pass (exit 0) · `test` 10 of 10 runs, 70 tests · e2e 3 passed · pytest 1491 passed · ruff, format, mypy clean · 10 human: keyboard and 320 px · 11 human: the PR's `web` check · Scope clean · Test integrity clean.
+
+**Stand, 2026-12-08:** the lab's nine scenarios were proven on a worktree against `mieru_test` and Redis 13, with the developer's site 5 read from ClickHouse; it found that Settings from the account menu left focus on the menu button (fixed, `e2e/focus.spec.ts`). Nothing of it is left.
+
+**Done, 2026-12-09:** the developer followed the lab and confirmed 10 with `/task T20`; the tree was unchanged since verifier 4, so its verdict stands with 10 confirmed. Before the commit, A1's check: `test_auth.py` 53 passed, e2e `--grep auth` 2 passed (light, dark). 11 (the PR's `web` check) is confirmed after the push.

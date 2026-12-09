@@ -1,0 +1,24 @@
+import { createFileRoute } from '@tanstack/react-router'
+// zod/mini: the tree-shakable API, so the login page stays within its size budget
+import * as z from 'zod/mini'
+
+import { AuthLayout } from '@/components/AuthLayout'
+import { VerifyEmail } from '@/features/auth'
+
+const search = z.object({
+  token: z.catch(z.optional(z.string().check(z.minLength(1))), undefined),
+})
+
+export const Route = createFileRoute('/verify-email')({
+  validateSearch: search,
+  component: VerifyEmailPage,
+})
+
+function VerifyEmailPage() {
+  const { token } = Route.useSearch()
+  return (
+    <AuthLayout title="Confirm your email">
+      <VerifyEmail token={token} />
+    </AuthLayout>
+  )
+}

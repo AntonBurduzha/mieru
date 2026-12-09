@@ -8,9 +8,9 @@
 
 | | |
 |---|---|
-| **Next** | T20 (agent) |
-| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. T20: the `/verify-email` page posts the token only on an explicit click, never on load, so mail scanners that open links can't verify an account (decision 61) |
-| **Updated** | 2026-12-08 |
+| **Next** | T28 (agent) |
+| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. |
+| **Updated** | 2026-12-09 |
 
 ---
 
@@ -74,7 +74,7 @@
 | T17 | **Sites API.** Create, list, update and delete sites; domain rules; the snippet; the "is it installed?" endpoint | agent | A2 (with T23) | T16 | done |
 | T18 | **Stats query builder.** Aggregate and timeseries queries, periods in the site's timezone, filters, parameters and whitelists, the read-only ClickHouse user, query limits and `stats_unavailable`, the seed tool (`mieru.tools.seed`, fake traffic with known answers for the stats tests) | human | D1, D2 (with T21) | T14 | done |
 | T19 | **Breakdowns and realtime.** Breakdown by every MVP property with paging, current visitors, the stats cache | agent | D3, D4 (with T22) | T18 | done |
-| T20 | **Web foundation.** The Vite app per [frontend.md](frontend.md): router, typed client, query setup, app shell, theme, auth pages, sites list, the web CI job and size budgets | agent | A1 | T16, T17 | build |
+| T20 | **Web foundation.** The Vite app per [frontend.md](frontend.md): router, typed client, query setup, app shell, theme, auth pages, sites list, the web CI job and size budgets | agent | A1 | T16, T17 | done |
 | T28 | **Web deploy.** The `mieru-web` image carrying `dist/` with `.gz` copies, `deploy.sh` copying the hashed assets and switching `current` atomically, Caddy's `file_server` with the cache headers of [frontend.md](frontend.md) section 3 in place of "coming soon" | agent | | T20 | todo |
 | T21 | **Dashboard.** Date range, stat cards, the chart, filters in the URL | agent | D1, D2, D6 | T19, T20 | todo |
 | T22 | **Breakdown panels.** Panels with tabs, click to filter, "show more", the realtime badge, loading, empty and error states, the "IP Geolocation by DB-IP" credit under the countries panel (CC BY 4.0) | agent | D3, D4, D6 | T21 | todo |

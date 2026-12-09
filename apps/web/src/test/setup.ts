@@ -1,0 +1,36 @@
+import '@testing-library/jest-dom/vitest'
+
+import { cleanup } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest'
+
+import { stubColorScheme } from './media'
+import { server } from './server'
+
+// Node's Request refuses a relative URL; the browser resolves it against the page. The client's
+// base URL is "" (same origin), so resolve against jsdom's location as a browser would
+const NodeRequest = globalThis.Request
+globalThis.Request = class extends NodeRequest {
+  constructor(input: RequestInfo | URL, init?: RequestInit) {
+    super(typeof input === 'string' ? new URL(input, window.location.href) : input, init)
+  }
+}
+
+// An unexpected request is a failure, not a silent pass-through
+beforeAll(() => {
+  server.listen({ onUnhandledFrame: 'error' })
+})
+
+beforeEach(() => {
+  stubColorScheme('light')
+})
+
+afterEach(() => {
+  cleanup()
+  server.resetHandlers()
+  localStorage.clear()
+  document.documentElement.className = ''
+})
+
+afterAll(() => {
+  server.close()
+})
