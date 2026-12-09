@@ -15,6 +15,14 @@ globalThis.Request = class extends NodeRequest {
   }
 }
 
+// jsdom has no ResizeObserver, which the chart measures its width with. Nothing resizes here,
+// so a stub that never calls back leaves the chart at width 0: the tests read its table
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
 // An unexpected request is a failure, not a silent pass-through
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' })

@@ -89,7 +89,7 @@ jobs:
       - run: pnpm test
 
   # The dashboard app: its API types match the backend, then types, lint, unit tests, the
-  # build within its size budgets, and the auth journey against the real api
+  # build within its size budgets, and the journeys against the real api and ClickHouse
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -114,8 +114,10 @@ jobs:
       ENV: test
       DATABASE_URL: postgresql+asyncpg://mieru:mieru@localhost:5432/mieru
       REDIS_URL: redis://localhost:6379/0
-      # The api connects to ClickHouse lazily, and the journey's user has no sites
+      # The dashboard journeys seed ClickHouse through the writer's user and read it, through
+      # the api, as the read-only one
       CLICKHOUSE_URL: http://mieru:mieru@localhost:8123/mieru
+      CLICKHOUSE_READER_URL: http://mieru_reader:mieru@localhost:8123/mieru
       SESSION_COOKIE_SECURE: "false"
     defaults:
       run:
@@ -152,6 +154,11 @@ jobs:
         run: pnpm size
       # Headless shell only: no test runs headed in CI
       - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Start ClickHouse
+        working-directory: .
+        run: docker compose up -d --wait clickhouse
+      - run: uv run python -m mieru.tools.ch_migrate
+        working-directory: apps/backend
       # Playwright starts the api and `vite preview`
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

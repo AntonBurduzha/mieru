@@ -1,0 +1,147 @@
+import { execFile } from 'node:child_process'
+import { randomInt, randomUUID } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+import AxeBuilder from '@axe-core/playwright'
+import { expect, type Page } from '@playwright/test'
+
+import { verifyLink } from './outbox'
+
+const run = promisify(execFile)
+const BACKEND = fileURLToPath(new URL('../../backend/', import.meta.url))
+
+// The api's CSRF check (api/origin.py) wants the app's own origin on a write
+const ORIGIN = 'http://localhost:3000'
+
+// The quality bar is WCAG 2.2 AA (frontend.md section 2)
+const WCAG_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+
+export type Theme = 'light' | 'dark'
+
+export interface Stand {
+  siteId: number
+  domain: string
+}
+
+export async function expectNoAxeViolations(page: Page): Promise<void> {
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_AA).analyze()
+  expect(violations).toEqual([])
+}
+
+/** Saved before any page script runs, so theme-init.js applies it on every load. */
+export async function useTheme(page: Page, theme: Theme): Promise<void> {
+  await page.addInitScript((saved) => {
+    localStorage.setItem('mieru-theme', saved)
+  }, theme)
+}
+
+/** The page is in `theme`, and axe finds nothing on it. */
+export async function checkPage(page: Page, theme: Theme): Promise<void> {
+  const html = page.locator('html')
+  if (theme === 'dark') await expect(html).toHaveClass(/\bdark\b/)
+  else await expect(html).not.toHaveClass(/\bdark\b/)
+  await expectNoAxeViolations(page)
+}
+
+/**
+ * A verified user, logged in on `page`, with one new site seeded with fake traffic through
+ * `mieru.tools.seed`: 400 events over 20 days, so every number stays under 1,000.
+ */
+export async function standUp(page: Page, prefix: string): Promise<Stand> {
+  const email = `${prefix}-${randomUUID()}@example.com`
+  const password = `pw-${randomUUID()}`
+  // A new caller per run, so reruns never reach the per-IP sign-up and login limits
+  const headers = { 'X-Real-IP': `203.0.113.${String(randomInt(1, 255))}` }
+  await page.setExtraHTTPHeaders(headers)
+
+  const register = await page.request.post('/api/v1/auth/register', {
+    data: { email, password },
+    headers,
+  })
+  expect(register.status()).toBe(202)
+  const token = new URL(await verifyLink(email), 'http://localhost').searchParams.get('token')
+  const verify = await page.request.post('/api/v1/auth/verify-email', {
+    data: { token },
+    headers,
+  })
+  expect(verify.status()).toBe(200)
+
+  await page.goto('/login')
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page.getByText('No sites yet')).toBeVisible()
+
+  const domain = `${prefix}-${randomUUID().slice(0, 8)}.example`
+  const created = await page.request.post('/api/v1/sites', {
+    data: { domain },
+    headers: { ...headers, Origin: ORIGIN },
+  })
+  expect(created.status()).toBe(201)
+  const site = (await created.json()) as { id: number; domain: string }
+
+  const { stdout } = await run(
+    'uv',
+    [
+      'run',
+      '--directory',
+      BACKEND,
+      'python',
+      '-m',
+      'mieru.tools.seed',
+      '--site-id',
+      String(site.id),
+      '--events',
+      '400',
+      '--days',
+      '20',
+    ],
+    { timeout: 60_000 },
+  )
+  expect(stdout).toContain(`inserted 400 events for site ${String(site.id)}`)
+  return { siteId: site.id, domain: site.domain }
+}
+
+export interface Aggregate {
+  results: Record<string, { value: number }>
+}
+
+export interface Timeseries {
+  results: ({ date: string } & Record<string, number | string | null | undefined>)[]
+}
+
+/** What the API answers for a site's stats: the numbers the page must show. */
+export async function stats<T extends Aggregate | Timeseries>(
+  page: Page,
+  siteId: number,
+  kind: 'aggregate' | 'timeseries',
+  query: Record<string, string>,
+): Promise<T> {
+  const response = await page.request.get(
+    `/api/v1/sites/${String(siteId)}/stats/${kind}?${new URLSearchParams(query).toString()}`,
+  )
+  expect(response.status()).toBe(200)
+  return (await response.json()) as T
+}
+
+/** The value of one metric in an aggregate. */
+export function valueOf(aggregate: Aggregate, metric: string): number {
+  const result = aggregate.results[metric]
+  if (!result) throw new Error(`the aggregate has no ${metric}`)
+  return result.value
+}
+
+/**
+ * A duration as the cards show it, from the spec's examples ("0s", "2m 31s", "1h 2m"). A zero
+ * last part may be shown or left out ("2m" or "2m 0s").
+ */
+export function durationPattern(seconds: number): RegExp {
+  if (seconds < 60) return new RegExp(`^${String(seconds)}s$`)
+  if (seconds < 3600) {
+    const [m, s] = [Math.floor(seconds / 60), seconds % 60]
+    return new RegExp(s === 0 ? `^${String(m)}m( 0s)?$` : `^${String(m)}m ${String(s)}s$`)
+  }
+  const [h, m] = [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60)]
+  return new RegExp(m === 0 ? `^${String(h)}h( 0m)?$` : `^${String(h)}h ${String(m)}m$`)
+}

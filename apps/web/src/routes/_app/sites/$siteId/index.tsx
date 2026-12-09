@@ -1,8 +1,16 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { createFileRoute, notFound } from '@tanstack/react-router'
+import { createFileRoute, notFound, stripSearchParams } from '@tanstack/react-router'
 
 import { isApiError } from '@/api/errors'
 import { NotFound } from '@/components/NotFound'
+import {
+  aggregateQuery,
+  Dashboard,
+  dashboardSearch,
+  SEARCH_DEFAULTS,
+  statsParams,
+  timeseriesQuery,
+} from '@/features/dashboard'
 import { siteQuery } from '@/features/sites'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
@@ -12,13 +20,17 @@ function parseSiteId(raw: string): number {
   return /^\d+$/.test(raw) && id >= 1 && id <= 2 ** 31 - 1 ? id : 0
 }
 
-// The dashboard comes in T21; for now the page loads the site and names it
 export const Route = createFileRoute('/_app/sites/$siteId/')({
   params: {
     parse: ({ siteId }) => ({ siteId: parseSiteId(siteId) }),
     stringify: ({ siteId }) => ({ siteId: String(siteId) }),
   },
-  loader: async ({ context, params }) => {
+  // The view lives in the URL (frontend.md section 7); defaults stay out of it
+  validateSearch: dashboardSearch,
+  search: { middlewares: [stripSearchParams(SEARCH_DEFAULTS)] },
+  // The stats' parameters, without the chart metric: a card click doesn't run the loader
+  loaderDeps: ({ search }) => statsParams(search),
+  loader: async ({ context, params, deps }) => {
     if (params.siteId === 0) throw notFound()
     try {
       await context.queryClient.query({ ...siteQuery(params.siteId), staleTime: 'static' })
@@ -26,6 +38,12 @@ export const Route = createFileRoute('/_app/sites/$siteId/')({
       if (isApiError(error) && error.status === 404) throw notFound()
       throw error
     }
+    // Started, not awaited: the stats load alongside the route's code, and a period change
+    // never waits for them, so the old numbers stay on screen while the new ones load. A
+    // failure stays in the cache, where the panel shows it with Retry
+    const ignore = () => undefined
+    void context.queryClient.query(aggregateQuery(params.siteId, deps)).catch(ignore)
+    void context.queryClient.query(timeseriesQuery(params.siteId, deps)).catch(ignore)
   },
   component: SitePage,
   notFoundComponent: NotFound,
@@ -35,10 +53,6 @@ function SitePage() {
   const { siteId } = Route.useParams()
   const { data: site } = useSuspenseQuery(siteQuery(siteId))
   useDocumentTitle(site.domain)
-  return (
-    <div className="flex flex-col gap-2">
-      <h1 className="text-2xl font-semibold">{site.domain}</h1>
-      <p className="text-muted-foreground">The dashboard for this site is coming soon.</p>
-    </div>
-  )
+  // A new site starts afresh: the previous data kept on a view change belongs to this site only
+  return <Dashboard key={site.id} site={site} />
 }
