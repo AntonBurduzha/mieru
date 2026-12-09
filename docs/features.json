@@ -133,7 +133,7 @@
     "scope": "mvp",
     "task": "T16, T20",
     "check": "uv run --directory apps/backend pytest tests/integration/api/test_auth.py && pnpm --dir apps/web test:e2e --grep auth",
-    "passes": false
+    "passes": true
   },
   {
     "id": "A2",
