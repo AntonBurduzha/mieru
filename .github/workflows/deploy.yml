@@ -78,3 +78,15 @@ jobs:
             fi
             echo "$url: $got"
           done
+          # The dashboard: the app's index.html, which every load asks for again
+          url="https://$MIERU_DOMAIN/"
+          headers=$(curl -fsS --retry 5 --retry-delay 3 --retry-all-errors --max-time 10 -D - -o "$RUNNER_TEMP/index.html" "$url")
+          if ! grep -qi '^cache-control: no-cache' <<<"$headers"; then
+            echo "::error::$url has no cache-control: no-cache"
+            exit 1
+          fi
+          if ! grep -q '<div id="root">' "$RUNNER_TEMP/index.html"; then
+            echo "::error::$url did not answer with the web app's index.html"
+            exit 1
+          fi
+          echo "$url: the web app, no-cache"

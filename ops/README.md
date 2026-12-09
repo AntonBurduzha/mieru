@@ -55,12 +55,16 @@ The first time only, the whole stack starts by hand:
 ```bash
 cd /srv/mieru
 docker manifest inspect ghcr.io/antonburduzha/mieru-app:$(git rev-parse HEAD) > /dev/null   # CI has published this commit
+ls -ld /opt/mieru/web                            # owned by deploy (bootstrap.sh)
+docker run --rm --network none --read-only --user "$(id -u):$(id -g)" -v /opt/mieru/web:/target \
+  ghcr.io/antonburduzha/mieru-web:$(git rev-parse HEAD) $(git rev-parse HEAD)   # the web app's files
 docker compose -f compose.prod.yaml up -d --wait postgres redis clickhouse
 docker compose -f compose.prod.yaml run --rm --no-deps api alembic upgrade head   # the Postgres tables
 docker compose -f compose.prod.yaml run --rm --no-deps api python -m mieru.tools.ch_migrate   # the ClickHouse tables
 docker compose -f compose.prod.yaml up -d --wait   # the rest; the worker needs the salts table, the writer the events table
 timeout 120 docker compose -f compose.prod.yaml logs -f caddy | grep -m1 'certificate obtained successfully'   # the first issuance can take a minute
 curl -s https://<domain>/api/v1/version          # the sha from step 5
+curl -s https://<domain>/ | grep -c '<div id="root">'   # 1: the dashboard app
 ```
 
 After that, every merge to `main` deploys itself (step 9). To deploy a commit by hand:
@@ -69,7 +73,7 @@ After that, every merge to `main` deploys itself (step 9). To deploy a commit by
 ssh deploy@<ip> /srv/mieru/ops/deploy.sh <full sha on main>
 ```
 
-`deploy.sh` refuses a commit that isn't on `main`, a checkout with local changes, and a second deploy while one runs. It pulls the image, detaches the checkout at the commit, migrates Postgres and then ClickHouse, sets `MIERU_TAG` in `.env`, and restarts `writer`, `worker`, `ingest-1`, `ingest-2` and `api` one at a time, each ready before the next. `writer` and `worker` go first, so the stream's reader is new before any new ingest writes to it. They have no port, so they count as ready once their log shows `startup_complete`. The databases and `caddy` keep running; Caddy only reloads its config. The checkout stays detached at the deployed commit, so `git -C /srv/mieru rev-parse HEAD` names what runs.
+`deploy.sh` refuses a commit that isn't on `main`, a checkout with local changes, and a second deploy while one runs. It pulls the image, detaches the checkout at the commit, migrates Postgres and then ClickHouse, sets `MIERU_TAG` in `.env`, and restarts `writer`, `worker`, `ingest-1`, `ingest-2` and `api` one at a time, each ready before the next. `writer` and `worker` go first, so the stream's reader is new before any new ingest writes to it. They have no port, so they count as ready once their log shows `startup_complete`. Then a one-off container of the `mieru-web` image installs the web app's files into `/opt/mieru/web` and switches its `current` link to the commit's release (its last line: `web: <sha> is current; <n> new assets, <m> kept, <k> pruned`). The databases and `caddy` keep running; Caddy only reloads its config, and serves the new files without one. The checkout stays detached at the deployed commit, so `git -C /srv/mieru rev-parse HEAD` names what runs.
 
 **Migrations.** `alembic upgrade head` runs in a one-off `api` container of the new image (`run --rm --no-deps`), while the old containers keep serving. A migration waits at most 10 s for a lock (`lock_timeout` in `migrations/env.py`). A failed migration stops the deploy before `.env` changes and before any restart; the log ends with `deploy: Postgres migrations failed; nothing was restarted`. Then `python -m mieru.tools.ch_migrate` runs the same way and applies the pending files in `/app/clickhouse`. Its failure stops the deploy too, with `deploy: ClickHouse migrations failed; nothing was restarted`, and the line above it names the file. That is why every migration must work with the code already running (expand, migrate, contract: [deployment.md](../docs/architecture/deployment.md)). `docker compose -f compose.prod.yaml exec api alembic current` names the Postgres revision the database is at. This lists the ClickHouse files applied:
 
@@ -133,6 +137,8 @@ Rolling back across a migration therefore works for a target at T16 or later. A 
 ssh deploy@<ip> 'bash -s -- <newer sha>' < ops/deploy.sh
 ```
 
+**The web app** rolls back with the rest. A commit from before T28 has no `mieru-web` image, so its deploy skips the web install, and its Caddyfile answers "Mieru is coming soon"; `current` keeps naming the last release. Deploying a T28 or later commit installs its release again. The assets of the releases from the last 30 days stay in `/opt/mieru/web/assets/`, so tabs opened before the rollback keep loading their chunks.
+
 A failed deploy stops where it failed: the services it hadn't reached keep the old version. Read its output in the Actions log, then either fix forward with a new commit or roll back.
 
 ## 11. Changes that deploy.sh doesn't apply
@@ -156,6 +162,19 @@ docker compose -f compose.prod.yaml exec clickhouse sh -c 'clickhouse-client -u 
 The last line prints `mieru_reader`. ClickHouse is down for a few seconds: the writer holds the events in the stream, and the old api's install check fails until it's back. Leave the checkout on the branch until the merge's deploy moves it. Back on an older commit, `users.xml` would be gone, and on its next start Docker would mount an empty folder in its place.
 
 The same holds for any later rollback past T18 (section 10): the checkout loses `users.xml` while `clickhouse` still mounts it. Before rolling forward again, remove the empty folder Docker may have left (`sudo rmdir ops/clickhouse/users.xml`, only if it is a folder), and after that deploy recreate `clickhouse` as above.
+
+**Once, before T28's merge: the web app's folder and Caddy's mount.** T28 serves the dashboard from `/opt/mieru/web`, which `caddy` mounts read-only and `deploy.sh` writes to as `deploy`. If the merge deploys first, the server's older `deploy.sh` runs stage 1 without the web steps, and T28's stage 2 stops at its start with `/opt/mieru/web is not a directory deploy can write to`: the checkout is at the new commit, but nothing is migrated or restarted. And Caddy, not yet recreated, has no mount to serve the files from. So, after the branch is pushed and before the merge, as `deploy`:
+
+```bash
+cd /srv/mieru
+sudo install -d -o deploy -g deploy /opt/mieru/web
+git fetch --quiet origin t28-web-deploy && git checkout --quiet --detach FETCH_HEAD
+docker compose -f compose.prod.yaml up -d --no-deps --wait caddy
+```
+
+Recreating `caddy` takes both sites down for a few seconds. Until the merge's deploy installs the first release, `https://<domain>/` answers 404 (the api still answers). Leave the checkout on the branch until the merge's deploy moves it. A server bootstrapped after T28 has the folder already (`ops/bootstrap.sh`).
+
+**The first push of `mieru-web`.** GHCR may create a new package as private, and the server pulls without a token. If the first deploy after the merge stops with `no web image for <sha>`, nothing is migrated or restarted yet (stage 1 checks it, and stage 2 again before migrating): in GitHub, Packages -> `mieru-web` -> Package settings -> Change visibility -> Public, then re-run the Deploy workflow (Actions -> Deploy -> Re-run jobs).
 
 **After a change to `users.xml` or `low-memory.xml`.** Compose mounts each as a single file, and a checkout replaces the file rather than rewriting it, so the running container keeps reading the old copy (or none at all) and `up -d` sees no change to apply. After the deploy, recreate it:
 

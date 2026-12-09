@@ -2,7 +2,7 @@
 id: T28
 title: Web deploy
 mode: agent
-status: build
+status: done
 features: []
 depends: [T20]
 branch: t28-web-deploy
@@ -134,5 +134,23 @@ branch: t28-web-deploy
     - that `precompressed` sets `Vary: Accept-Encoding`.
   - Docker Desktop shares `/var/folders`, so `mktemp -d` works for the install test on the Mac. The container's `--user` keeps the files owned by `deploy` on the server.
   - The rehearsal (`README.md`): build `mieru-web:local`, run it into `./.rehearsal/web` with `--user "$(id -u):$(id -g)"`, then `prod up -d --wait`, which recreates `caddy` for the new mount.
+- **Build progress (2026-12-09):**
+  - Tests by `test-writer`: `scripts/precompress.test.mjs` (7) and `deploy/install.test.sh` (8 cases). The Vitest file runs under jsdom, not node: `src/test/setup.ts` needs `window` and `localStorage`, and `node:fs`/`node:zlib` work the same under jsdom.
+  - Implemented: every file in the allowed list. busybox pinned at `1.37.0`. Caddy sets `Vary: Accept-Encoding` with `precompressed` (seen on the stand). The `@asset` matcher adds `not path */`, so `/assets/` (a folder) isn't `immutable` either.
+  - Green: criteria 1-5 (5 on the rehearsal stack), web typecheck, lint, Vitest 77/77, prettier.
 
 ## Review
+
+**Reviewer, 2026-12-09:** 0 must-fix, 3 should-fix, 5 nits.
+1. [should-fix, fixed] `ops/deploy.sh`: the web check and pull ran only in stage 1, which is the older copy after a rollback past T28 or before the runbook step, so a failed or stalled pull came after every restart. Now `check_web` runs in stage 1 and again at the start of stage 2, before migrating; `install_web` runs with `--pull never`.
+2. [should-fix, fixed] `ops/README.md` section 11: said the deploy stops in stage 1 when `/opt/mieru/web` is missing; it stops at the start of stage 2, before anything is migrated or restarted. Reworded, and the GHCR note too.
+3. [should-fix, fixed] `README.md`: the rehearsal installed under the fixed id `local`, and an existing release is only touched, so a rebuilt image kept serving the old `index.html`. Now `local-$(date +%s)`.
+4. [nit, left] `docs/architecture/decisions.md` row 74, `docs/frontend.md` section 3: the cost is worded as "a release unused for 30 days"; in fact, when the running release is over 30 days old, the next deploy prunes its chunks right after the switch, and a tab opened just before reloads once.
+5. [nit, left] `ops/caddy/Caddyfile`: a `file_server` 404 (`/assets/nope.js`) has `server: Caddy` and no HSTS, nosniff, Referrer-Policy or Permissions-Policy: the deferred `security_headers` block skips error responses. For T26, or a `handle_errors` that imports it.
+6. [nit, left] `.github/workflows/ci.yml`: the comment "Both images or neither" over the two pushes; a failed web push leaves the app image pushed alone (harmless: the deploy needs `publish`).
+7. [nit, left] `apps/web/scripts/precompress.mjs`: `new URL(...).pathname` is percent-encoded, so a checkout path with a space fails; `fileURLToPath` would not.
+8. [nit, left] `apps/web/Dockerfile` says "about 4 MB", `deployment.md` "About 5 MB"; the image is 4.92 MB.
+
+**Verifier, 2026-12-09: NEED_HUMAN.** 1 pass (exit 0) · 2 pass · 3 pass · 4 pass · 5 pass, on the rehearsal stack · 6 human: waits for the merge · Scope clean · Test integrity clean (the Vitest file runs under jsdom, see Notes).
+
+**Done, 2026-12-09:** the developer followed the lab on the rehearsal stack and approved with `/task T28`. The tree was unchanged since the verifier, so its verdict stands: 1-5 pass. 6 is confirmed after the merge, on the server, as Proof of done says; a problem found then is fixed in a new commit.

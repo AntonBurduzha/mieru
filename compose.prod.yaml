@@ -35,6 +35,9 @@ services:
       # Certificates, ACME account and the local CA: must survive a recreate
       - caddy-data:/data
       - caddy-config:/config
+      # The web app's files: deploy.sh installs each release there, and Caddy only reads them.
+      # The directory, so a new release needs no restart; current is a relative link inside it
+      - ${MIERU_WEB_DIR:-/opt/mieru/web}:/srv/web:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 5s

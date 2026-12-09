@@ -47,7 +47,7 @@ These are starting budgets. A budget may go down, and it goes up only through a 
 
 ## 3. Rendering and deploy
 
-**Build.** `vite build` writes `apps/web/dist/`: `index.html` plus content-hashed files in `dist/assets/`. The build also writes a `.gz` copy of every text file at maximum compression, which Caddy serves directly (`file_server { precompressed gzip }`). Caddy could serve Brotli `.br` copies the same way; they can be added to the build later.
+**Build.** `vite build` writes `apps/web/dist/`: `index.html` plus content-hashed files in `dist/assets/`. Then `scripts/precompress.mjs` writes a `.gz` copy, at level 9, beside every `.html`, `.js`, `.css` and `.svg` file outside `dist/.vite/` (`pnpm build:dist` runs both; `pnpm build` checks the types first). Caddy serves the copies directly (`file_server { precompressed gzip }`). Caddy could serve Brotli `.br` copies the same way; they can be added to the build later.
 
 **One build for every environment.** No build-time environment variables. Anything that differs between local and production (the ingest URL shown in the snippet, for example) comes from the API at run time.
 
@@ -60,10 +60,11 @@ These are starting budgets. A budget may go down, and it goes up only through a 
 | `/theme-init.js`, `/favicon.svg` | static | `public, max-age=3600` |
 | anything else | `try_files {path} /index.html` (client-side routes) | `no-cache` on `index.html`, so every load picks up a new deploy |
 
-**Deploy.** CI builds a small `mieru-web` image that only carries `dist/`. `deploy.sh` copies the files out of the image onto the server's disk; no container keeps running:
+**Deploy.** CI builds a small `mieru-web` image (busybox) that carries `dist/` and its install script, `apps/web/deploy/install.sh`. `deploy.sh` runs it once, after the api restarts, as a one-off container that writes into `/opt/mieru/web` ([decision 73](architecture/decisions.md)); no container keeps running:
 
-- The hashed files go into one shared `/opt/mieru/web/assets/` folder. Existing files are never overwritten, and files older than 30 days are deleted.
-- `index.html` goes into `/opt/mieru/web/releases/<sha>/`, and a `current` symlink is switched to it in one atomic step.
+- The hashed files go into one shared `/opt/mieru/web/assets/` folder, each copied under a temporary name and renamed into place. Existing files are never overwritten, only touched.
+- `index.html`, `theme-init.js`, `favicon.svg` and their `.gz` copies go into `/opt/mieru/web/releases/<sha>/`, built under a temporary name and renamed whole. Then a relative `current` symlink is renamed over the old one, so the switch is one atomic step.
+- Assets and releases over 30 days old are pruned, except the ones this release ships and the release `current` names ([decision 74](architecture/decisions.md)).
 - Caddy serves `/opt/mieru/web/current` and the shared `assets/` folder from a read-only mount. No reload is needed.
 
 Old assets stay around on purpose: a tab opened before a deploy still loads its old lazy chunks. If a chunk is missing anyway, the app listens for Vite's `vite:preloadError` event and reloads the page once.

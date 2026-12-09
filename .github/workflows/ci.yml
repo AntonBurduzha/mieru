@@ -161,7 +161,8 @@ jobs:
           path: apps/web/playwright-report/
           retention-days: 7
 
-  # Every PR builds the image and imports both apps from it, so a broken image fails review
+  # Every PR builds both images: the app image imports both apps, and the web image
+  # installs into a temporary folder. A broken image fails review
   image:
     needs: backend
     runs-on: ubuntu-24.04
@@ -190,6 +191,18 @@ jobs:
         run: docker run --rm mieru-app:ci python -c "from mieru.ingest.tracker import load_tracker; t = load_tracker(); assert t is not None and len(t.gzipped) <= 1024"
       - name: The country database is in the image and answers
         run: docker run --rm mieru-app:ci python -c "from pathlib import Path; from mieru.ingest.geo import open_geo; c = open_geo(Path('data/dbip-country-lite.mmdb')).country('8.8.8.8'); assert len(c) == 2 and c != 'ZZ', c; print(c)"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          load: true
+          push: false
+          tags: mieru-web:ci
+          # A scope of its own, so the two images don't evict each other's cache
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+      - name: The web install works against a temporary folder
+        run: apps/web/deploy/install.test.sh mieru-web:ci
 
   # A separate job, so only main ever holds a token that can write packages
   publish:
@@ -234,8 +247,24 @@ jobs:
         run: docker run --rm ghcr.io/antonburduzha/mieru-app:${{ github.sha }} python -c "from mieru.ingest.tracker import load_tracker; t = load_tracker(); assert t is not None and len(t.gzipped) <= 1024"
       - name: The country database is in the image and answers
         run: docker run --rm ghcr.io/antonburduzha/mieru-app:${{ github.sha }} python -c "from pathlib import Path; from mieru.ingest.geo import open_geo; c = open_geo(Path('data/dbip-country-lite.mmdb')).country('8.8.8.8'); assert len(c) == 2 and c != 'ZZ', c; print(c)"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          load: true
+          push: false
+          tags: |
+            ghcr.io/antonburduzha/mieru-web:${{ github.sha }}
+            ghcr.io/antonburduzha/mieru-web:main
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=web
+      - name: The web install works against a temporary folder
+        run: apps/web/deploy/install.test.sh ghcr.io/antonburduzha/mieru-web:${{ github.sha }}
+      # Both images or neither: deploy.sh pulls both for the commit
       - name: Push
-        run: docker push --all-tags ghcr.io/antonburduzha/mieru-app
+        run: |
+          docker push --all-tags ghcr.io/antonburduzha/mieru-app
+          docker push --all-tags ghcr.io/antonburduzha/mieru-web
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
