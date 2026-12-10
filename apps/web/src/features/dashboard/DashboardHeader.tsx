@@ -1,9 +1,10 @@
 import type { Site } from '@/features/sites'
 
 import { DateRangePicker, type PeriodChoice } from './DateRangePicker'
+import { RealtimeBadge } from './RealtimeBadge'
 import { SiteSwitcher } from './SiteSwitcher'
 
-/** The domain as the page's heading, the site switcher, and the date picker. */
+/** The domain as the page's heading, the site switcher, the current visitors, and the date picker. */
 export function DashboardHeader({
   site,
   period,
@@ -21,6 +22,7 @@ export function DashboardHeader({
         </h1>
         <SiteSwitcher siteId={site.id} />
       </div>
+      <RealtimeBadge siteId={site.id} />
       <DateRangePicker value={period} timezone={site.timezone} onChange={onPeriodChange} />
     </header>
   )

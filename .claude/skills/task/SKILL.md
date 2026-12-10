@@ -136,7 +136,8 @@ Running `/task <ID>` now means "I tested it and it works". It also confirms the 
    - Set the Now block's Next to the first `todo` task whose dependencies will all be done after this merge.
    - Add the Done line to Review.
 5. **Commit:** follow `.claude/skills/commit/SKILL.md`. It makes one commit of everything since the spec commit, and writes the PR description to `.git/pr-<ID>.md`.
-6. **End the run with:**
+6. **Delete the QA notes** `docs/learn/<ID>-qa.md` (the developer's choice at T22): the lab is passed, and nothing reads them after Finish. Keep the lab.
+7. **End the run with:**
    - `git log --oneline -1`, then "Look it over in Cursor. Anything to change before the push: tell me, and I'll amend it.";
    - `! git push -u origin <branch> && gh pr create --draft --title "<commit subject>" --body-file .git/pr-<ID>.md`;
    - "Mark it ready when CI is green, then merge.";

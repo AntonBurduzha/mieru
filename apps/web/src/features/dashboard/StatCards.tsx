@@ -6,7 +6,8 @@ import { cn } from '@/lib/cn'
 import { formatMetric, formatMetricShort, METRIC_LABELS } from './labels'
 import type { Totals } from './queries'
 import { type Metric, METRICS } from './search'
-import { StatsProblem, useStatsProblem } from './StatsProblem'
+import { StatsProblem } from './StatsProblem'
+import { useStatsProblem } from './useStatsProblem'
 
 /**
  * The five headline numbers. Each card is a toggle button: pressing one makes its metric the

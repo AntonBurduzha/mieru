@@ -1,6 +1,6 @@
 import { http, HttpResponse, type PathParams } from 'msw'
 
-import type { components } from '@/api/schema'
+import type { components, operations } from '@/api/schema'
 
 // Every body these handlers answer with is built from the generated schema types, so a
 // backend change that breaks the app's assumptions breaks the tests' typecheck too
@@ -198,6 +198,125 @@ export function timeseriesHandler(
       const points = typeof answer === 'function' ? answer(query) : answer
       if (points instanceof HttpResponse) return points
       const body: TimeseriesOut = { results: points }
+      return HttpResponse.json(body)
+    },
+  )
+}
+
+type RealtimeOut = Schemas['RealtimeOut']
+
+/**
+ * GET /sites/:id/stats/realtime: `answer` gives the count of current visitors (or a function of
+ * the query that gives it or an error). The endpoint takes no parameters, so a request carrying
+ * any answers 422. `requests` records every request.
+ */
+export function realtimeHandler(answer: StatsAnswer<number>, requests: StatsRequest[] = []) {
+  return http.get<{ siteId: string }>(
+    '/api/v1/sites/:siteId/stats/realtime',
+    ({ params, request }) => {
+      const query = new URL(request.url).searchParams
+      requests.push({ siteId: Number(params.siteId), query })
+      if ([...query.keys()].length > 0) {
+        return errorResponse(422, 'validation_failed', 'Realtime takes no parameters')
+      }
+      const visitors = typeof answer === 'function' ? answer(query) : answer
+      if (visitors instanceof HttpResponse) return visitors
+      const body: RealtimeOut = { visitors }
+      return HttpResponse.json(body)
+    },
+  )
+}
+
+type BreakdownOut = Schemas['BreakdownOut']
+type BreakdownRow = Schemas['BreakdownRow']
+type BreakdownQuery = NonNullable<
+  operations['breakdown_api_v1_sites__site_id__stats_breakdown_get']['parameters']['query']
+>
+export type BreakdownProperty = NonNullable<BreakdownQuery['property']>
+
+const BREAKDOWN_PROPERTIES: readonly string[] = [
+  'source',
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'page',
+  'entry_page',
+  'exit_page',
+  'country',
+  'device',
+  'browser',
+  'os',
+] satisfies BreakdownProperty[]
+
+function isBreakdownProperty(value: string | null): value is BreakdownProperty {
+  return value !== null && BREAKDOWN_PROPERTIES.includes(value)
+}
+
+/** One value of a breakdown, and the count of the metric that orders the rows. */
+export interface BreakdownItem {
+  value: string
+  count: number
+}
+
+/** The metric the API orders a property's rows by, and answers with when no `metrics` is asked. */
+export function orderingMetric(property: BreakdownProperty): 'visitors' | 'visits' {
+  return property === 'entry_page' || property === 'exit_page' ? 'visits' : 'visitors'
+}
+
+/**
+ * A breakdown's whole list, most first: the same for every property, or a function of the
+ * property and the query that gives it (maybe later, to hold a request open) or an error.
+ */
+export type BreakdownAnswer =
+  | BreakdownItem[]
+  | ((
+      property: BreakdownProperty,
+      query: URLSearchParams,
+    ) =>
+      | BreakdownItem[]
+      | HttpResponse<ErrorBody>
+      | Promise<BreakdownItem[] | HttpResponse<ErrorBody>>)
+
+/**
+ * GET /sites/:id/stats/breakdown as the API answers it: one page (`limit`, default 10; `page`,
+ * default 1) of `answer`'s list, each row carrying its property and the metric that orders it
+ * (`visits` for entry and exit pages, else `visitors`), and `next_page` only when more rows
+ * follow. A request without a known `property`, with `metrics` (the panels ask for none), or
+ * with a `limit` outside 1-100 answers 422. `requests` records every request.
+ */
+export function breakdownHandler(answer: BreakdownAnswer, requests: StatsRequest[] = []) {
+  return http.get<{ siteId: string }>(
+    '/api/v1/sites/:siteId/stats/breakdown',
+    async ({ params, request }) => {
+      const query = new URL(request.url).searchParams
+      requests.push({ siteId: Number(params.siteId), query })
+      const property = query.get('property')
+      if (!isBreakdownProperty(property)) {
+        return errorResponse(422, 'validation_failed', 'Unknown breakdown property')
+      }
+      if (query.has('metrics')) {
+        return errorResponse(422, 'validation_failed', 'Unexpected breakdown metrics')
+      }
+      const limit = Number(query.get('limit') ?? '10')
+      const page = Number(query.get('page') ?? '1')
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        return errorResponse(422, 'validation_failed', 'Unexpected breakdown limit')
+      }
+      if (!Number.isInteger(page) || page < 1) {
+        return errorResponse(422, 'validation_failed', 'Unexpected breakdown page')
+      }
+      const items = typeof answer === 'function' ? await answer(property, query) : answer
+      if (items instanceof HttpResponse) return items
+      const metric = orderingMetric(property)
+      const start = (page - 1) * limit
+      const results = items.slice(start, start + limit).map(({ value, count }) => {
+        const row: BreakdownRow = {}
+        row[property] = value
+        row[metric] = count
+        return row
+      })
+      const body: BreakdownOut =
+        start + limit < items.length ? { results, next_page: page + 1 } : { results }
       return HttpResponse.json(body)
     },
   )

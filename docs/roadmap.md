@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| **Next** | T22 |
+| **Next** | T23 |
 | **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. |
 | **Updated** | 2026-12-10 |
 
@@ -72,7 +72,7 @@
 | T20 | **Web foundation.** The Vite app per [frontend.md](frontend.md): router, typed client, queries, shell, theme, auth pages, sites list, the web CI job and size budgets | A1 | T16, T17 | done |
 | T28 | **Web deploy.** The `mieru-web` image, atomic installs by `deploy.sh`, Caddy serving the files with the cache headers of [frontend.md](frontend.md) section 3 | | T20 | done |
 | T21 | **Dashboard.** Date range, stat cards, the chart, filters in the URL | D1, D2, D6 (with T22) | T19, T20 | done |
-| T22 | **Breakdown panels.** Panels with tabs, click to filter, "show more", the realtime badge, loading, empty and error states, the "IP Geolocation by DB-IP" credit under the countries panel (CC BY 4.0) | D3, D4, D6 | T21 | build |
+| T22 | **Breakdown panels.** Panels with tabs, click to filter, "show more", the realtime badge, loading, empty and error states, the "IP Geolocation by DB-IP" credit under the countries panel (CC BY 4.0) | D3, D4, D6 | T21 | done |
 | T23 | **Onboarding.** Add a site, the snippet with a copy button, the install check turning green | A2 | T17, T20 | todo |
 
 ## M4: MVP launch

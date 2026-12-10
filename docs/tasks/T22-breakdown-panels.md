@@ -1,7 +1,7 @@
 ---
 id: T22
 title: Breakdown panels
-status: build
+status: done
 features: [D3, D4, D6]
 depends: [T21]
 branch: t22-breakdown-panels
@@ -66,7 +66,8 @@ A site owner sees what drives traffic: top sources, UTM tags, pages, entry and e
   - the install guide for a site without data (T23);
   - links to referrers, and favicons (never).
 - **Files allowed to change** (paths under `apps/web/` unless they start with `docs/`):
-  - `src/features/dashboard/`: `queries.ts`, `queries.test.ts`, `polling.test.ts`, `Dashboard.tsx`, `DashboardHeader.tsx`, `index.ts`, `labels.ts`.
+  - `src/features/dashboard/`: `queries.ts`, `queries.test.ts`, `polling.test.ts`, `Dashboard.tsx`, `DashboardHeader.tsx`, `index.ts`, `labels.ts`, and for the Fast Refresh split (developer's request at the test) `StatsProblem.tsx`, `StatCards.tsx`, `VisitorsChart.tsx`, `StatsProblem.test.ts` (renamed to `useStatsProblem.test.ts`).
+  - New in `src/features/dashboard/`: `useStatsProblem.ts`.
   - New in `src/features/dashboard/`: `panels.ts`, `RealtimeBadge.tsx`, `RealtimeBadge.test.tsx`, `BreakdownPanel.tsx`, `BreakdownPanel.test.tsx`, `BreakdownDialog.tsx`, `BreakdownDialog.test.tsx`.
   - `src/components/ui/tabs.tsx` and `src/components/ui/dialog.tsx` (new, from the shadcn CLI).
   - `src/lib/format.ts`, `src/lib/format.test.ts`.
@@ -88,7 +89,7 @@ A site owner sees what drives traffic: top sources, UTM tags, pages, entry and e
   - no polling.
 - **`breakdownMetric(property)`:** `'visits'` for `entry_page` and `exit_page`, otherwise `'visitors'`.
 - **`PANELS` in `panels.ts`:** the four panels, each `{ name, tabs: { property, label, noun }[] }`. The noun is the label in lower case unless given:
-  - **Sources:** `source` "Sources"; `utm_source` "UTM sources"; `utm_medium` "UTM mediums"; `utm_campaign` "UTM campaigns". The tabs wrap at 320 px.
+  - **Sources:** `source` "Sources"; `utm_source` "UTM sources"; `utm_medium` "UTM mediums"; `utm_campaign` "UTM campaigns". Their nouns keep the capitals: "UTM sources", "UTM mediums", "UTM campaigns". The tabs wrap at 320 px.
   - **Pages:** `page` "Pages"; `entry_page` "Entry pages"; `exit_page` "Exit pages".
   - **Countries:** `country` "Countries". It has one tab, so it shows an `<h2>` and no tablist.
   - **Devices:** `device` "Devices"; `browser` "Browsers"; `os` "OS", noun "operating systems".
@@ -106,34 +107,34 @@ A site owner sees what drives traffic: top sources, UTM tags, pages, entry and e
   - The dialog's title is the tab's label.
 
 ## Acceptance criteria
-The `test -- …` commands run `pnpm --dir apps/web test -- …`.
+The `test …` commands run `pnpm --dir apps/web test …`.
 
 1. The header shows "N current visitors" from `/stats/realtime`, "1 current visitor" in the singular.
    - It asks again every 30 s, for every period, yesterday included.
    - A skeleton of the badge's size shows while it loads.
    - A failed first load shows no badge, and a failed poll keeps the last number.
 
-   (auto: `test -- RealtimeBadge`)
-2. The four panels and their tabs are those of `PANELS`. A tab shows up to 10 rows. Each row has its value, a bar sized against the largest row, and its count: compact, with the exact value in `title`. The column headers name the property and the metric. (auto: `test -- BreakdownPanel -t rows`)
+   (auto: `test RealtimeBadge`)
+2. The four panels and their tabs are those of `PANELS`. A tab shows up to 10 rows. Each row has its value, a bar sized against the largest row, and its count: compact, with the exact value in `title`. The column headers name the property and the metric. (auto: `test BreakdownPanel -t rows`)
 3. Each panel asks only for its visible tab: `property`, the view's `period`, `from`, `to` and `filters`, `limit=10`, and no `metrics`.
    - A tab switch asks for the new property and shows a skeleton, never the old tab's rows.
    - A view change keeps the same tab's rows, dimmed, until the new ones arrive.
    - Panels poll every 60 s while the period includes today.
 
-   (auto: `test -- BreakdownPanel -t requests`)
+   (auto: `test BreakdownPanel -t requests`)
 4. A panel's states:
    - an empty tab shows "No <noun> <periodPhrase>";
    - a failure shows "Couldn't load <noun>." with Retry;
    - a 503 shows "Stats are busy. Retrying…".
 
-   A failed panel leaves the cards, the chart and the other panels working. (auto: `test -- BreakdownPanel -t states`)
-5. Countries show the name from `countryName`, with an `aria-hidden` flag; `ZZ` is "Unknown", with no flag. Under the panel, "IP Geolocation by DB-IP" links to `https://db-ip.com`. (auto: `test -- BreakdownPanel -t countries && pnpm --dir apps/web test -- format`)
-6. A row click sets its property's filter in the URL. It replaces any value the property had and keeps the other params, and the filter's chip appears. The next requests of the cards, the chart and every panel carry the filter. (auto: `test -- BreakdownPanel -t filter`)
+   A failed panel leaves the cards, the chart and the other panels working. (auto: `test BreakdownPanel -t states`)
+5. Countries show the name from `countryName`, with an `aria-hidden` flag; `ZZ` is "Unknown", with no flag. Under the panel, "IP Geolocation by DB-IP" links to `https://db-ip.com`. (auto: `test BreakdownPanel -t countries && pnpm --dir apps/web test format`)
+6. A row click sets its property's filter in the URL. It replaces any value the property had and keeps the other params, and the filter's chip appears. The next requests of the cards, the chart and every panel carry the filter. (auto: `test BreakdownPanel -t filter`)
 7. "Show more" appears only when the first page has `next_page`. It opens a dialog titled by the tab's label: 100 rows a page, with "Load more" while `next_page` is set.
    - A row click in the dialog adds its filter and closes the dialog. Focus goes to the panel's active tab; on Countries, to its heading.
    - Escape closes the dialog and gives focus back to "Show more".
 
-   (auto: `test -- BreakdownDialog`)
+   (auto: `test BreakdownDialog`)
 8. On a seeded site, the journey `dashboard panels` runs in both themes:
    - each panel's first tab shows the API's breakdown rows and counts;
    - the UTM campaigns tab shows "launch";
@@ -195,5 +196,32 @@ The `test -- …` commands run `pnpm --dir apps/web test -- …`.
   - A row click in the dialog moves focus by hand, as `FilterBar` does. The "Show more" button can vanish once the filtered list has 10 rows or fewer.
 
 **Build progress**
+- Slice 1 tests: `RealtimeBadge.test.tsx` (10 tests, criterion 1, all red), the `dashboard` journey's `expectRealtime` (red). Helpers: `realtimeHandler` (422 on any query param), `renderDashboard`'s `realtime` option (default 7) and `realtimes`, the stand's `realtime` kind. The skeleton is found by `data-slot="skeleton"`; its size isn't testable in jsdom.
+- Slice 1 code: `realtimeQuery` in `queries.ts` (+24), `RealtimeBadge.tsx` (25, a `<p>` with an `aria-hidden` dot in `bg-chart-2` and the text, `Skeleton h-5 w-36` while pending, nothing on a first-load error), `DashboardHeader.tsx` (badge between the domain and the date picker), `index.ts`, the loader starts realtime, frontend.md sections 6 and 8. Default retries. Checks: `check.sh web` green (217 tests), all 6 journeys pass.
+- Slice 2 tests: `BreakdownPanel.test.tsx` (13 red: `rows` 7 for criterion 2, `requests` 6 for criterion 3; through `renderDashboard`, no imports of new source), the `dashboard panels` journey (red on the Sources rows). Helpers: `breakdownHandler` (pages by `limit`/`page`, count under `visits` for entry/exit pages, 422 on unknown property, any `metrics`, limit outside 1-100; async answers), `BREAKDOWN_ROWS` default and `breakdowns` in `renderDashboard`, the stand's `breakdown` kind. Builder contract: `section` (role region), row `li` > one button, `aria-describedby` text holds the compact count, `title` the exact one; one inline `style.width` % per row; `[data-slot="skeleton"]` and `aria-busy` inside the section; request keys exactly `statsParams` + `property`, `limit`.
+- Slice 2 code: `breakdownQuery`, `breakdownMetric`, `Breakdown` types in `queries.ts` (~+52), `panels.ts` (45), `BreakdownPanel.tsx` (183), `tabs.tsx` (77, shadcn), `Dashboard.tsx` (+19, a `md:grid-cols-2` grid outside the cards' dimmed wrapper), `index.ts`, the loader starts the four first tabs. Checks: `check.sh web` green (230), all 8 journeys pass, `/sites/$siteId` 199.5 KB of 250. Decisions: tabbed panel `<section aria-label>`, Countries `aria-labelledby` + `<h2>`; the count span sits beside the button with `title`, the button's `aria-describedby` is `"<countId> <metricHeaderId>"`; skeleton = 5 `Skeleton`s in `div aria-busy`; placeholder list `ul aria-busy opacity-60`, kept only when `previousQuery?.queryKey[4] === property`. **shadcn CLI 4.24.1 misreads the utils alias `@/lib/cn`**: it writes `import { cn } from "cn"` and adds the npm package `cn` to package.json and the lockfile; the builder restored both and fixed the import. Left for slice 3: `onFilter` is a no-op, `periodPhrase` unused, no error/busy/empty branch (a failed query shows the skeleton), flags. Docs: section 6 still says three panels (slice 4).
+- Slice 3 tests: `BreakdownPanel.test.tsx` +13 red (`states` 6, `countries` 3, `filter` 4; each `-t` selects only its group), `format.test.ts` +18 `flagEmoji` cases (uppercase A-Z only; red as "not a function", typecheck red on that file until the export exists), the `dashboard panels` Countries check (`expectCountries`, names from the browser's `Intl.DisplayNames`; red at the credit link) and the `filter` journey's row clicks (Google, then the first non-ZZ country, reload, axe; red at the first `toHaveURL`). No helper changes. Contract: empty text exactly `No ${noun} ${periodPhrase}`; failure through `useStatsProblem` + `StatsProblem`; the flag in its own element under an `aria-hidden` wrapper in the `li`, the name inside the button; the credit inside the Countries section, after the list (whole sentence or "DB-IP" as the link). The panels journey title had lost the space after `dashboard panels:` (not the test-writer's edit); slice 3's builder restores it.
+- Slice 3 code: `BreakdownPanel.tsx` (+~50: in `TabRows` problem before empty before skeleton/list; empty `<p>` `h-40`; the flag a `<span aria-hidden>` inside the button before the name; `GeoCredit` `<p>` with "DB-IP" linked, in every state of the Countries branch), `flagEmoji` in `format.ts` (+14, `^[A-Z]{2}$`, not `ZZ`), `Dashboard.tsx` `onFilter` = `navigate({ search: prev => withFilter(prev, property, value) })`, the journey title's space back, frontend.md section 9. Checks: `check.sh web` green (261), `--grep "dashboard panels|filter"` 3 passed. For slice 4: the panel has no ref to its active tab; the Countries `<h2>` has a `useId` id; focus after a dialog row click needs a ref or `[role=tab][data-state=active]` inside the section, never "Show more".
+- Slice 4 tests: `BreakdownDialog.test.tsx` (7 red in `show more`, criterion 7, red on the missing "Show more"; no helper changes). Contract: "Show more" only when the first page's `nextPage` is set; the dialog named by the tab's label; dialog requests send `limit=100` and always `page`, `page=1` included (the interface's `initialPageParam` 1); a row click focuses the active tab, or the Countries `<h2>` (needs `tabIndex={-1}`), through `onCloseAutoFocus` preventDefault; Escape keeps Radix's return to "Show more"; a filter must not remount the panel.
+- Slice 4 code: `fetchBreakdown` + `breakdownPagesQuery` in `queries.ts` (~+45; `staleTime` 30 s, no polling, `enabled: open`), `BreakdownDialog.tsx` (145), `dialog.tsx` (140, shadcn; the CLI also wanted to overwrite `button.tsx` and add `cn`: both restored), `BreakdownPanel.tsx` (293: `useStatsProblem` lifted to the panel, a shared `BreakdownList` passed to the dialog as `renderRows`, refs, `<h2 tabIndex={-1}>`), frontend.md sections 2, 6, 8, 10, read-path.md. The dialog root is always mounted, only the trigger depends on `nextPage`; a row click closes, then calls `onFilter`; a failed "Load more" shows "Couldn't load more <noun>." Checks: `check.sh web` green (268), `/sites/$siteId` 202.0 KB of 250, `/login` 140.9 of 150, CSS 10.2 of 30; `--grep "dashboard panels|filter"` 3 passed.
+- Full checks: `scripts/check.sh web --full` 5 ok (268 tests, sizes as above, 8 journeys).
+- QA (`docs/learn/T22-qa.md`, scenarios S1-S8): no bugs against the spec. Criteria 1-7 and 9 proven on a stand in a worktree (api :8010, Vite :8011, `mieru_test`, Redis db 13); "Show more" through 120 pages inserted by SQL; a real 503 through a closed ClickHouse port; three breaks each turned a test red. Journeys and sizes not rerun there (they write to the dev database). Spec fixes after QA: the `test -- X` commands ran all 268 tests, now `test X`; the UTM tabs' nouns read "utm campaigns", now they keep the capitals (to the builder with the review). Open for review: realtime is re-asked on every view change (the loader reruns, `staleTime` 0; the API's 10 s cache absorbs it).
+- Review: 1 must-fix (UTM nouns lower-cased), 2 should-fix (the loader re-asks realtime on every view change and on link hover, fix `staleTime: 'static'` in the loader; a row value with `;` can't filter, so render it as plain text), 2 nits (frontend.md:170's "seven requests" leaves out unused first-tab requests; the dialog can repeat a value across pages under a duplicate key). The three fixes went to one builder.
+- Review fixes: each test-first. `panels.ts` (+4 −3, UTM nouns), the loader asks realtime with `staleTime: 'static'` (+4 −1; the badge keeps 0 and polls), `Row` renders a value with `;` as text titled `Can't filter by a value with ";"` (+17, panel and dialog), 3 new tests (271), frontend.md sections 6 and 8. Checks: `check.sh web` green, `--grep "dashboard panels|filter"` 3 passed.
+- QA second pass: the three fixes proven again (S4 UTM texts, S1 realtime only on its poll and not on a view change or hover, S6 a `;` value as text in the panel and the dialog); breaks 4 and 5 each turn a test red. No new bugs. The reviewer isn't rerun: no fix was `(design)`.
+- Verify: DONE. Criteria 1-10 pass; `check.sh web --full` 5 ok (271 tests, 8 journeys); D3, D4, D6 checks exit 0 (backend 75 passed). `diff-check.sh` flags every file as outside the list: it misreads the spec's nested list (paths under `apps/web/`); all are allowed. The `filter` journey was renamed and extended, not weakened.
+- At the developer's test: Vite logged `Could not Fast Refresh ("problemOf" export is incompatible)` for `StatsProblem.tsx`, a T21 file that exported a component next to `problemOf` and `useStatsProblem`. Both moved, unchanged, to `useStatsProblem.ts` (conventions: one component per `PascalCase.tsx`, hooks in `useThing.ts`), the test renamed with them; `StatsProblem.tsx` keeps only the component.
 
 ## Review
+- Lab: `docs/learn/T22-breakdown-panels.md`, scenarios 3.1-3.8; five proofs filled in from QA's third pass (Chrome request blocking and 3G through CDP).
+
+**Reviewer, 2026-12-10:** 1 must-fix, 2 should-fix, 2 nits.
+1. [must-fix, fixed] `apps/web/src/features/dashboard/panels.ts:27-29`: the UTM tabs' nouns were lower-cased ("No utm campaigns …"); they now pass "UTM sources", "UTM mediums", "UTM campaigns". A `states` test holds it.
+2. [should-fix, fixed] `apps/web/src/routes/_app/sites/$siteId/index.tsx:50`: the loader re-asked `/stats/realtime` on every view change and on link hover; it now asks with `staleTime: 'static'`, and the badge keeps its 30 s poll. A RealtimeBadge test holds it.
+3. [should-fix, fixed] `apps/web/src/features/dashboard/BreakdownPanel.tsx:262-268`: a value with `;` gave a filter button that did nothing (the API's `filters` can't escape `;`); such a row is now plain text titled `Can't filter by a value with ";"`, in the panel and the dialog. A `filter` test holds it.
+4. [nit, left] `docs/frontend.md:170`: "seven requests" per view change leaves out the unused first-tab request of each panel left on another tab (up to four).
+5. [nit, left] `apps/web/src/features/dashboard/BreakdownDialog.tsx:118`: on a period with today, a value can move from page 1 to page 2 between "Load more" clicks and show twice under a duplicate React key; fix by dropping repeated values when flattening.
+
+**Verifier, 2026-12-10: DONE.** 1-7 pass (exit 0) · 8 pass (`dashboard panels`, both themes) · 9 pass (`filter`) · 10 pass (`/sites/$siteId` 202.0 KB of 250) · `check.sh web --full` 5 ok · D3, D4, D6 exit 0 · Scope clean (diff-check's flags misread the nested list) · Test integrity clean.
+
+**Done, 2026-12-10.** The developer tested the app through the lab and confirmed the `human:` criteria. The verifier was not rerun after the `useStatsProblem.ts` move (the developer's call); its DONE above stands. D3, D4, D6 flipped to passing.

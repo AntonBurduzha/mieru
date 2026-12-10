@@ -9,7 +9,8 @@ import { type ChartPoint, AreaChart } from './AreaChart'
 import { bucketLabel, formatMetric, formatMetricShort, METRIC_LABELS } from './labels'
 import type { TimeseriesPoint } from './queries'
 import type { Metric } from './search'
-import { StatsProblem, useStatsProblem } from './StatsProblem'
+import { StatsProblem } from './StatsProblem'
+import { useStatsProblem } from './useStatsProblem'
 
 /**
  * The trend of the chart metric, one point per bucket, or the same points as a table.

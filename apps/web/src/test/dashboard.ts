@@ -6,12 +6,17 @@ import type { AppRouter } from '@/router'
 
 import {
   aggregateHandler,
+  type BreakdownAnswer,
+  breakdownHandler,
+  type BreakdownItem,
+  type BreakdownProperty,
   type DashboardMetric,
   makeMe,
   makePoint,
   makeSite,
   makeTotals,
   meHandler,
+  realtimeHandler,
   type Site,
   sitesHandlers,
   type StatsAnswer,
@@ -32,9 +37,61 @@ export const DAY_POINTS: TimeseriesPoint[] = [
   makePoint('2026-11-16', { visitors: 30, visits: 31, pageviews: 88, bounce_rate: 25 }),
 ]
 
+/** The current visitors realtime answers with by default. */
+export const REALTIME_VISITORS = 7
+
+/**
+ * Each property's rows the breakdown answers with by default, most first: under 10 each, so
+ * no "Show more". No count or value is one another dashboard test looks for on the page.
+ */
+export const BREAKDOWN_ROWS: Record<BreakdownProperty, BreakdownItem[]> = {
+  source: [
+    { value: 'Google', count: 430 },
+    { value: 'Direct', count: 210 },
+    { value: 'news.example', count: 95 },
+  ],
+  utm_source: [{ value: 'newsletter', count: 64 }],
+  utm_medium: [{ value: 'email', count: 63 }],
+  utm_campaign: [{ value: 'launch', count: 62 }],
+  page: [
+    { value: '/', count: 520 },
+    { value: '/pricing', count: 260 },
+    { value: '/blog/hello', count: 120 },
+  ],
+  entry_page: [
+    { value: '/', count: 480 },
+    { value: '/pricing', count: 150 },
+  ],
+  exit_page: [
+    { value: '/pricing', count: 310 },
+    { value: '/', count: 205 },
+  ],
+  country: [
+    { value: 'NL', count: 330 },
+    { value: 'DE', count: 220 },
+    { value: 'ZZ', count: 11 },
+  ],
+  device: [
+    { value: 'Desktop', count: 610 },
+    { value: 'Mobile', count: 230 },
+    { value: 'Tablet', count: 5 },
+  ],
+  browser: [
+    { value: 'Chrome', count: 500 },
+    { value: 'Firefox', count: 240 },
+    { value: 'Safari', count: 105 },
+  ],
+  os: [
+    { value: 'Windows', count: 350 },
+    { value: 'macOS', count: 280 },
+    { value: 'Android', count: 215 },
+  ],
+}
+
 /**
  * The dashboard at `path` (`/sites/1?period=7d`), for a logged-in member of `sites`, with the
- * stats endpoints answering `totals` and `points` (or an error, as `internalError`). `aggregates` and `timeseries` record every
+ * stats endpoints answering `totals`, `points`, `realtime` and `breakdown` (or an error, as
+ * `internalError`). `aggregates`, `timeseries`, `realtimes` and `breakdowns` record every
  * stats request, so a test can read the parameters the app sent.
  */
 export function renderDashboard(
@@ -43,21 +100,29 @@ export function renderDashboard(
     sites = [ALPHA],
     totals = makeTotals(),
     points = DAY_POINTS,
+    realtime = REALTIME_VISITORS,
+    breakdown = (property) => BREAKDOWN_ROWS[property],
   }: {
     sites?: Site[]
     totals?: StatsAnswer<Totals>
     points?: StatsAnswer<TimeseriesPoint[]>
+    realtime?: StatsAnswer<number>
+    breakdown?: BreakdownAnswer
   } = {},
 ) {
   const aggregates: StatsRequest[] = []
   const timeseries: StatsRequest[] = []
+  const realtimes: StatsRequest[] = []
+  const breakdowns: StatsRequest[] = []
   server.use(
     meHandler(makeMe()),
     ...sitesHandlers(sites),
     aggregateHandler(totals, aggregates),
     timeseriesHandler(points, timeseries),
+    realtimeHandler(realtime, realtimes),
+    breakdownHandler(breakdown, breakdowns),
   )
-  return { ...renderApp(path), aggregates, timeseries }
+  return { ...renderApp(path), aggregates, timeseries, realtimes, breakdowns }
 }
 
 /** The search params of the URL the app is on, as the address bar shows them. */

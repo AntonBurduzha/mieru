@@ -1,6 +1,13 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { countryName, formatBucket, formatDuration, formatPercent, todayIn } from './format'
+import {
+  countryName,
+  flagEmoji,
+  formatBucket,
+  formatDuration,
+  formatPercent,
+  todayIn,
+} from './format'
 
 // The browser's zone is UTC+14 here, the furthest from UTC, so a label moved into the
 // browser's zone, or a date read in it, lands on another hour or day. vi.hoisted runs before
@@ -81,6 +88,30 @@ describe('countryName', () => {
   it('calls ZZ "Unknown"', () => {
     expect(countryName('ZZ')).toBe('Unknown')
   })
+})
+
+describe('flagEmoji', () => {
+  // A flag is a pair of regional-indicator symbols, U+1F1E6 for A on to U+1F1FF for Z
+  it.each([
+    ['NL', '\u{1F1F3}\u{1F1F1}'],
+    ['DE', '\u{1F1E9}\u{1F1EA}'],
+    ['UA', '\u{1F1FA}\u{1F1E6}'],
+    ['US', '\u{1F1FA}\u{1F1F8}'],
+    ['AZ', '\u{1F1E6}\u{1F1FF}'],
+  ])('shows %s as its pair of regional indicators', (code, flag) => {
+    expect(flagEmoji(code)).toBe(flag)
+  })
+
+  it('shows no flag for ZZ, an unknown country', () => {
+    expect(flagEmoji('ZZ')).toBe('')
+  })
+
+  it.each(['', 'N', 'NLD', 'nl', 'Nl', 'N1', '12', ' NL', 'NL ', 'É', 'ÉU', '@['])(
+    'shows no flag for %j, not two letters A-Z',
+    (code) => {
+      expect(flagEmoji(code)).toBe('')
+    },
+  )
 })
 
 describe('todayIn', () => {

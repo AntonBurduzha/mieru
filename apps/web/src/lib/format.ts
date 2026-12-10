@@ -61,6 +61,20 @@ export function countryName(code: string): string {
   }
 }
 
+// The regional indicator for A; the one for each next letter follows it
+const REGIONAL_A = 0x1f1e6
+
+/**
+ * A country's flag from its ISO code: the pair of regional-indicator symbols ("NL" as the Dutch flag).
+ * `ZZ`, an unknown country, and anything that isn't two uppercase letters have none: `''`.
+ */
+export function flagEmoji(code: string): string {
+  if (code === 'ZZ' || !/^[A-Z]{2}$/.test(code)) return ''
+  return String.fromCodePoint(
+    ...Array.from(code, (letter) => REGIONAL_A + letter.charCodeAt(0) - 'A'.charCodeAt(0)),
+  )
+}
+
 /** Today's date, `YYYY-MM-DD`, in `timezone` (a site's), never in the browser's zone. */
 export function todayIn(timezone: string): string {
   const parts = new Intl.DateTimeFormat('en-US', {

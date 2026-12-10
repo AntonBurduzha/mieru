@@ -111,12 +111,22 @@ export interface Timeseries {
   results: ({ date: string } & Record<string, number | string | null | undefined>)[]
 }
 
+export interface Realtime {
+  visitors: number
+}
+
+/** One page of a breakdown: each row holds its property's value and the metrics asked. */
+export interface Breakdown {
+  results: Record<string, string | number | null | undefined>[]
+  next_page?: number | null
+}
+
 /** What the API answers for a site's stats: the numbers the page must show. */
-export async function stats<T extends Aggregate | Timeseries>(
+export async function stats<T extends Aggregate | Timeseries | Realtime | Breakdown>(
   page: Page,
   siteId: number,
-  kind: 'aggregate' | 'timeseries',
-  query: Record<string, string>,
+  kind: 'aggregate' | 'timeseries' | 'realtime' | 'breakdown',
+  query: Record<string, string> = {},
 ): Promise<T> {
   const response = await page.request.get(
     `/api/v1/sites/${String(siteId)}/stats/${kind}?${new URLSearchParams(query).toString()}`,

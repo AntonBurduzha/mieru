@@ -5,8 +5,11 @@ import { isApiError } from '@/api/errors'
 import { NotFound } from '@/components/NotFound'
 import {
   aggregateQuery,
+  breakdownQuery,
   Dashboard,
   dashboardSearch,
+  PANELS,
+  realtimeQuery,
   SEARCH_DEFAULTS,
   statsParams,
   timeseriesQuery,
@@ -44,6 +47,16 @@ export const Route = createFileRoute('/_app/sites/$siteId/')({
     const ignore = () => undefined
     void context.queryClient.query(aggregateQuery(params.siteId, deps)).catch(ignore)
     void context.queryClient.query(timeseriesQuery(params.siteId, deps)).catch(ignore)
+    // Realtime doesn't depend on the view: asked only when nothing is cached, so a view change
+    // or a link's preload never asks again. The badge's own poll keeps it fresh
+    void context.queryClient
+      .query({ ...realtimeQuery(params.siteId), staleTime: 'static' })
+      .catch(ignore)
+    // Each panel's first tab: a panel left on another tab leaves one of these unused
+    for (const { tabs } of PANELS) {
+      const query = breakdownQuery(params.siteId, deps, tabs[0].property)
+      void context.queryClient.query(query).catch(ignore)
+    }
   },
   component: SitePage,
   notFoundComponent: NotFound,

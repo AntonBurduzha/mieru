@@ -4,11 +4,13 @@ import { getRouteApi } from '@tanstack/react-router'
 import type { Site } from '@/features/sites'
 import { cn } from '@/lib/cn'
 
+import { BreakdownPanel } from './BreakdownPanel'
 import { DashboardHeader } from './DashboardHeader'
 import { FilterBar } from './FilterBar'
 import { periodPhrase } from './labels'
+import { PANELS } from './panels'
 import { aggregateQuery, timeseriesQuery } from './queries'
-import { statsParams, withoutFilter } from './search'
+import { statsParams, withFilter, withoutFilter } from './search'
 import { StatCards } from './StatCards'
 import { VisitorsChart } from './VisitorsChart'
 
@@ -17,8 +19,9 @@ const route = getRouteApi('/_app/sites/$siteId/')
 
 /**
  * A site's dashboard: the header (domain, site switcher, date picker), the filters, the cards
- * and the chart. The view lives in the URL; changing it keeps the old numbers on screen,
- * dimmed under a thin progress bar, until the new ones arrive.
+ * the chart and the four breakdown panels. The view lives in the URL; changing it keeps the old
+ * numbers on screen, dimmed under a thin progress bar, until the new ones arrive. Each panel
+ * dims on its own.
  */
 export function Dashboard({ site }: { site: Site }) {
   const search = route.useSearch()
@@ -66,6 +69,22 @@ export function Dashboard({ site }: { site: Site }) {
           metric={search.metric}
           periodPhrase={periodPhrase(search)}
         />
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {PANELS.map((panel) => (
+          <BreakdownPanel
+            key={panel.name}
+            siteId={site.id}
+            params={params}
+            timezone={site.timezone}
+            panel={panel}
+            periodPhrase={periodPhrase(search)}
+            // A row click sets its property's filter, replacing any value it had
+            onFilter={(property, value) => {
+              void navigate({ search: (prev) => withFilter(prev, property, value) })
+            }}
+          />
+        ))}
       </div>
     </div>
   )
