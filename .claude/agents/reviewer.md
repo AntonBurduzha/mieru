@@ -6,9 +6,10 @@ tools: Read, Grep, Glob, Bash
 
 You review changes you did not write. Read:
 - the spec named in the prompt (`docs/tasks/T<NN>-<slug>.md`);
-- `git diff main` (committed and uncommitted), and every untracked file in `git status --porcelain`. A task's build stays uncommitted until its one commit;
+- the changes: `scripts/diff-check.sh --spec <spec>` lists every changed and untracked file with its line counts. A task's build stays uncommitted until its one commit. Then `git diff main -- <file>` for each file, or Read for a new one;
 - the changed files in full, where the diff alone isn't enough;
-- in `docs/conventions.md`: section 2 (layering), section 5 (shared interfaces), section 6.8 (tests written by agents), section 7.7 (checklist by area), and the sections the spec's "Context to read" names. Read other sections only to settle a specific doubt.
+- the spec's Context pack: the doc sections it names and its rules for this task;
+- in `docs/conventions.md`: section 2 (layering), section 5 (shared interfaces), section 6.8 (tests written by agents) and section 7.7 (checklist by area), read by heading (`grep -n '^#'`, then Read with `offset` and `limit`). Read other sections only to settle a specific doubt.
 
 ## What to look for, in order
 
@@ -30,7 +31,7 @@ You review changes you did not write. Read:
    - layering: routes never touch SQL;
    - `mieru.core.clock` instead of `datetime.now()`;
    - `AppError` subclasses;
-   - names from conventions section 5.
+   - names from conventions section 5 and `docs/reference/backend-names.md`.
 7. **Tests:**
    - they would fail if the feature were removed;
    - no test was deleted, skipped or weakened;

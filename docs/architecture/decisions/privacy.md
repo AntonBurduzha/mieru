@@ -1,0 +1,10 @@
+# Decisions: privacy
+
+> Visitor identity, salts and the IPs Mieru sees. Part of the [decision index](../decisions.md); the design itself is in [privacy.md](../privacy.md).
+
+| # | Decision | Chosen | Main alternative | Why |
+|---|---|---|---|---|
+| 6 | Visitor identity | Daily salted hash | First-party cookie; no uniques at all (Simple Analytics) | No consent banner and still a usable "unique visitors". Cost: multi-day uniques are overcounted |
+| 40 | Who creates salts | `ingest` too: `ensure_salts` creates today's and tomorrow's salt on every cache reload, and the worker also creates tomorrow's, every hour (decision 43), and deletes old ones | Only the worker creates salts | Ingest works before the worker exists, and a stopped worker can't stop collection. `INSERT ... ON CONFLICT (day) DO NOTHING` and a read after it give racing replicas the same salt. Cost: each replica sends two inserts every 30 s, almost always no-ops |
+| 43 | When salts rotate | `worker` runs `rotate_salts` at startup and at every full UTC hour: tomorrow's salt if missing, and every salt dated before yesterday deleted | Once a day at 23:00 | A 23:00-only job deletes the salt for day N at 23:00 on day N+2, so a salt lives up to 71 hours. Hourly, the 00:00 run deletes it 48 hours after it came into use, as [privacy.md](../privacy.md) promises, and a failed run is retried an hour later instead of a day later. Cost: 24 runs a day of two small statements, almost always no-ops |
+| 59 | A dashboard user's IP | Hashed in a dependency (`mieru.api.deps.client_key`: the first 16 hex characters of the SHA-256 of `X-Real-IP`, or the peer), and used only in the limiter keys, which expire within the hour | The raw IP in the keys, as most limiters do; no per-IP limit, only per email | The raw IP goes no further than one function, and Redis never holds it. Without a per-IP limit, one client could try a password on many emails. Cost: an unsalted hash of an IPv4 address can be reversed by trying all 2³² of them, so the hash keeps the IP out of sight, not secret. That is accepted for a key that lives at most an hour and belongs to a dashboard user, not a visitor |

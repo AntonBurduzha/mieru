@@ -33,7 +33,7 @@
 
 **Conventions:** JSON; one error shape `{"error": {"code", "message", "details"}}`; a site the user cannot access returns `404`, not `403`, so ids cannot be probed.
 
-**Auth model.** Login creates a random session token, sets it in an `HttpOnly; Secure; SameSite=Lax` cookie, and stores only its hash in Postgres. Each request looks the hash up (cached in Redis for 60 s). Logout or password change deletes the row, which revokes the session immediately. Passwords are hashed with argon2. Because Caddy serves the dashboard and its API from one origin, there is no CORS configuration on the dashboard API at all.
+**Auth model:** a server-side session behind an opaque `HttpOnly` cookie ([decision 12](decisions.md)); the controls (token, cookie, lifetime, limits, CSRF) are in [conventions.md](../conventions.md) section 7.3. Caddy serves the dashboard and its API from one origin, so the dashboard API has no CORS configuration.
 
 **Auth endpoints** (built in T16, under `/api/v1`; the rules behind them: [conventions.md](../conventions.md) section 7.3)
 
@@ -47,8 +47,7 @@
 
 - **Who is calling.** `mieru.api.deps.current_session` (its alias `CurrentUser`) reads only the `mieru_session` cookie, never a query string or a header. `mieru.services.auth.authenticate` hashes the token and reads `auth:{token_hash}` from Redis; on a miss it reads a live `auth_sessions` row and caches the user id for 60 s, or for the time the session has left when that is shorter. Logout deletes the row and the cache key, so the next request gets `401`. Verifying an email does the same for all of the user's sessions, deleting the cache keys after the commit. After writing a cache key, `authenticate` reads the row once more and deletes the key if a logout committed in between, so a revoked session is never cached.
 - **Every route needs a session** except the public list: `/health`, `/health/ready`, `/api/v1/version`, the OpenAPI docs and `/api/v1/auth/*`. `tests/integration/test_tenant_isolation.py` calls every other route without a cookie and expects `401`.
-- **Limits** are checked before the password, and a limited request answers `429 rate_limited` without checking it: login 5 a minute per IP and 10 an hour per email, registration 5 an hour per IP. The keys hold a hash of the IP, never the IP ([data-model.md](data-model.md), "Redis keys"; [decision 59](decisions.md)).
-- **CSRF.** `mieru.api.origin.OriginCheckMiddleware` answers `403 bad_origin` to a `POST`, `PUT`, `PATCH` or `DELETE` whose `Origin` header is present and isn't `APP_BASE_URL` (a `null` origin included). It runs inside the request-id middleware, so the `403` carries `X-Request-Id`.
+- **Limits and CSRF** follow conventions section 7.3. The Origin check runs inside the request-id middleware, so its `403 bad_origin` carries `X-Request-Id`.
 - **Email.** The api sends through `mieru.core.email.Mailer`. Until the Resend sender (T27), `OutboxMailer` writes each email as an `.eml` file to `EMAIL_OUTBOX_DIR` ([decision 60](decisions.md)).
 - **Logs** carry ids only: `user_registered`, `email_verified`, `login_succeeded`, `login_failed` (`reason`), `login_rate_limited` (`scope`: `ip` or `email`), `register_rate_limited` (`scope`: `ip` or `email`), `logged_out`, `email_written` (`file`). Never an email address, a password, a token or an IP.
 
@@ -68,7 +67,7 @@
 - **Ingest follows within a second.** After a change commits, the service runs `INCR sites:version`, and ingest reloads its site cache on its next read of the key ([decision 63](decisions.md)). If the `INCR` fails, the request answers `500` like any Redis failure, the change stands, and ingest sees it on its 30 s reload.
 - **Logs** carry ids only: `site_created` (`site_id`, `organization_id`), `site_updated`, `site_deleted` (`site_id`).
 
-**Stats endpoints** (aggregate and timeseries built in T18, breakdown and realtime in T19, under `/api/v1`, every one with a session; how they read: [read-path.md](read-path.md), "Built in T18" and "Built in T19"; the parameters: [conventions.md](../conventions.md) section 5)
+**Stats endpoints** (aggregate and timeseries built in T18, breakdown and realtime in T19, under `/api/v1`, every one with a session; how they read: [read-path.md](read-path.md), "Built in T18" and "Built in T19"; the parameters: the table below)
 
 | Request | Response |
 |---|---|
@@ -76,6 +75,15 @@
 | `GET /sites/{site_id}/stats/timeseries?period&from&to&metrics&filters&interval` | `200 {"results": [{"date": "2026-11-01", "visitors": 10}, ...]}`, one point per bucket, oldest first, zeros included, each carrying only the metrics asked. Default metric `visitors`; `interval` defaults to `hour` up to 2 days and `day` beyond |
 | `GET /sites/{site_id}/stats/breakdown?property&period&from&to&metrics&filters&limit&page` | `200 {"results": [{"source": "Google", "visitors": 30}, ...], "next_page": 2}`: one page of the property's values, most first by `visitors` (`visits` for `entry_page` and `exit_page`), then by value; each row carries its property and only the metrics asked; `next_page` only when more rows follow; a page past the end is `{"results": []}`. Default metric: the one that orders the rows. `limit` 1-100 (default 10), `page` 1-1000 (default 1) |
 | `GET /sites/{site_id}/stats/realtime` | `200 {"visitors": 7}`: unique visitors with an event in the last 5 minutes. No parameters, no filters |
+
+| Parameter | Values |
+|---|---|
+| `period` | `today`, `yesterday`, `7d`, `30d` (the default), `month`, `12mo`, `custom` (with `from` and `to` as `YYYY-MM-DD`, inclusive, in the site's timezone, at most 366 days) |
+| `metrics` | comma list of `visitors`, `visits`, `pageviews`, `events`, `bounce_rate`, `visit_duration`; repeats dropped |
+| `property` (breakdown, required) | `source`, `utm_source`, `utm_medium`, `utm_campaign`, `page`, `entry_page`, `exit_page`, `country`, `device`, `browser`, `os`. Session properties take all six metrics; `page` takes `visitors`, `pageviews`, `events`; `entry_page` and `exit_page` take `visits`, `bounce_rate`, `visit_duration` |
+| `filters` | `property==value` pairs joined by `;`, for example `source==Google;country==DE`: equality only, each property once, a value of at most 2,000 characters, empty parts ignored. Properties: the eleven of `property` |
+| `interval` (timeseries) | `hour`, `day` |
+| `limit`, `page` | breakdown paging |
 
 - **All four:** `period` defaults to `30d` (realtime has none). Any membership of the site's organization reads; anything else is `404 not_found`. `503 stats_unavailable` when ClickHouse is busy or unreachable ([decision 66](decisions.md)).
 - **`422 validation_failed`** with `details.reason`: `unknown_metric`, `malformed_filter`, `unknown_filter`, `duplicate_filter`, `filter_too_long`, `dates_required` (`custom` without both dates), `dates_without_custom`, `from_after_to`, `range_too_long` (over 366 days), `interval_too_fine` (`hour` over more than 2 days), `property_required` (a breakdown without `property`), `unsupported_metric` (a metric the property can't be broken down by: [decision 69](decisions.md)). An unknown `period`, `interval` or `property`, a `limit` or `page` out of range, or a date that isn't `YYYY-MM-DD` or falls outside 1970-01-01 to 2105-12-31 (what ClickHouse's `DateTime` holds), is FastAPI's own `422`.

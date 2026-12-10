@@ -1,6 +1,6 @@
 ## Task
 
-Spec: `docs/tasks/T<NN>-<slug>.md` · Mode: agent | human · Features: <ids, or none>
+Spec: `docs/tasks/T<NN>-<slug>.md` · Features: <ids, or none>
 
 ## What and why
 
