@@ -1,0 +1,11 @@
+# Decisions: data-model
+
+> Storage: ClickHouse tables, migrations, site data. Part of the [decision index](../decisions.md); the design itself is in [data-model.md](../data-model.md).
+
+| # | Decision | Chosen | Main alternative | Why |
+|---|---|---|---|---|
+| 1 | Event store | ClickHouse | Postgres with partitions and rollup tables; TimescaleDB | Columnar storage fits "aggregate a few columns over many rows". Postgres is cheaper to run but needs hand-built rollups for every breakdown. Cost: a third of the server's memory and one more system to operate |
+| 15 | Custom properties | `Map(String, String)` column | Two parallel arrays (Plausible); JSON column | Simplest to query (`props['plan']`); good enough at this scale |
+| 16 | Tenancy in ClickHouse | Shared tables, `site_id` first in the sort key | Table or database per customer | One schema to migrate; the sort key already isolates each site's data on disk |
+| 37 | ClickHouse migrations | Plain SQL files in `apps/backend/clickhouse/`, one statement each, applied by our own runner `mieru.tools.ch_migrate` and recorded with a sha256 in `schema_migrations` | A library (clickhouse-migrations, golang-migrate) or Alembic with a ClickHouse dialect | About 170 lines, no new dependency, and the SQL in the file is exactly what ClickHouse runs. DDL has no transactions, so every statement is `IF NOT EXISTS` and a rerun after a crash is safe. A recorded version with no file is only a warning, so a rollback to an older image still deploys. Cost: no down migrations, and the runner's own code to maintain |
+| 64 | Deleting a site | The Postgres row goes, and ingest stops counting the domain within a second. The site's events and sessions stay in ClickHouse until account deletion's cleanup after the MVP | Deleting the rows in ClickHouse in the same request | Site ids come from `GENERATED ALWAYS AS IDENTITY` and are never reused, so no later site, of any organization, can reach the old rows; the stats API reaches a site only through its Postgres row. The api keeps no write path into ClickHouse, which T18 gives a read-only user. The rows hold no personal data (no IP, daily-salted visitor ids). Cost: deleted sites' rows take disk until the cleanup, and deleting a site can't be undone by adding the domain again: it gets a new id and an empty dashboard |

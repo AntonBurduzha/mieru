@@ -79,7 +79,7 @@ Write `.git/pr-<ID>.md`, or `.git/pr-<branch>.md` off a task branch.
 
 What goes in each section:
 
-- **Task:** the spec's path, the mode, and the features from its frontmatter (`none` when there are none). Off a task branch: `none`.
+- **Task:** the spec's path and the features from its frontmatter (`none` when there are none). Off a task branch: `none`.
 - **What and why:** short bullets grouped by area, for a reviewer, drawn from the spec's goal and the commits.
 - **Proof of done:**
   - The last verdict in the spec's Review section. Never write DONE unless the verifier gave it.

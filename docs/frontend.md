@@ -1,6 +1,6 @@
 # Mieru: frontend
 
-> The design of the dashboard app: how it is built, served, structured and tested, and the quality bar it must meet. The backend it talks to is in [architecture/](architecture/README.md); folder layout, names and code style are in [conventions.md](conventions.md) sections 1 and 4.
+> The design of the dashboard app: how it is built, served, structured and tested, and the quality bar it must meet. The backend it talks to is in [architecture/](architecture/README.md); names and code style are in [conventions.md](conventions.md) sections 3 and 4, and the folders in [reference/layout.md](reference/layout.md).
 
 ---
 
@@ -15,7 +15,7 @@ A **React single-page app built with Vite**, served as static files by Caddy on 
 | Server state | TanStack Query | Router loaders only | Caching, polling, deduplication and background refresh, all needed by a live dashboard |
 | API client | `openapi-typescript` + `openapi-fetch` | Hand-written types; a generated SDK | Types come from the backend's real schema, and CI fails when they drift. A thin `fetch` wrapper, no runtime code generator |
 | UI | shadcn/ui on Radix, Tailwind v4 | Mantine | Accessible primitives, components owned in the repo, small bundle, theming by CSS variables |
-| Charts | visx (`shape`, `scale`, `axis`, `curve`, `responsive`) | Recharts via shadcn `chart`; uPlot; Chart.js | One area chart of at most a few hundred points. visx adds about 30 KB gzipped where Recharts adds about 100 KB, draws SVG that the CSS tokens theme directly, and leaves the tooltip and keyboard reading to the app ([decision 75](architecture/decisions.md)). uPlot and Chart.js draw on a canvas, which the tokens and a screen reader can't reach |
+| Charts | visx (`shape`, `scale`, `axis`, `curve`, `responsive`) | Recharts via shadcn `chart`; uPlot; Chart.js | One area chart: about 30 KB gzipped against Recharts' 100 KB, SVG that the CSS tokens theme, and a canvas (uPlot, Chart.js) that the tokens and a screen reader can't reach ([decision 75](architecture/decisions.md)) |
 | Forms | React Hook Form + Zod | TanStack Form | A handful of forms; the most common pairing, and shadcn's form fields are built for it |
 
 ---
@@ -37,9 +37,7 @@ Top bar means measurable targets. Each one is checked in CI or before launch.
 
 These are starting budgets. A budget may go down, and it goes up only through a reviewed decision.
 
-**Measured at T20** (`pnpm --dir apps/web size`: the entry chunk, the route's lazy chunks and those of its layouts, and their static imports, gzipped at level 9): `/login` 137.9 KB, `/sites/$siteId` 165.9 KB (a stub page until T21 adds the dashboard and its chart; the shell's toasts, sonner, load with the logged-in pages, not with the login page), CSS 7.2 KB. Most of the login page is React, the router and the query client. The full `zod` added about 18 KB, so schemas use `zod/mini` ([conventions.md](conventions.md) section 4).
-
-**Measured at T21:** `/login` 140.3 KB, `/sites/$siteId` 196.9 KB, CSS 9.1 KB. The dashboard's own chunk, visx included, is about 29 KB. The login page grew by the dashboard's search schema, which the router keeps in the entry chunk with the route tree. The custom range's calendar (react-day-picker, about 22 KB) is a lazy chunk that loads when the popover opens, so it isn't first-load JS and isn't counted.
+**Measured at T21** (`pnpm --dir apps/web size`: the entry chunk, the route's lazy chunks and those of its layouts, and their static imports, gzipped at level 9): `/login` 140.3 KB, `/sites/$siteId` 196.9 KB, CSS 9.1 KB. Most of the login page is React, the router and the query client, plus the dashboard's search schema, which the router keeps in the entry chunk with the route tree; the full `zod` would add about 18 KB, so schemas use `zod/mini` ([conventions.md](conventions.md) section 4). The dashboard's own chunk, visx included, is about 29 KB. The custom range's calendar (react-day-picker, about 22 KB) is a lazy chunk that loads when its popover opens, so it isn't first-load JS.
 
 **Accessibility:** WCAG 2.2 AA. Every page works with the keyboard alone, at 320 px width, at 200% zoom, with `prefers-reduced-motion` and in both themes. Zero axe violations in the end-to-end tests.
 
@@ -49,7 +47,7 @@ These are starting budgets. A budget may go down, and it goes up only through a 
 
 ## 3. Rendering and deploy
 
-**Build.** `vite build` writes `apps/web/dist/`: `index.html` plus content-hashed files in `dist/assets/`. Then `scripts/precompress.mjs` writes a `.gz` copy, at level 9, beside every `.html`, `.js`, `.css` and `.svg` file outside `dist/.vite/` (`pnpm build:dist` runs both; `pnpm build` checks the types first). Caddy serves the copies directly (`file_server { precompressed gzip }`). Caddy could serve Brotli `.br` copies the same way; they can be added to the build later.
+**Build.** `vite build` writes `apps/web/dist/`: `index.html` plus content-hashed files in `dist/assets/`. Then `scripts/precompress.mjs` writes a `.gz` copy, at level 9, beside every `.html`, `.js`, `.css` and `.svg` file outside `dist/.vite/` (`pnpm build:dist` runs both; `pnpm build` checks the types first). Caddy serves the copies directly (`file_server { precompressed gzip }`).
 
 **One build for every environment.** No build-time environment variables. Anything that differs between local and production (the ingest URL shown in the snippet, for example) comes from the API at run time.
 
@@ -62,12 +60,7 @@ These are starting budgets. A budget may go down, and it goes up only through a 
 | `/theme-init.js`, `/favicon.svg` | static | `public, max-age=3600` |
 | anything else | `try_files {path} /index.html` (client-side routes) | `no-cache` on `index.html`, so every load picks up a new deploy |
 
-**Deploy.** CI builds a small `mieru-web` image (busybox) that carries `dist/` and its install script, `apps/web/deploy/install.sh`. `deploy.sh` runs it once, after the api restarts, as a one-off container that writes into `/opt/mieru/web` ([decision 73](architecture/decisions.md)); no container keeps running:
-
-- The hashed files go into one shared `/opt/mieru/web/assets/` folder, each copied under a temporary name and renamed into place. Existing files are never overwritten, only touched.
-- `index.html`, `theme-init.js`, `favicon.svg` and their `.gz` copies go into `/opt/mieru/web/releases/<sha>/`, built under a temporary name and renamed whole. Then a relative `current` symlink is renamed over the old one, so the switch is one atomic step.
-- Assets and releases over 30 days old are pruned, except the ones this release ships and the release `current` names ([decision 74](architecture/decisions.md)).
-- Caddy serves `/opt/mieru/web/current` and the shared `assets/` folder from a read-only mount. No reload is needed.
+**Deploy.** CI builds a small `mieru-web` image that carries `dist/`. Each deploy runs it once as a one-off container that installs the release into `/opt/mieru/web`: hashed assets into one shared folder, never overwritten, and the release switched with one atomic rename of `current`; files over 30 days old are pruned. The details: [architecture/deployment.md](architecture/deployment.md), "The web install" and "The web image" ([decisions 73 and 74](architecture/decisions.md)).
 
 Old assets stay around on purpose: a tab opened before a deploy still loads its old lazy chunks. If a chunk is missing anyway, the app listens for Vite's `vite:preloadError` event and reloads the page once.
 
@@ -91,7 +84,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'
 
 ## 4. Routes
 
-File-based routes (`src/routes/`), turned into a typed route tree by the TanStack Router Vite plugin. `autoCodeSplitting` gives each route its own chunk, so the login page never downloads Recharts. Links preload on hover and focus (`defaultPreload: 'intent'`).
+File-based routes (`src/routes/`), turned into a typed route tree by the TanStack Router Vite plugin. `autoCodeSplitting` gives each route its own chunk, so the login page never downloads the chart. Links preload on hover and focus (`defaultPreload: 'intent'`).
 
 | Path | Page | Access | Scope |
 |---|---|---|---|
@@ -100,10 +93,10 @@ File-based routes (`src/routes/`), turned into a typed route tree by the TanStac
 | `/verify-email?token=` | Confirms the email, then continues to the app | public | MVP |
 | `/` | Redirects to the only site's dashboard, or to `/sites` | logged in | MVP |
 | `/sites` | List of sites, with a visitor count for each | logged in | MVP |
-| `/sites/new` | Add a site: domain, timezone, then the snippet and the "is it installed?" check | logged in, verified | MVP |
+| `/sites/new` | Add a site: domain, timezone, then the snippet and the "is it installed?" check | logged in, verified | MVP (T23) |
 | `/sites/$siteId` | The dashboard | member of the site | MVP |
-| `/sites/$siteId/settings` | Domain, timezone, snippet, delete | member of the site | MVP |
-| `/settings` | Account: email, password, log out | logged in | MVP |
+| `/sites/$siteId/settings` | Domain, timezone, snippet, delete | member of the site | after MVP |
+| `/settings` | Account: email, verification status, log out; changing the password comes after the MVP | logged in | MVP |
 | `/share/$slug` | Public read-only dashboard | public | after MVP |
 | `/settings/billing`, `/settings/notifications`, `/sites/$siteId/goals` | | logged in | after MVP |
 
@@ -161,17 +154,17 @@ sequenceDiagram
 | Current user | `['me']` | 5 min | no |
 | Sites | `['sites']`, `['sites', siteId]` | 1 min | no |
 | Stats | `['stats', siteId, kind, params]` | 30 s, the API's cache time | every 60 s when the period includes today |
-| Current visitors | `['realtime', siteId]` | 0 | every 30 s (D4) |
-| Install check | `['sites', siteId, 'verify']` | 0 | every 5 s until it turns green, for 10 minutes at most |
+| Current visitors (T22) | `['realtime', siteId]` | 0 | every 30 s (D4) |
+| Install check (T23) | `['sites', siteId, 'verify']` | 0 | every 5 s until it turns green, for 10 minutes at most |
 
 **Rules**
 
-- Route loaders call `queryClient.query({ ...options, staleTime: 'static' })` (`ensureQueryData`, deprecated in TanStack Query 5.108) for the data a page needs first: the user, the site, and the top stats. Data starts loading in parallel with the route's code, so there is no fetch waterfall after render.
+- Route loaders call `queryClient.query({ ...options, staleTime: 'static' })` (`ensureQueryData`, deprecated in TanStack Query 5.108) for the data a page can't render without: the user and the site. The dashboard's loader starts the top stats without waiting for them (`void queryClient.query(...)`), so they load in parallel with the route's code, and a period change never waits: there is no fetch waterfall after render.
 - Stats queries use `placeholderData: keepPreviousData`. When a filter changes, the old numbers stay on screen, dimmed, until the new ones arrive, with no flash of skeletons.
 - Polling stops while the tab is hidden (TanStack Query's default) and resumes when it is visible again.
 - **Retries:** network errors and 5xx are retried twice with backoff, and `stats_unavailable` (503) up to three times. 4xx errors are never retried.
 - After a mutation, the affected keys are invalidated. Optimistic updates are used only where a rollback is trivial.
-- Each breakdown panel fetches only its visible tab. A dashboard view costs about six requests: aggregate, timeseries, realtime and the three panels' active tabs.
+- (T22) Each breakdown panel fetches only its visible tab. A dashboard view costs about six requests: aggregate, timeseries, realtime and the three panels' active tabs.
 
 ---
 
@@ -212,12 +205,12 @@ There is no global store library. Server data is never copied into `useState` or
 **Layers**
 
 - `src/components/ui/`: shadcn components, added with the shadcn CLI and owned by the repo. Edited only to change the design system, never for one feature.
-- `src/components/`: app-wide components such as `AppShell`, `EmptyState`, `ErrorState` and `ThemeToggle`.
+- `src/components/`: app-wide components such as `AppShell`, `ErrorState` and `ThemeToggle`.
 - `src/features/<feature>/`: everything one feature needs: components, query factories, schemas.
 
 **Design tokens.** Colours, radii and chart colours are CSS variables in `src/styles.css`, with light and dark values (Tailwind v4 `@theme`). Components use the tokens, never raw colours. Text uses the system font stack, with no web-font download. Numbers use `tabular-nums`, so digits don't shift as values update.
 
-**Formatting** (`src/lib/format.ts`, all through `Intl`): compact numbers (`12.3k`) with the exact value in the tooltip, percentages, durations (`2m 31s`), country names through `Intl.DisplayNames`, and flags as emoji from the country code. The app never loads images from outside: no favicons of referring sites, because Mieru never fetches URLs that users supply.
+**Formatting** (`src/lib/format.ts`, all through `Intl`): compact numbers (`12.3k`) with the exact value in the tooltip, percentages, durations (`2m 31s`), country names through `Intl.DisplayNames`, and (T22, with the countries panel) flags as emoji from the country code. The app never loads images from outside: no favicons of referring sites, because Mieru never fetches URLs that users supply.
 
 **The dashboard**
 
@@ -244,12 +237,12 @@ There is no global store library. Server data is never copied into `useState` or
 |---|---|
 | `DashboardHeader` | The domain as the page's `<h1>`, the `SiteSwitcher` (a menu of the user's sites, the current one marked, and "All sites"), and the `DateRangePicker` |
 | `DateRangePicker` | A menu of presets (Today, Yesterday, Last 7 days, Last 30 days, This month, Last 12 months) and "Custom range…", which opens shadcn's Calendar in a popover. The calendar is a lazy chunk, loaded when the popover opens ([decision 76](architecture/decisions.md)); it offers no day after the site's today, and Apply writes `period=custom&from&to` for a range of at most 366 days |
-| `RealtimeBadge` | Current visitors, polled every 30 s. Updates silently, with no live-region announcements every 30 s |
+| `RealtimeBadge` (T22) | Current visitors, polled every 30 s. Updates silently, with no live-region announcements every 30 s |
 | `FilterBar` | One chip per active filter ("Source is Google", "Country is Germany"); its × button, "Remove filter: Source is Google", removes the URL param |
 | `StatCards` | The five headline numbers, each a toggle button (`aria-pressed`); clicking one sets `metric`. Counts are compact, with the exact value in `title`. Comparison arrows come after the MVP (D8), shown with text as well as colour |
 | `VisitorsChart` | An area chart of `metric`, drawn with visx in `--chart-1`, without animation. Hovering, or the arrow keys once it has focus, shows a bucket and its exact value in a tooltip, which a screen reader hears too. "Show as table" (`aria-pressed`, local state) swaps in a table of the same points. Day buckets are labelled by their day and month, hour buckets by the API's local hour (`03:00`, or `Nov 3, 03:00` when the hours span two days), never moved to the browser's zone. Switching sites remounts the dashboard, so one site's numbers never stand under another's name |
-| `BreakdownPanel` | Tabs, 10 rows with a bar sized by share. Clicking a row adds its filter (D6). "Show more" opens a dialog with paging |
-| `InstallCheck` | On a site without data: the snippet with a copy button, and "is it installed?" turning green when the first event arrives (A2) |
+| `BreakdownPanel` (T22) | Tabs, 10 rows with a bar sized by share. Clicking a row adds its filter (D6). "Show more" opens a dialog with paging |
+| `InstallCheck` (T23) | On a site without data: the snippet with a copy button, and "is it installed?" turning green when the first event arrives (A2) |
 
 **Text from visitors** (page paths, referrers, UTM values) is rendered as text, never as HTML. A link to a referrer opens only `http(s)` URLs, with `rel="noopener noreferrer nofollow"`. `dangerouslySetInnerHTML` is blocked by lint, with no exception.
 
@@ -261,7 +254,7 @@ There is no global store library. Server data is never copied into `useState` or
 |---|---|
 | First load of a page | Skeletons with the final dimensions (no layout shift) |
 | Filter or period change | Previous data, dimmed, with a thin progress bar; no skeletons |
-| Site has no events yet | The install guide (`InstallCheck`) instead of empty charts |
+| Site has no events yet | The install guide (`InstallCheck`, T23) instead of empty charts |
 | Period without visitors | "No visitors in this period" in each panel, with the period named |
 | One panel fails | That panel shows the error and a "Retry" button; the rest of the page works |
 | `stats_unavailable` (503) | "Stats are busy. Retrying…", then automatic retries |
@@ -290,11 +283,11 @@ Mutations report success or failure with a toast (shadcn's `sonner`), always in 
 - **The network is mocked at the edge with MSW**, with handlers typed from `schema.d.ts`. Never mock a component's own hooks.
 - **End-to-end journeys:**
   - register, verify via the dev email outbox, log in;
-  - add a site, see the snippet, send one event to ingest, watch "installed" turn green;
-  - open the dashboard, change the period, click a source: every panel filters, the URL changes, and a reload keeps the view;
+  - (T23) add a site, see the snippet, send one event to ingest, watch "installed" turn green;
+  - open the dashboard, change the period, click a source (the panels: T22): every panel filters, the URL changes, and a reload keeps the view;
   - log out.
 
-  Each journey runs axe on every page it visits, in both themes.
+  The `auth` and `dashboard` journeys run axe on every page they visit, in both themes; `focus` and `filter` don't yet.
 - **The dashboard's stand** (`e2e/stand.ts`): each journey registers and verifies a new user through the API, logs in through the page, creates a site with `POST /api/v1/sites`, and seeds it with `mieru.tools.seed` (400 events over 20 days). The expected numbers come from the API through `page.request`, never hard-coded, so old rows in a developer's ClickHouse can't break a test. `dashboard.spec.ts` holds two journeys: `dashboard` (the cards, the 7-day and today's buckets in the table, the Pageviews card, a reload) and `filter` (`?source=Google`, then removing its chip).
 - **Component tests of the dashboard** render the whole app at `/sites/1?...` (`renderDashboard` in `src/test/dashboard.ts`), with MSW handlers for the stats endpoints that answer 422 unless all five card metrics are asked for. jsdom has no `ResizeObserver`; `src/test/setup.ts` stubs it, so the chart stays at width 0 and the tests read its table. `format.test.ts` runs in `Pacific/Kiritimati`, so a label moved into the browser's zone shows.
 - The rules for tests written by agents are in [conventions.md](conventions.md) section 6.8, and they apply here too.
@@ -314,6 +307,7 @@ Mutations report success or failure with a toast (shadcn's `sonner`), always in 
 
 ## 12. Not in the MVP
 
+- Site settings (`/sites/$siteId/settings`): the API's update and delete exist (T17), the page doesn't.
 - Shared public dashboards (D7), goals and conversions (D5), comparison and CSV (D8), billing and notification settings: the routes are reserved in section 4.
 - More languages: the UI is English, and formatting already follows the browser's locale through `Intl`. An i18n library comes with the second language.
 - Installing as an app, offline mode, push notifications.

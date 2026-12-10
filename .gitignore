@@ -22,6 +22,9 @@ playwright-report/
 apps/backend/data/*.mmdb
 apps/backend/src/mieru/ingest/static/p.js
 
+# the full logs of scripts/check.sh
+.check/
+
 # dev email outbox
 apps/backend/.outbox/
 
@@ -33,10 +36,12 @@ apps/backend/.outbox/
 .claude/worktrees/
 CLAUDE.local.md
 
-# private: human-mode tutorials, debug labs, their template and the lab's subagent
+# private: debug labs and their QA notes (and the old tutorials), the contracts and subagents behind them
 docs/learn/
-.claude/skills/task/human.md
+.claude/skills/task/lab.md
+.claude/skills/task/stand.md
 .claude/agents/lab-writer.md
+.claude/agents/qa.md
 
 # private: the /task context benchmark
 .claude/bench/

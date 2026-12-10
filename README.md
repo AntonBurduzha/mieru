@@ -5,7 +5,7 @@ Privacy-first web analytics for small sites: a 1 KB script, no cookies, one page
 
 Mieru is a Plausible-style analytics SaaS built end to end: a write-heavy ingest pipeline (FastAPI and Redis Streams), a columnar event store (ClickHouse), a React dashboard, and the operations to run it all on one server.
 
-**Status:** early development, working towards the MVP ([roadmap](docs/roadmap.md)). The write path runs end to end: the 1 KB tracking script, ingest, the Redis stream, the writer and ClickHouse, with a pipeline test in CI. The dashboard and accounts come next.
+**Status:** early development, working towards the MVP ([roadmap](docs/roadmap.md)). The write path runs end to end: the 1 KB tracking script, ingest, the Redis stream, the writer and ClickHouse, with a pipeline test in CI. Accounts, the sites API, the stats API and the dashboard's first page (date range, stat cards, chart, filters) are built and deployed; the breakdown panels and onboarding come next.
 
 ## Run it locally
 
@@ -25,7 +25,7 @@ uv run uvicorn --factory mieru.api.app:create_app --reload --port 8000
 
 In another terminal, `curl localhost:8000/health/ready` prints `{"postgres":"ok","redis":"ok","clickhouse":"ok"}`.
 
-There are no accounts yet, so a site is created from the command line, in `apps/backend`:
+Until onboarding (T23) adds sites in the dashboard, a site is created from the command line, in `apps/backend`:
 
 ```bash
 uv run python -m mieru.tools.create_site --org-name Me --domain example.com --timezone Europe/Kyiv
@@ -84,7 +84,7 @@ prod down                                       # keeps the volumes; prod down -
 - [Product](docs/product.md): what Mieru does, for whom, and what is in the MVP
 - [Architecture](docs/architecture/README.md): the system design and its trade-offs
 - [Frontend](docs/frontend.md): the design of the React app
-- [Conventions](docs/conventions.md): layout, names, code style, testing, security
+- [Conventions](docs/conventions.md): layout, names, code style, testing, security, with their [reference](docs/reference/layout.md)
 - [Roadmap](docs/roadmap.md): what's being built now and next
 - [Feature checklist](docs/features.json)
 
@@ -94,4 +94,4 @@ Countries come from [IP Geolocation by DB-IP](https://db-ip.com), the free "IP t
 
 ## How work is done
 
-Each task gets a public spec in [`docs/tasks/`](docs/tasks/) with acceptance criteria and a proof of done. It is then built either by hand or by Claude Code agents: one writes the tests, the main session implements, a separate agent verifies the proof, and another reviews the diff. The developer approves the spec, tests the result and merges. The full workflow is in [docs/workflow.md](docs/workflow.md).
+Each task gets a public spec in [`docs/tasks/`](docs/tasks/) with acceptance criteria and a proof of done. It is then built by Claude Code agents (T02, T03, T05-T08, T16 and T18 were written by hand): one writes the tests, the main session implements, a separate agent verifies the proof, and another reviews the diff. The developer approves the spec, tests the result and merges. The full workflow is in [docs/workflow.md](docs/workflow.md).

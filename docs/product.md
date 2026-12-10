@@ -26,7 +26,7 @@ Mieru is a smaller Plausible, built end to end: a write-heavy pipeline, a column
 
 ## 3. User stories and acceptance criteria
 
-The ids match the functional requirements in [architecture/README.md](architecture/README.md#functional-requirements). [features.json](features.json) has one entry per id, with the command that proves it.
+These stories are the functional requirements of the [system design](architecture/README.md). [features.json](features.json) has one entry per id, with the command that proves it.
 
 ### Tracking (MVP)
 

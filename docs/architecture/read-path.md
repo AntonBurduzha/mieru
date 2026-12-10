@@ -50,11 +50,9 @@ LIMIT 10;
 
 The cache key is a hash of the site, the kind of query and everything that shapes its answer, the site's timezone included ("Built in T19" below).
 
-**Guard rails for a 2 GB ClickHouse:** every query runs with a time limit (10 s), a memory limit and a low thread count, so one expensive query cannot starve inserts.
-
 ## Built in T18: aggregate and timeseries
 
-The endpoints and their errors are in [api.md](api.md), "Stats endpoints"; the parameters in [conventions.md](../conventions.md) section 5. The cache and the breakdowns came in T19 (below).
+The endpoints, their parameters and their errors are in [api.md](api.md), "Stats endpoints". The cache and the breakdowns came in T19 (below).
 
 **One request, in order** (`mieru.services.stats`, then `mieru.stats.queries`):
 1. The membership check reads the site from Postgres (`404` for anything else), and the transaction ends there, so a slow ClickHouse never holds a Postgres connection.

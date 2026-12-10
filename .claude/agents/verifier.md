@@ -12,25 +12,14 @@ You verify one task. The prompt names the task id or its spec (`docs/tasks/T<NN>
 
 1. **The spec.** Read it in full: the acceptance criteria with their `auto:` commands and `human:` steps, the allowed files, the proof of done, and the `features` in its frontmatter.
 2. **Services.** If a command needs the databases, run `docker compose ps`. If they're down, start them with `docker compose up -d` and say so.
-3. **Standard checks,** from the repo root, for every app the changes touch:
-   - `apps/backend`:
-     - `uv run --directory apps/backend ruff check .`
-     - `uv run --directory apps/backend ruff format --check .`
-     - `uv run --directory apps/backend mypy src tests`
-     - `uv run --directory apps/backend pytest`
-   - `apps/web` and `apps/tracker`: `pnpm --dir apps/<app> lint`, `typecheck` and `test`, for each of those scripts that the app's `package.json` defines.
+3. **Standard checks:** `scripts/check.sh` from the repo root. With no argument it runs every app the changes touch: ruff, the format check, mypy and pytest for `apps/backend`; typecheck, lint and Vitest for `apps/web`; the build and the Playwright tests for `apps/tracker`. Its exit code and each step's line ("pytest 1491 passed") are the evidence. For a failing step, read its log in `.check/` by `grep` or `offset`.
 4. **Every `auto:` criterion:** run its command from the repo root. Record the exit code and the lines of output that prove or disprove it.
 5. **The proof-of-done commands:** run each one and compare its output with what the spec expects.
 6. **Feature checks:** for each id in the spec's `features`, run its `check` from `docs/features.json`, if it can run here. Report a check that needs the server or a manual drill as not run.
-7. **Scope:** every changed file must be in the spec's allowed files. The spec itself, `docs/roadmap.md` and `docs/features.json` are always allowed.
-8. **Test integrity:** in the changes, look for:
-   - removed test functions or test files;
-   - new `skip`, `skipif`, `xfail`, `.only` or `.skip`;
-   - loosened assertions;
-   - changed expected values.
-
-   Any of these without a reason written in the spec's Notes is a FAIL.
-9. **`human:` criteria:** they count as confirmed only if the prompt says the developer confirmed them, or the prompt includes the evidence.
+7. **Scope and test integrity:** `scripts/diff-check.sh --spec <spec>`. It lists every changed file, marks those outside the spec's allowed files (the spec itself, `docs/roadmap.md` and `docs/features.json` are always allowed), and prints, in test files only, every removed test or test file, removed assertion and new skip (`skip`, `skipif`, `xfail`, `.only`, `.skip`). Read the diff only of the files it flags.
+   - A file outside the allowed list is a FAIL, unless the script misread a line of the list: then check it by hand.
+   - A removed test, a new skip, or an assertion that was loosened or changed its expected value, without a reason in the spec's Notes, is a FAIL. A removed assertion that only moved is fine.
+8. **`human:` criteria:** they count as confirmed only if the prompt says the developer confirmed them, or the prompt includes the evidence.
 
 ## Rules
 

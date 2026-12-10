@@ -4,10 +4,12 @@ Privacy-first web analytics (Plausible-like): a 1 KB tracking script, no cookies
 Monorepo: `apps/backend` (Python 3.13, uv, FastAPI, package `mieru` under `src/`), `apps/web` (React, Vite, pnpm, Vitest and Playwright tests), `apps/tracker` (plain JS, pnpm, Playwright tests).
 
 ## Docs: read the one the work needs
+A task's spec lists in its Context pack the doc sections the work needs. Read a long doc by section: `grep -n '^#' <doc>` for the line numbers, then Read with `offset` and `limit`.
 - `docs/product.md`: what Mieru does and for whom; stories with acceptance criteria; MVP scope.
-- `docs/architecture/`: the system design, one file per topic. `README.md` maps them; `decisions.md` holds the decisions. Read only the files the spec names.
+- `docs/architecture/`: the system design, one file per topic. `README.md` maps them; `decisions.md` indexes the decisions by number, and `decisions/<topic>.md` holds them in full. Read only the files the spec names.
 - `docs/frontend.md`: the design of the React app.
 - `docs/conventions.md`: layout, names, code style, tests, security. It wins when docs disagree.
+- `docs/reference/`: the reference behind the conventions, read when a spec names it: `layout.md` (the repository file by file), `backend-names.md` (modules, names, data shapes), `backend-tests.md` (test databases and fixtures).
 - `docs/roadmap.md`: the "Now" block and the task list. What's built: the `done` tasks and "Done before the replan".
 - `docs/workflow.md`: the developer's guide to the workflow. Agents follow the skills in `.claude/skills/` instead.
 - `docs/features.json`: one entry per feature, with the command that proves it.
@@ -21,22 +23,34 @@ Monorepo: `apps/backend` (Python 3.13, uv, FastAPI, package `mieru` under `src/`
 - Errors: raise `AppError` subclasses. Async everywhere; blocking work goes through `asyncio.to_thread`.
 - Never delete, skip or weaken a test. If a test looks wrong, say so and stop.
 - Never mark a feature in `docs/features.json` as passing without running its check.
-- Public files never link to private ones (`docs/learn/`, `CLAUDE.local.md`).
+- Public files never link to private ones (`docs/learn/`, `CLAUDE.local.md`, the files conventions section 1 lists).
 
 ## Working on a task
-A task runs through `/task` in two runs. Run 1 writes the spec in `docs/tasks/T<NN>-<slug>.md`, gets it approved and commits it; then, in a fresh session (`/clear`, `/task <ID>`), it builds it and writes a private debug lab over the code (agent mode), or writes the private tutorial (human mode). Run 2, after the developer's test, checks, fixes and makes the task's one commit.
+A task runs through `/task` in two runs. Run 1 writes the spec in `docs/tasks/T<NN>-<slug>.md`, gets it approved and commits it; then, in a fresh session (`/clear`, `/task <ID>`), it orchestrates the build slice by slice through subagents, proves it on a stand and writes a private debug lab over the code. Run 2, after the developer's test, checks, fixes and makes the task's one commit.
 - Edit only the files the spec allows. Tests come first.
 - The spec is committed when it's approved. Nothing else is committed until run 2.
-- Markdown docs are Claude's job in both modes. The developer never edits docs or commits by hand.
+- Markdown docs are Claude's job. The developer never edits docs or commits by hand.
 - Work outside a task stays uncommitted. The developer reviews it in Cursor and runs `/commit`, which makes one commit, and amends it until the push.
 - Never push. The developer pushes and opens the PR.
 - The developer is the only author: commits and PR descriptions carry no `Co-Authored-By` trailer and no "Generated with Claude Code" line.
 
+## Reading and output
+Every tool result stays in the context until the session ends, so read and print only what the work needs.
+- Read files with the Read tool, one per call, with `offset` and `limit` when you need one part. Never `cat`, `sed -n` or a `for f in` loop over whole files in Bash.
+- Don't read a file again unless it changed since you read it.
+- A library's API: Context7 first. In `node_modules`, `grep -n` the one symbol with a few lines around it; never a whole `.d.ts`.
+- Diffs: `git diff --stat` first, then `git diff -- <file>` for the files you need.
+- Checks through `scripts/check.sh`. Any other long output through `| tail -n 40`, or into a file you grep.
+
 ## Commands
+From the repo root:
+- `scripts/check.sh [backend|web|tracker|all] [--full]`: the standard checks of the apps the branch changes (or those named), one line per passing step, and for a failing one its first 40 lines of errors and its full log in `.check/`. `--full` adds the backend's pipeline test, the web build with its size budgets and the web journeys
+- `scripts/diff-check.sh [--spec <spec>] [base]`: the files the branch changes against `main` with their line counts, those outside the spec's allowed files, and in tests every removed test or assertion and every new skip
+
 From `apps/backend`:
 - `uv run pytest -m "not integration and not e2e"`: unit tests, no services needed
 - `uv run pytest`: unit and integration tests; needs `docker compose up -d`
-- `uv run pytest -m e2e`: the pipeline test, from the tracker's posts through ingest and the writer to ClickHouse; needs `docker compose up -d`
+- `uv run pytest -m e2e`: the pipeline test, from the tracker's posts through ingest and the writer to ClickHouse, and the stats API; needs `docker compose up -d`
 - `uv run ruff check --fix . && uv run ruff format . && uv run mypy src tests`
 - `uv run uvicorn --factory mieru.api.app:create_app --reload --port 8000`
 - `uv run uvicorn --factory mieru.ingest.app:create_app --reload --port 8001`
