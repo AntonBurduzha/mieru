@@ -1,5 +1,6 @@
 export { Dashboard } from './Dashboard'
-export { aggregateQuery, timeseriesQuery } from './queries'
+export { PANELS } from './panels'
+export { aggregateQuery, breakdownQuery, realtimeQuery, timeseriesQuery } from './queries'
 export {
   dashboardSearch,
   type DashboardSearch,

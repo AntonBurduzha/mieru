@@ -25,7 +25,7 @@ sequenceDiagram
     A-->>B: JSON
 ```
 
-**One dashboard load is about eight queries** (top numbers, chart, six breakdowns), sent in parallel. Each is a single aggregate over one site's slice of `events` or `sessions`:
+**One dashboard load is 8 to 12 queries** (top numbers, chart, current visitors, and the visible tab of each of the four breakdown panels), sent in parallel. Each is a single aggregate over one site's slice of `events` or `sessions`:
 
 ```sql
 SELECT source, uniq(visitor_id) AS visitors
@@ -101,6 +101,6 @@ Any other metric is `422 unsupported_metric`: it would need a join between the t
 
 **The cache** ([decision 70](decisions.md), `mieru.stats.cache`). Every stats answer is one Redis string, `cache:stats:` and a SHA-256 of the query: the kind, the site, its timezone, the UTC bounds, the interval, the metrics in order, the filters in any order, the property and the page. A key never shows a filter value, and "today" gets a new key at the site's midnight. The services check the membership and the parameters first, so a refused or foreign request never reaches the cache, and a failed query stores nothing. A Redis error is a `500`, as everywhere in the api. Two identical requests that miss together both query ClickHouse; at this scale that is cheaper than a lock.
 
-**The reader's total** ([decision 71](decisions.md)). Besides each query's limits, the profile caps all of the reader's queries at once: 16 of them and 768 MiB together. A dashboard load runs 7 to 10 queries (aggregate 2, timeseries 1, realtime 1, and 1 or 2 for each of the three panels), so two loads at the same moment can pass 16. Past either cap, ClickHouse answers 202 or 241, which is already `503`, and the dashboard retries it.
+**The reader's total** ([decision 71](decisions.md)). Besides each query's limits, the profile caps all of the reader's queries at once: 16 of them and 768 MiB together. A dashboard load runs 8 to 12 queries (aggregate 2, timeseries 1, realtime 1, and 1 or 2 for each of the four panels), so two loads at the same moment can pass 16. Past either cap, ClickHouse answers 202 or 241, which is already `503`, and the dashboard retries it.
 
 **Rollups: measure first.** Raw queries with the right sort key are expected to meet the 300 ms target at this scale. If the load test says otherwise, the next step is an hourly rollup table fed by a second materialized view. One detail matters there: **unique counts cannot be added up.** A visitor seen at 10:00 and at 11:00 is one visitor, not two, so an hourly table must store a mergeable sketch (`uniqState`) rather than a number, and the query merges sketches across hours. Page views, by contrast, are plain sums.

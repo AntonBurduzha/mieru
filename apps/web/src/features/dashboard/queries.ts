@@ -1,4 +1,4 @@
-import { keepPreviousData, queryOptions } from '@tanstack/react-query'
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
 import { isApiError } from '@/api/errors'
@@ -6,7 +6,7 @@ import { data } from '@/api/result'
 import type { components } from '@/api/schema'
 import { todayIn } from '@/lib/format'
 
-import { type Metric, METRICS, type StatsParams } from './search'
+import { type FilterParam, type Metric, METRICS, type StatsParams } from './search'
 
 export type Totals = Record<Metric, number>
 export type TimeseriesPoint = components['schemas']['TimeseriesPoint']
@@ -64,6 +64,111 @@ export function aggregateQuery(siteId: number, params: StatsParams, timezone?: s
     staleTime: 30_000,
     placeholderData: keepPreviousData,
     refetchInterval: refetchInterval(params, timezone),
+  })
+}
+
+// Current visitors are asked for whatever the period, yesterday included (D4)
+const REALTIME_POLL_MS = 30_000
+
+/**
+ * The site's current visitors: those seen in the last 5 minutes. Always stale, so a mount
+ * asks again, and polled every 30 s. A failed poll keeps the last number in `data`.
+ */
+export function realtimeQuery(siteId: number) {
+  return queryOptions({
+    queryKey: ['realtime', siteId],
+    queryFn: async ({ signal }): Promise<number> => {
+      const body = await data(
+        api.GET('/api/v1/sites/{site_id}/stats/realtime', {
+          params: { path: { site_id: siteId } },
+          signal,
+        }),
+      )
+      return body.visitors
+    },
+    staleTime: 0,
+    refetchInterval: REALTIME_POLL_MS,
+  })
+}
+
+/** One row of a panel: the property's value, and the count of the metric that orders it. */
+export interface BreakdownItem {
+  value: string
+  count: number
+}
+
+export interface Breakdown {
+  rows: BreakdownItem[]
+  nextPage: number | null
+}
+
+const PANEL_ROWS = 10
+const DIALOG_ROWS = 100
+
+/** The metric the API orders a breakdown by, and answers with when asked for none. */
+export function breakdownMetric(property: FilterParam): 'visitors' | 'visits' {
+  return property === 'entry_page' || property === 'exit_page' ? 'visits' : 'visitors'
+}
+
+/** One page of `property`'s values; `page` is sent only when given. */
+async function fetchBreakdown(
+  siteId: number,
+  params: StatsParams,
+  property: FilterParam,
+  paging: { limit: number; page?: number },
+  signal: AbortSignal,
+): Promise<Breakdown> {
+  const body = await data(
+    api.GET('/api/v1/sites/{site_id}/stats/breakdown', {
+      params: { path: { site_id: siteId }, query: { ...params, property, ...paging } },
+      signal,
+    }),
+  )
+  const metric = breakdownMetric(property)
+  return {
+    rows: body.results.map((row) => ({ value: row[property] ?? '', count: row[metric] ?? 0 })),
+    nextPage: body.next_page ?? null,
+  }
+}
+
+/**
+ * The view's top 10 values of `property`. It sends no `metrics`, so the API answers with the
+ * one that orders the rows. On a view change the previous rows stay (dimmed) only if they are
+ * the same property's: a tab switch shows a skeleton, never the old tab's rows.
+ */
+export function breakdownQuery(
+  siteId: number,
+  params: StatsParams,
+  property: FilterParam,
+  timezone?: string,
+) {
+  return queryOptions({
+    queryKey: ['stats', siteId, 'breakdown', params, property],
+    queryFn: ({ signal }) =>
+      fetchBreakdown(siteId, params, property, { limit: PANEL_ROWS }, signal),
+    staleTime: 30_000,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[4] === property ? previous : undefined,
+    refetchInterval: refetchInterval(params, timezone),
+  })
+}
+
+/**
+ * Every value of `property` for "Show more": 100 a page, from page 1, the next one from the
+ * last page's `nextPage`. It never polls: a refetch would ask again for every page loaded.
+ * The previous view's pages stay while a closing dialog's view changes.
+ */
+export function breakdownPagesQuery(siteId: number, params: StatsParams, property: FilterParam) {
+  return infiniteQueryOptions({
+    queryKey: ['stats', siteId, 'breakdown', params, property, 'all'],
+    queryFn: ({ pageParam, signal }) =>
+      fetchBreakdown(siteId, params, property, { limit: DIALOG_ROWS, page: pageParam }, signal),
+    initialPageParam: 1,
+    getNextPageParam: (last) => last.nextPage,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+    // Without a timezone it asks again only while busy, as "Retrying…" promises
+    refetchInterval: refetchInterval(params, undefined),
   })
 }
 

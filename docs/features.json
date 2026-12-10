@@ -85,7 +85,7 @@
     "scope": "mvp",
     "task": "T19, T22",
     "check": "uv run --directory apps/backend pytest tests/integration/stats -k \"breakdown or realtime\" && pnpm --dir apps/web test:e2e --grep dashboard",
-    "passes": false
+    "passes": true
   },
   {
     "id": "D4",
@@ -93,7 +93,7 @@
     "scope": "mvp",
     "task": "T19, T22",
     "check": "uv run --directory apps/backend pytest tests/integration/stats -k \"breakdown or realtime\" && pnpm --dir apps/web test:e2e --grep dashboard",
-    "passes": false
+    "passes": true
   },
   {
     "id": "D5",
@@ -109,7 +109,7 @@
     "scope": "mvp",
     "task": "T21, T22",
     "check": "pnpm --dir apps/web test:e2e --grep filter",
-    "passes": false
+    "passes": true
   },
   {
     "id": "D7",

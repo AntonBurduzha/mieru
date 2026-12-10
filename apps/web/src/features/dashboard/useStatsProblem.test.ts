@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '@/api/errors'
 
-import { problemOf, useStatsProblem } from './StatsProblem'
+import { problemOf, useStatsProblem } from './useStatsProblem'
 
 const BUSY = new ApiError({ status: 503, code: 'stats_unavailable', message: 'Stats are busy' })
 const BROKEN = new ApiError({ status: 500, code: 'internal_error', message: 'Internal error' })
