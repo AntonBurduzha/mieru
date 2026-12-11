@@ -16,6 +16,7 @@ import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSitesIndexRouteImport } from './routes/_app/sites/index'
+import { Route as AppSitesNewRouteImport } from './routes/_app/sites/new'
 import { Route as AppSitesSiteIdIndexRouteImport } from './routes/_app/sites/$siteId/index'
 
 const AppRoute = AppRouteImport.update({
@@ -52,6 +53,11 @@ const AppSitesIndexRoute = AppSitesIndexRouteImport.update({
   path: '/sites/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSitesNewRoute = AppSitesNewRouteImport.update({
+  id: '/sites/new',
+  path: '/sites/new',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSitesSiteIdIndexRoute = AppSitesSiteIdIndexRouteImport.update({
   id: '/sites/$siteId/',
   path: '/sites/$siteId/',
@@ -64,6 +70,7 @@ export interface FileRoutesByFullPath {
   '/register': typeof RegisterRoute
   '/verify-email': typeof VerifyEmailRoute
   '/settings': typeof AppSettingsRoute
+  '/sites/new': typeof AppSitesNewRoute
   '/sites/': typeof AppSitesIndexRoute
   '/sites/$siteId/': typeof AppSitesSiteIdIndexRoute
 }
@@ -73,6 +80,7 @@ export interface FileRoutesByTo {
   '/verify-email': typeof VerifyEmailRoute
   '/settings': typeof AppSettingsRoute
   '/': typeof AppIndexRoute
+  '/sites/new': typeof AppSitesNewRoute
   '/sites': typeof AppSitesIndexRoute
   '/sites/$siteId': typeof AppSitesSiteIdIndexRoute
 }
@@ -84,6 +92,7 @@ export interface FileRoutesById {
   '/verify-email': typeof VerifyEmailRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/sites/new': typeof AppSitesNewRoute
   '/_app/sites/': typeof AppSitesIndexRoute
   '/_app/sites/$siteId/': typeof AppSitesSiteIdIndexRoute
 }
@@ -95,6 +104,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/verify-email'
     | '/settings'
+    | '/sites/new'
     | '/sites/'
     | '/sites/$siteId/'
   fileRoutesByTo: FileRoutesByTo
@@ -104,6 +114,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/settings'
     | '/'
+    | '/sites/new'
     | '/sites'
     | '/sites/$siteId'
   id:
@@ -114,6 +125,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/_app/settings'
     | '/_app/'
+    | '/_app/sites/new'
     | '/_app/sites/'
     | '/_app/sites/$siteId/'
   fileRoutesById: FileRoutesById
@@ -176,6 +188,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSitesIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/sites/new': {
+      id: '/_app/sites/new'
+      path: '/sites/new'
+      fullPath: '/sites/new'
+      preLoaderRoute: typeof AppSitesNewRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/sites/$siteId/': {
       id: '/_app/sites/$siteId/'
       path: '/sites/$siteId'
@@ -189,6 +208,7 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppSettingsRoute: typeof AppSettingsRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppSitesNewRoute: typeof AppSitesNewRoute
   AppSitesIndexRoute: typeof AppSitesIndexRoute
   AppSitesSiteIdIndexRoute: typeof AppSitesSiteIdIndexRoute
 }
@@ -196,6 +216,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppSettingsRoute: AppSettingsRoute,
   AppIndexRoute: AppIndexRoute,
+  AppSitesNewRoute: AppSitesNewRoute,
   AppSitesIndexRoute: AppSitesIndexRoute,
   AppSitesSiteIdIndexRoute: AppSitesSiteIdIndexRoute,
 }

@@ -140,8 +140,8 @@
     "feature": "Adding a domain shows the snippet; the install check turns green after the first event",
     "scope": "mvp",
     "task": "T17, T23",
-    "check": "uv run --directory apps/backend pytest tests/integration/api/test_sites.py && pnpm --dir apps/web test:e2e --grep onboarding",
-    "passes": false
+    "check": "uv run --directory apps/backend pytest tests/integration/api/test_sites.py && pnpm --dir apps/web exec vitest run src/features/sites src/features/dashboard/SitePage.test.tsx && pnpm --dir apps/web test:e2e --grep onboarding",
+    "passes": true
   },
   {
     "id": "A3",
