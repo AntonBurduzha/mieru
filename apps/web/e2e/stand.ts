@@ -44,11 +44,17 @@ export async function checkPage(page: Page, theme: Theme): Promise<void> {
   await expectNoAxeViolations(page)
 }
 
+/** A new user: their email, and the headers each of their API calls carries. */
+export interface User {
+  email: string
+  headers: Record<string, string>
+}
+
 /**
- * A verified user, logged in on `page`, with one new site seeded with fake traffic through
- * `mieru.tools.seed`: 400 events over 20 days, so every number stays under 1,000.
+ * A new verified user, registered and verified through the API, then logged in through the
+ * page, which shows "No sites yet".
  */
-export async function standUp(page: Page, prefix: string): Promise<Stand> {
+export async function logInNewUser(page: Page, prefix: string): Promise<User> {
   const email = `${prefix}-${randomUUID()}@example.com`
   const password = `pw-${randomUUID()}`
   // A new caller per run, so reruns never reach the per-IP sign-up and login limits
@@ -72,15 +78,11 @@ export async function standUp(page: Page, prefix: string): Promise<Stand> {
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Log in' }).click()
   await expect(page.getByText('No sites yet')).toBeVisible()
+  return { email, headers }
+}
 
-  const domain = `${prefix}-${randomUUID().slice(0, 8)}.example`
-  const created = await page.request.post('/api/v1/sites', {
-    data: { domain },
-    headers: { ...headers, Origin: ORIGIN },
-  })
-  expect(created.status()).toBe(201)
-  const site = (await created.json()) as { id: number; domain: string }
-
+/** Fake traffic for a site through `mieru.tools.seed`: `events` events over the last `days`. */
+export async function seed(siteId: number, events: number, days: number): Promise<void> {
   const { stdout } = await run(
     'uv',
     [
@@ -91,15 +93,33 @@ export async function standUp(page: Page, prefix: string): Promise<Stand> {
       '-m',
       'mieru.tools.seed',
       '--site-id',
-      String(site.id),
+      String(siteId),
       '--events',
-      '400',
+      String(events),
       '--days',
-      '20',
+      String(days),
     ],
     { timeout: 60_000 },
   )
-  expect(stdout).toContain(`inserted 400 events for site ${String(site.id)}`)
+  expect(stdout).toContain(`inserted ${String(events)} events for site ${String(siteId)}`)
+}
+
+/**
+ * A verified user, logged in on `page`, with one new site seeded with fake traffic through
+ * `mieru.tools.seed`: 400 events over 20 days, so every number stays under 1,000.
+ */
+export async function standUp(page: Page, prefix: string): Promise<Stand> {
+  const { headers } = await logInNewUser(page, prefix)
+
+  const domain = `${prefix}-${randomUUID().slice(0, 8)}.example`
+  const created = await page.request.post('/api/v1/sites', {
+    data: { domain },
+    headers: { ...headers, Origin: ORIGIN },
+  })
+  expect(created.status()).toBe(201)
+  const site = (await created.json()) as { id: number; domain: string }
+
+  await seed(site.id, 400, 20)
   return { siteId: site.id, domain: site.domain }
 }
 

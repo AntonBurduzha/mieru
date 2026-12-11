@@ -49,6 +49,39 @@ describe('the sites list', () => {
     expect(screen.queryByRole('link', { name: /\.example/ })).not.toBeInTheDocument()
   })
 
+  it('opens /sites/new from "Add a site" in the header', async () => {
+    server.use(meHandler(makeMe()), ...sitesHandlers([ALPHA]), visitorsHandler({ 1: 845 }))
+
+    const { user, router } = renderApp('/sites')
+
+    // With sites listed there is no empty state: the one link is the header's
+    const links = await screen.findAllByRole('link', { name: 'Add a site' })
+    expect(links).toHaveLength(1)
+    await user.click(links[0] as HTMLElement)
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Add a site' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/sites/new')
+    expect(document.title).toBe('Add a site · Mieru')
+  })
+
+  it('links "Add a site" in the empty state to /sites/new', async () => {
+    server.use(meHandler(makeMe()), ...sitesHandlers([]))
+
+    const { user, router } = renderApp('/sites')
+
+    const emptyState = (await screen.findByText('No sites yet')).parentElement
+    if (!emptyState) throw new Error('"No sites yet" has no container')
+    const link = within(emptyState).getByRole('link', { name: 'Add a site' })
+    expect(link).toHaveAttribute('href', '/sites/new')
+    // The header keeps its own link too
+    expect(screen.getAllByRole('link', { name: 'Add a site' })).toHaveLength(2)
+
+    await user.click(link)
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Add a site' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/sites/new')
+  })
+
   it('shows a failed count on its own row only, with a retry', async () => {
     // No count for site 1: its stats answer 503
     server.use(meHandler(makeMe()), ...sitesHandlers([ALPHA, BETA]), visitorsHandler({ 2: 7 }))

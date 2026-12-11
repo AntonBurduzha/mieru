@@ -24,6 +24,8 @@ import {
   timeseriesHandler,
   type TimeseriesPoint,
   type Totals,
+  type VerifyAnswer,
+  verifyHandler,
 } from './handlers'
 import { renderApp } from './render'
 import { server } from './server'
@@ -91,8 +93,9 @@ export const BREAKDOWN_ROWS: Record<BreakdownProperty, BreakdownItem[]> = {
 /**
  * The dashboard at `path` (`/sites/1?period=7d`), for a logged-in member of `sites`, with the
  * stats endpoints answering `totals`, `points`, `realtime` and `breakdown` (or an error, as
- * `internalError`). `aggregates`, `timeseries`, `realtimes` and `breakdowns` record every
- * stats request, so a test can read the parameters the app sent.
+ * `internalError`), and the install check answering `installed` (true by default: the site has
+ * events). `aggregates`, `timeseries`, `realtimes` and `breakdowns` record every stats request,
+ * so a test can read the parameters the app sent; `verifies` records the site id of each check.
  */
 export function renderDashboard(
   path: string,
@@ -102,18 +105,21 @@ export function renderDashboard(
     points = DAY_POINTS,
     realtime = REALTIME_VISITORS,
     breakdown = (property) => BREAKDOWN_ROWS[property],
+    installed = true,
   }: {
     sites?: Site[]
     totals?: StatsAnswer<Totals>
     points?: StatsAnswer<TimeseriesPoint[]>
     realtime?: StatsAnswer<number>
     breakdown?: BreakdownAnswer
+    installed?: VerifyAnswer
   } = {},
 ) {
   const aggregates: StatsRequest[] = []
   const timeseries: StatsRequest[] = []
   const realtimes: StatsRequest[] = []
   const breakdowns: StatsRequest[] = []
+  const verifies: number[] = []
   server.use(
     meHandler(makeMe()),
     ...sitesHandlers(sites),
@@ -121,8 +127,9 @@ export function renderDashboard(
     timeseriesHandler(points, timeseries),
     realtimeHandler(realtime, realtimes),
     breakdownHandler(breakdown, breakdowns),
+    verifyHandler(installed, verifies),
   )
-  return { ...renderApp(path), aggregates, timeseries, realtimes, breakdowns }
+  return { ...renderApp(path), aggregates, timeseries, realtimes, breakdowns, verifies }
 }
 
 /** The search params of the URL the app is on, as the address bar shows them. */

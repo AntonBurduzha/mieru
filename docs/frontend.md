@@ -41,6 +41,8 @@ These are starting budgets. A budget may go down, and it goes up only through a 
 
 **Measured at T22**: `/login` 140.9 KB, `/sites/$siteId` 202.0 KB, CSS 10.2 KB. The four breakdown panels, their tabs, the realtime badge and the "Show more" dialog added about 5 KB to the dashboard.
 
+**Measured at T23**: `/login` 141.3 KB, `/sites/$siteId` 203.1 KB, CSS 10.2 KB. The install guide (`InstallCheck`) lands in the dashboard's budget and added about 1 KB. `/sites/new` is its own lazy chunk (1.4 KB gzipped, the form's libraries shared with the auth pages) and has no budget row.
+
 **Accessibility:** WCAG 2.2 AA. Every page works with the keyboard alone, at 320 px width, at 200% zoom, with `prefers-reduced-motion` and in both themes. Zero axe violations in the end-to-end tests.
 
 **Reliability:** no blank screens. Every request has a loading, empty and error state (section 8), and a failed panel never takes down the page.
@@ -95,8 +97,8 @@ File-based routes (`src/routes/`), turned into a typed route tree by the TanStac
 | `/verify-email?token=` | Confirms the email, then continues to the app | public | MVP |
 | `/` | Redirects to the only site's dashboard, or to `/sites` | logged in | MVP |
 | `/sites` | List of sites, with a visitor count for each | logged in | MVP |
-| `/sites/new` | Add a site: domain, timezone, then the snippet and the "is it installed?" check | logged in, verified | MVP (T23) |
-| `/sites/$siteId` | The dashboard | member of the site | MVP |
+| `/sites/new` | Add a site: domain and timezone, then on to the site's page. "Add a site" links to it from `/sites`, next to the `<h1>` and in the empty state. An unverified user sees "Verify your email to add a site" and no form | logged in; the form only when verified | MVP (T23) |
+| `/sites/$siteId` | The dashboard, or, for a site without events, the install guide: the snippet and the "is it installed?" check (T23) | member of the site | MVP |
 | `/sites/$siteId/settings` | Domain, timezone, snippet, delete | member of the site | after MVP |
 | `/settings` | Account: email, verification status, log out; changing the password comes after the MVP | logged in | MVP |
 | `/share/$slug` | Public read-only dashboard | public | after MVP |
@@ -135,7 +137,7 @@ sequenceDiagram
 - **Redirect target.** It is used only if it starts with `/` and not `//`, so the login page can't become an open redirect.
 - **Session ends elsewhere** (logout in another tab, expiry): the API client's middleware sees a 401 on any request but `/api/v1/auth/*` (a wrong password is the login form's to show), and calls the handler `main.tsx` registers (`sessionExpired`): it clears the query cache and goes to `/login` with the current page as the redirect.
 - **Logout:** `POST /auth/logout`, then `queryClient.clear()`, then `/login`.
-- **Unverified users** can use the app but can't add sites. A banner says to verify by the emailed link; a "resend the email" button needs an endpoint the API doesn't have yet (after the MVP).
+- **Unverified users** can use the app but can't add sites: `/sites/new` reads `email_verified` from `meQuery` and shows "Verify your email to add a site" instead of the form (the API would answer 403). A banner says to verify by the emailed link; a "resend the email" button needs an endpoint the API doesn't have yet (after the MVP).
 - **Verifying.** The emailed link opens `/verify-email?token=`, which posts the token only when "Confirm" is clicked, never on load: mail scanners open links to check them, and would verify the account for whoever got the link ([decision 72](architecture/decisions.md)). Verifying ends every session, so the page goes on to `/login?verified=1`.
 - **Sign-up** always ends on "Check your inbox", whether or not the email already had an account, so emails can't be enumerated.
 
@@ -158,15 +160,16 @@ sequenceDiagram
 | Stats | `['stats', siteId, kind, params]` | 30 s, the API's cache time | every 60 s when the period includes today |
 | Current visitors | `['realtime', siteId]` | 0 | every 30 s whatever the period, yesterday included (D4) |
 | A breakdown's "Show more" | `['stats', siteId, 'breakdown', params, property, 'all']`, an infinite query of 100-row pages | 30 s | no |
-| Install check (T23) | `['sites', siteId, 'verify']` | 0 | every 5 s until it turns green, for 10 minutes at most |
+| Install check (T23) | `['sites', siteId, 'verify']`, the answer's `installed` | 0 while `false`, `'static'` once `true` | every 5 s while `false` (`VERIFY_POLL_MS`), none once `true`; the guide stops it after 10 minutes (`VERIFY_TIMEOUT_MS`) until "Check again" |
 
 **Rules**
 
 - Route loaders call `queryClient.query({ ...options, staleTime: 'static' })` (`ensureQueryData`, deprecated in TanStack Query 5.108) for the data a page can't render without: the user and the site. The dashboard's loader starts the top stats, the four panels' first tabs and the current visitors without waiting for them (`void queryClient.query(...)`), so they load in parallel with the route's code, and a period change never waits: there is no fetch waterfall after render. The current visitors don't depend on the view, so the loader asks for them with `staleTime: 'static'`: only when nothing is cached, never again on a view change or a link's preload; the badge's own query polls them.
+- (T23) The site's loader awaits the site and the install check together (`Promise.all`). It asks the check with `retry: false` and a `staleTime` that is `'static'` once the answer is `true`, so a site seen as installed isn't asked again in the session. A failed check counts as unknown and shows the dashboard at once: only `false` shows the guide, and it alone keeps the loader from starting the stats prefetches. The guide's own query polls the check; the page keeps the guide until "Open the dashboard", even once it turns green.
 - Stats queries use `placeholderData: keepPreviousData`. When a filter changes, the old numbers stay on screen, dimmed, until the new ones arrive, with no flash of skeletons.
 - Polling stops while the tab is hidden (TanStack Query's default) and resumes when it is visible again.
 - **Retries:** network errors and 5xx are retried twice with backoff, and `stats_unavailable` (503) up to three times. 4xx errors are never retried.
-- After a mutation, the affected keys are invalidated. Optimistic updates are used only where a rollback is trivial.
+- After a mutation, the affected keys are invalidated. Optimistic updates are used only where a rollback is trivial. (T23) `useCreateSite` invalidates `['sites']` first, then sets `['sites', id]` to the API's answer, so the new site's page opens without asking for it; in the other order the invalidation would mark the fresh answer stale too. It also appends the new site to the cached `['sites']`, since the `/` redirect and the `/sites` loader read the list with `staleTime: 'static'`, which ignores an invalidation.
 - (T22) Each breakdown panel fetches only its visible tab. A dashboard view costs seven requests: aggregate, timeseries, realtime and the four panels' active tabs. The "Show more" dialog asks for its pages only while it is open.
 
 ---
@@ -246,7 +249,8 @@ There is no global store library. Server data is never copied into `useState` or
 | `VisitorsChart` | An area chart of `metric`, drawn with visx in `--chart-1`, without animation. Hovering, or the arrow keys once it has focus, shows a bucket and its exact value in a tooltip, which a screen reader hears too. "Show as table" (`aria-pressed`, local state) swaps in a table of the same points. Day buckets are labelled by their day and month, hour buckets by the API's local hour (`03:00`, or `Nov 3, 03:00` when the hours span two days), never moved to the browser's zone. Switching sites remounts the dashboard, so one site's numbers never stand under another's name |
 | `BreakdownPanel` (T22) | Four panels: Sources (with the UTM tabs), Pages (entry and exit pages), Countries (one tab, so an `<h2>` and no tablist, with the DB-IP credit) and Devices (browsers, OS). Each shows its visible tab's top 10 values as a list: a button per row, "Add filter: Source is Google", over a bar sized against the largest count, and the compact count beside it. Clicking a row adds its filter (D6); a value holding `;` shows as plain text with no button, since the API's `filters` can't carry it. "Show more" shows when the tab has more than 10 values |
 | `BreakdownDialog` (T22) | "Show more"'s dialog, titled by the tab's label: 100 rows a page, with "Load more" while the API has a next page. A row adds its filter and closes the dialog; focus goes to the panel's active tab, or to the Countries heading, since "Show more" can vanish under the filter. Escape gives focus back to "Show more" |
-| `InstallCheck` (T23) | On a site without data: the snippet with a copy button, and "is it installed?" turning green when the first event arrives (A2) |
+| `InstallCheck` (T23) | On a site without events, instead of the dashboard: the domain as the `<h1>`, then a section under the `<h2>` "Install the snippet" with the API's snippet as text in a `<pre>` (a named region, "Snippet", in the tab order, since it scrolls sideways at 320 px) and "Copy snippet" (toasts "Snippet copied", or "Couldn't copy. Select the snippet and copy it."). A `role="status"` line says "Waiting for the first event…", then "Installed: Mieru received the first event" with "Open the dashboard". After 10 minutes from the guide's mount it stops asking and says "No event yet…" with "Check again", which asks at once and waits 10 more minutes (A2) |
+| `AddSiteForm` (T23) | `/sites/new`'s form: "Domain" (placeholder `example.com`; the client checks only that it isn't empty and has at most 253 characters, `clean_domain` on the server does the rest) and "Timezone", a native `<select>` of `Intl.supportedValuesOf('timeZone')` plus `UTC`, preselected with the browser's zone. Chromium's list uses legacy names (`Europe/Kiev`, not `Europe/Kyiv`); the server's `zoneinfo` knows both. `invalid_domain` (422) and `conflict` (409) show their message under Domain, other errors at the top. Success toasts "Site added" and opens the site's page |
 
 **Text from visitors** (page paths, referrers, UTM values) is rendered as text, never as HTML. A link to a referrer opens only `http(s)` URLs, with `rel="noopener noreferrer nofollow"`. `dangerouslySetInnerHTML` is blocked by lint, with no exception.
 
@@ -259,7 +263,8 @@ There is no global store library. Server data is never copied into `useState` or
 | First load of a page | Skeletons with the final dimensions (no layout shift) |
 | Filter or period change | Previous data, dimmed, with a thin progress bar; no skeletons. A breakdown panel dims its own list (`aria-busy`), and only while its tab stays the same |
 | Breakdown tab switch | A skeleton under the column headers, never the previous tab's rows |
-| Site has no events yet | The install guide (`InstallCheck`, T23) instead of empty charts |
+| Site has no events yet | The install guide (`InstallCheck`, T23) instead of empty charts. A failed install check (a 503, say) shows the dashboard, never the guide |
+| No sites yet | "No sites yet" with an "Add a site" link to `/sites/new` (T23) |
 | Period without visitors | The chart says "No visitors <periodPhrase>"; a breakdown tab says "No <noun> <periodPhrase>" with its tab's noun ("No operating systems in the last 7 days"), no full stop |
 | One panel fails | That panel shows "Couldn't load <what>." and a "Retry" button (a breakdown tab names its noun: "Couldn't load sources."); the rest of the page works. A failure after a view change shows the error, never the previous view's rows |
 | `stats_unavailable` (503) | "Stats are busy. Retrying…", then automatic retries; no "Retry" button |
@@ -288,12 +293,13 @@ Mutations report success or failure with a toast (shadcn's `sonner`), always in 
 - **The network is mocked at the edge with MSW**, with handlers typed from `schema.d.ts`. Never mock a component's own hooks.
 - **End-to-end journeys:**
   - register, verify via the dev email outbox, log in;
-  - (T23) add a site, see the snippet, send one event to ingest, watch "installed" turn green;
+  - (T23) `onboarding`: add a site through the form, see the snippet, copy it, seed one event, watch "Installed" turn green within 15 s, then open the dashboard;
   - open the dashboard, change the period, click a source (the panels: T22): every panel filters, the URL changes, and a reload keeps the view;
   - log out.
 
-  The `auth`, `dashboard` and `dashboard panels` journeys run axe on every page they visit, in both themes, and `filter` runs it after its row clicks; `focus` doesn't.
-- **The dashboard's stand** (`e2e/stand.ts`): each journey registers and verifies a new user through the API, logs in through the page, creates a site with `POST /api/v1/sites`, and seeds it with `mieru.tools.seed` (400 events over 20 days). The expected numbers come from the API through `page.request`, never hard-coded, so old rows in a developer's ClickHouse can't break a test. `dashboard.spec.ts` holds three journeys: `dashboard` (the cards, the realtime badge, the 7-day and today's buckets in the table, the Pageviews card, a reload), `dashboard panels` (each panel's first tab, UTM campaigns, the countries and their credit, the badge, 320 px wide) and `filter` (a source row, then a country row, a reload, then removing the chips). The seed has no list over 10 values, so "Show more" is proven by component tests only.
+  The `auth`, `dashboard`, `dashboard panels` and `onboarding` journeys run axe on every page they visit, in both themes, and `filter` runs it after its row clicks; `focus` doesn't.
+- **The onboarding journey** (`e2e/onboarding.spec.ts`, T23) runs once per theme. It grants `clipboard-read` and `clipboard-write` and reads the clipboard back through `navigator.clipboard.readText()`. It emulates `prefers-reduced-motion`, so axe never sees a toast mid-fade. The tracker refuses under `navigator.webdriver` ([architecture/tracker.md](architecture/tracker.md), "As built (T09)"), so the first event comes from `mieru.tools.seed --events 1 --days 1`, not from a page; the real path through ingest is the developer's check. It checks `/sites/new` and the guide at 320 px, and picks `Asia/Tokyo`, a zone whose name Chromium and the server share.
+- **The dashboard's stand** (`e2e/stand.ts`): `logInNewUser(page, prefix)` registers and verifies a new user through the API and logs in through the page, and `seed(siteId, events, days)` runs `mieru.tools.seed`. Each dashboard journey (`standUp`) uses both: it logs in a new user, creates a site with `POST /api/v1/sites`, and seeds it with `mieru.tools.seed` (400 events over 20 days). The expected numbers come from the API through `page.request`, never hard-coded, so old rows in a developer's ClickHouse can't break a test. `dashboard.spec.ts` holds three journeys: `dashboard` (the cards, the realtime badge, the 7-day and today's buckets in the table, the Pageviews card, a reload), `dashboard panels` (each panel's first tab, UTM campaigns, the countries and their credit, the badge, 320 px wide) and `filter` (a source row, then a country row, a reload, then removing the chips). The seed has no list over 10 values, so "Show more" is proven by component tests only.
 - **Component tests of the dashboard** render the whole app at `/sites/1?...` (`renderDashboard` in `src/test/dashboard.ts`), with MSW handlers for the stats endpoints that answer 422 unless all five card metrics are asked for. jsdom has no `ResizeObserver`; `src/test/setup.ts` stubs it, so the chart stays at width 0 and the tests read its table. `format.test.ts` runs in `Pacific/Kiritimati`, so a label moved into the browser's zone shows.
 - The rules for tests written by agents are in [conventions.md](conventions.md) section 6.8, and they apply here too.
 

@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { cleanup } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest'
 
 import { stubColorScheme } from './media'
@@ -34,6 +35,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  // sonner keeps its toasts in a module-level store, which a new Toaster replays: clear it
+  toast.dismiss()
   server.resetHandlers()
   localStorage.clear()
   document.documentElement.className = ''

@@ -79,6 +79,49 @@ export function sitesHandlers(sites: Site[]) {
   ]
 }
 
+export type SiteCreate = Schemas['SiteCreate']
+
+/**
+ * POST /sites: records each body sent, then answers with `answer`: the site created (201, as
+ * the API answers), or an error response such as `errorResponse(409, 'conflict', ...)`.
+ */
+export function createSiteHandler(
+  answer: Site | (() => HttpResponse<ErrorBody>),
+  bodies: SiteCreate[] = [],
+) {
+  return http.post<PathParams, SiteCreate>('/api/v1/sites', async ({ request }) => {
+    bodies.push(await request.json())
+    return typeof answer === 'function' ? answer() : HttpResponse.json(answer, { status: 201 })
+  })
+}
+
+type InstallCheckOut = Schemas['InstallCheck']
+
+/**
+ * What GET /sites/:id/verify answers: `installed`; a function of the request's number (1 for the
+ * first this handler sees) that gives it; or an error status, as a number (503
+ * `stats_unavailable`, 404 `not_found`, any other `internal_error`).
+ */
+export type VerifyAnswer = boolean | ((count: number) => boolean) | number
+
+/** GET /sites/:id/verify, the install check, answering `answer`; `requests` records each site id. */
+export function verifyHandler(answer: VerifyAnswer, requests: number[] = []) {
+  let count = 0
+  return http.get<{ siteId: string }>('/api/v1/sites/:siteId/verify', ({ params }) => {
+    count += 1
+    requests.push(Number(params.siteId))
+    if (typeof answer === 'number') {
+      if (answer === 503) return errorResponse(503, 'stats_unavailable', 'Stats are busy')
+      if (answer === 404) return errorResponse(404, 'not_found', 'Site not found')
+      return errorResponse(answer, 'internal_error', 'Internal server error')
+    }
+    const body: InstallCheckOut = {
+      installed: typeof answer === 'function' ? answer(count) : answer,
+    }
+    return HttpResponse.json(body)
+  })
+}
+
 /**
  * The sites list's visitor counts: the aggregate of the last 30 days, visitors only. Any other
  * parameters answer 422, so a query asking for something else shows. A site id missing from

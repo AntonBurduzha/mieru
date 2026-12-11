@@ -16,6 +16,9 @@ export function SitesList() {
         <p className="mt-1 text-sm text-muted-foreground">
           Sites you add or are invited to appear here.
         </p>
+        <Button asChild variant="outline" className="mt-4">
+          <Link to="/sites/new">Add a site</Link>
+        </Button>
       </div>
     )
   }
