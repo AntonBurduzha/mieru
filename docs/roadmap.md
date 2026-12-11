@@ -81,7 +81,7 @@
 
 | ID | Task | Features | Depends | Status |
 |---|---|---|---|---|
-| T24 | **Backups.** `pg_dump` nightly and ClickHouse `BACKUP` weekly to R2, and a restore drill onto a fresh server | OPS2 | T15 | todo |
+| T24 | **Backups.** `pg_dump` nightly and ClickHouse `BACKUP` weekly to R2, encrypted, and a restore drill into empty databases on the Mac | OPS2 | T15 | build |
 | T25 | **Basic monitoring.** An outside uptime check, a disk alert at 70%, the stream's age in `/health/ready`, log size caps, measured memory limits | | T15 | todo |
 | T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test, a port scan from outside | SEC1 | T23, T28 | todo |
 | T27 | **Launch.** The Resend email sender (its key on the server, the domain's DNS records; until then registration in production answers `500`, decision 60), Mieru on your own sites and 3-5 friendly outside sites, a demo account with seeded data, status and numbers in the README | | T24, T25, T26 | todo |
