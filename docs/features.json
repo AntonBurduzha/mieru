@@ -185,10 +185,10 @@
   },
   {
     "id": "OPS2",
-    "feature": "Last night's backups restore onto a fresh server and the row counts match",
+    "feature": "Last night's backups restore into empty databases and the row counts match",
     "scope": "mvp",
     "task": "T24",
-    "check": "ops/backup/restore-check.sh (run after a restore drill; exits 0 when counts match)",
+    "check": "ops/backup/restore.sh then the restore-check.sh it prints, exit 0 (ops/README.md section 17)",
     "passes": false
   },
   {

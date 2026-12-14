@@ -35,14 +35,20 @@ mieru/
 │   └── diff-check.sh         # what a branch changes: files and line counts, the spec's scope, removed tests and assertions, new skips
 ├── ops/
 │   ├── README.md             # runbook: a fresh server to a running stack
-│   ├── clickhouse/           # low-memory.xml, users.xml
+│   ├── clickhouse/           # low-memory.xml, users.xml, backups.xml (the local disk `backups` at /backups)
 │   ├── caddy/                # Caddyfile: both sites, TLS, routing, headers, log filters
 │   ├── rehearsal.env         # dummy values for running compose.prod.yaml on a Mac
 │   ├── server.env.example    # names of the variables in the server's .env
-│   ├── bootstrap.sh          # fresh Ubuntu server, ready for deploys
-│   ├── deploy.sh             # one commit of main: pull, migrate, rolling restart
+│   ├── bootstrap.sh          # fresh Ubuntu server, ready for deploys: Docker with log caps, swap, deploy user, backup timers
+│   ├── deploy.sh             # one commit of main: pull, migrate, rolling restart, prune old images
 │   ├── fetch-geoip.sh        # the DB-IP country file into apps/backend/data/, before an image build or a local run
-│   ├── backup/               # (later) pg_dump and ClickHouse backup scripts, restore-check.sh
+│   ├── backup/               # backups to R2, encrypted with rclone crypt
+│   │   ├── backup.sh         # postgres|clickhouse: upload, manifest <stamp>.counts, retention
+│   │   ├── lib.sh            # sourced: the compose command, rclone over the crypt remote, stamps
+│   │   ├── restore.sh        # the latest (or named) backups into empty databases; refuses ones with tables
+│   │   ├── restore-check.sh  # each table's rows against its manifest: PASS or FAIL
+│   │   ├── backup.test.sh    # the scripts against the prod stack's databases, a local folder in R2's place
+│   │   └── systemd/          # mieru-backup@.service and its two timers, installed by bootstrap.sh
 │   └── drills/               # deploy-under-traffic.sh: a deploy under traffic, sent and stored counts compared
 └── apps/
     ├── backend/              # one Python package, four entrypoints, one image (mieru-app)

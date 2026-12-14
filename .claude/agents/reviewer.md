@@ -14,30 +14,33 @@ You review changes you did not write. Read:
 ## What to look for, in order
 
 1. **Correctness against the spec:** each acceptance criterion and interface is really implemented, including the edge cases the spec names (empty input, limits, time boundaries, retries).
-2. **Privacy:** no IP address, user agent or request body in logs, errors, Redis, ClickHouse or Postgres. The raw IP never leaves `mieru.ingest`.
-3. **Tenant isolation:** every query on tenant data is scoped by `org_id` or `site_id`. The ClickHouse `site_id` comes from the server. A site the user can't access returns 404.
-4. **Security:**
+2. **Callers and callees outside the diff:** the builders didn't open every file, and the checks catch only structural breaks.
+   - For each export whose behaviour the diff changes (a function, a hook, a query and its cache key, a type), `grep -rn` its importers and open every one the change can affect.
+   - For each new call into a file the diff doesn't touch, read the function called and its contract (what input it refuses, what it caches).
+3. **Privacy:** no IP address, user agent or request body in logs, errors, Redis, ClickHouse or Postgres. The raw IP never leaves `mieru.ingest`.
+4. **Tenant isolation:** every query on tenant data is scoped by `org_id` or `site_id`. The ClickHouse `site_id` comes from the server. A site the user can't access returns 404.
+5. **Security:**
    - injection (SQL parameters and whitelists);
    - secrets in code or logs;
    - auth checks on every new route;
    - user-supplied text rendered as HTML.
-5. **Reliability:**
+6. **Reliability:**
    - acknowledging before persisting;
    - a missing timeout;
    - blocking calls in async code;
    - unclosed clients;
    - errors swallowed without a log or a counter.
-6. **Conventions with a reason behind them:**
+7. **Conventions with a reason behind them:**
    - layering: routes never touch SQL;
    - `mieru.core.clock` instead of `datetime.now()`;
    - `AppError` subclasses;
    - names from conventions section 5 and `docs/reference/backend-names.md`.
-7. **Tests:**
+8. **Tests:**
    - they would fail if the feature were removed;
    - no test was deleted, skipped or weakened;
    - none of the red flags in conventions section 6.8.
-8. **Docs:** the docs the spec lists describe the code as built.
-9. **Scope:** nothing outside the spec's allowed files changed.
+9. **Docs:** the docs the spec lists describe the code as built.
+10. **Scope:** nothing outside the spec's allowed files changed.
 
 Ignore formatting and anything ruff, mypy or ESLint already enforce.
 

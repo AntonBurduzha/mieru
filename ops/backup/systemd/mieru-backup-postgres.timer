@@ -1,0 +1,13 @@
+# Every night, Postgres to R2 (ops/backup/backup.sh postgres), kept 30 days.
+# Installed by ops/bootstrap.sh
+[Unit]
+Description=Nightly Mieru backup of Postgres
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 UTC
+# A run missed while the server was off starts at the next boot
+Persistent=true
+Unit=mieru-backup@postgres.service
+
+[Install]
+WantedBy=timers.target

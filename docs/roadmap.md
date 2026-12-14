@@ -8,9 +8,9 @@
 
 | | |
 |---|---|
-| **Next** | T24 |
-| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. |
-| **Updated** | 2026-12-11 |
+| **Next** | T25 |
+| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. T24's criteria 7 and 8 (the backup timers on the server, the OPS2 restore drill) are checked on the new CX23 server after the merge; OPS2 flips to passing then, in its own commit. |
+| **Updated** | 2026-12-14 |
 
 ---
 
@@ -81,8 +81,8 @@
 
 | ID | Task | Features | Depends | Status |
 |---|---|---|---|---|
-| T24 | **Backups.** `pg_dump` nightly and ClickHouse `BACKUP` weekly to R2, encrypted, and a restore drill into empty databases on the Mac | OPS2 | T15 | build |
-| T25 | **Basic monitoring.** An outside uptime check, a disk alert at 70%, the stream's age in `/health/ready`, log size caps, measured memory limits | | T15 | todo |
+| T24 | **Backups.** `pg_dump` nightly and ClickHouse `BACKUP` weekly to R2, encrypted, and a restore drill into empty databases on the Mac | OPS2 | T15 | done |
+| T25 | **Basic monitoring.** An outside uptime check, a disk alert at 70%, the stream's age in `/health/ready`, the app containers' memory limits measured under load (`api` and `ingest-1` run near theirs, decision 79) | | T15 | todo |
 | T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test, a port scan from outside | SEC1 | T23, T28 | todo |
 | T27 | **Launch.** The Resend email sender (its key on the server, the domain's DNS records; until then registration in production answers `500`, decision 60), Mieru on your own sites and 3-5 friendly outside sites, a demo account with seeded data, status and numbers in the README | | T24, T25, T26 | todo |
 

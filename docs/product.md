@@ -142,7 +142,7 @@ One query per minute computes current visitors for every site that has a spike r
 
 **After MVP**
 
-- Load-test numbers in the README: sustained events/s, p99 ingest latency, dashboard p95, all on one 4 vCPU / 8 GB server.
+- Load-test numbers in the README: sustained events/s, p99 ingest latency, dashboard p95, all on one 2 vCPU / 4 GB server.
 - Grafana dashboards and alerts for the pipeline, and runbooks for the top failures.
 - A 2-minute demo video.
 

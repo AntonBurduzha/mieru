@@ -120,14 +120,15 @@ services:
       timeout: 3s
       retries: 10
     networks: [internal]
-    mem_limit: 512m
+    # Measured at 44 MiB on the old server; the default shared_buffers (128 MB) fits (decision 79)
+    mem_limit: 256m
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
     # noeviction: when full, refuse writes instead of silently deleting keys such as the event stream
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec",
-              "--maxmemory", "400mb", "--maxmemory-policy", "noeviction"]
+              "--maxmemory", "192mb", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis-data:/data
     healthcheck:
@@ -136,7 +137,8 @@ services:
       timeout: 3s
       retries: 10
     networks: [internal]
-    mem_limit: 512m
+    # maxmemory plus room for the append-only file's rewrite
+    mem_limit: 256m
     restart: unless-stopped
 
   clickhouse:
@@ -152,7 +154,10 @@ services:
         hard: 262144
     volumes:
       - clickhouse-data:/var/lib/clickhouse
+      # ops/backup/backup.sh writes a backup here before the upload, then empties it
+      - clickhouse-backups:/backups
       - ./ops/clickhouse/low-memory.xml:/etc/clickhouse-server/config.d/low-memory.xml:ro
+      - ./ops/clickhouse/backups.xml:/etc/clickhouse-server/config.d/backups.xml:ro
       - ./ops/clickhouse/users.xml:/etc/clickhouse-server/users.d/mieru.xml:ro
     healthcheck:
       test: ["CMD-SHELL", "clickhouse-client --user mieru --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1'"]
@@ -161,7 +166,8 @@ services:
       retries: 20
       start_period: 10s
     networks: [internal]
-    mem_limit: 2560m
+    # low-memory.xml caps the server at 2 GiB; the rest is headroom for memory it doesn't track
+    mem_limit: 2304m
     restart: unless-stopped
 
 networks:
@@ -173,5 +179,6 @@ volumes:
   postgres-data: {}
   redis-data: {}
   clickhouse-data: {}
+  clickhouse-backups: {}
   caddy-data: {}
   caddy-config: {}

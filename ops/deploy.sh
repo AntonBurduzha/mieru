@@ -10,7 +10,8 @@
 # changes nothing. Then the target commit's own copy of this script runs stage 2, so a
 # commit that changes the deploy steps is deployed by those steps.
 # Stage 2 migrates, sets MIERU_TAG and restarts writer, worker, ingest-1, ingest-2 and
-# api, each one ready before the next, then installs the web app's files. A failure stops the deploy; the services not
+# api, each one ready before the next, installs the web app's files, and removes the
+# images of other commits. A failure stops the deploy; the services not
 # reached yet keep the old version. To roll back, deploy the previous commit (ops/README.md).
 # Everything is inside main(), called on the last line, so bash has read the whole
 # script before anything runs, even when the checkout replaces this file.
@@ -21,6 +22,9 @@ readonly APP_DIR=/srv/mieru
 # from before T28 has no apps/web/Dockerfile and no web image: its deploy skips them
 readonly WEB_DIR=/opt/mieru/web
 readonly WEB_IMAGE=ghcr.io/antonburduzha/mieru-web
+# The app services' image, named here only to prune its old tags: compose.prod.yaml
+# names it for everything else
+readonly APP_IMAGE=ghcr.io/antonburduzha/mieru-app
 # Restarted first, in this order: the stream's reader is new before any new ingest
 # writes to it (decision 46). No port, so ready means startup_complete in the log
 readonly BACKGROUND_SERVICES=(writer worker)
@@ -150,6 +154,28 @@ install_web() {
     || die "the web install failed: the app services run $SHA, current still names the previous release"
 }
 
+# Every deploy pulls one tag of each image, named by its commit, so without this the
+# disk fills with old ones. A rollback pulls its image from GHCR again, so no old tag
+# is worth keeping. docker refuses to remove an image a container still uses, and a
+# failure here only warns: the deploy itself is done (decision 79)
+prune_images() {
+  log "Pruning old images"
+  local repo ref removed=0
+  for repo in "$APP_IMAGE" "$WEB_IMAGE"; do
+    while read -r ref; do
+      [[ $ref == "$repo:$SHA" || $ref == *:"<none>" ]] && continue
+      if docker image rm "$ref" >/dev/null 2>&1; then
+        removed=$((removed + 1))
+      else
+        printf 'deploy: warning: could not remove %s\n' "$ref" >&2
+      fi
+    done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo")
+  done
+  # The layers no tag names any more
+  docker image prune --force >/dev/null || printf 'deploy: warning: docker image prune failed\n' >&2
+  printf 'deploy: %d old image tags removed\n' "$removed"
+}
+
 # Points MIERU_TAG in .env at the commit, so compose and later manual runs use its image
 set_tag() {
   grep -q '^MIERU_TAG=' .env || die ".env has no MIERU_TAG= line"
@@ -237,6 +263,8 @@ apply() {
   log "Reloading Caddy's config"
   # A no-op when the Caddyfile hasn't changed
   compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+
+  prune_images
 
   log "Deployed $SHA"
 }
