@@ -57,4 +57,4 @@ All k6 traffic comes from one IP, which would make every request the same visito
 | 6 | 20 dashboard users on a 10M-event site during scenario 1 | Dashboard p95 < 300 ms |
 | 7 | Deploy a new version during scenario 1 | No loss, no failed requests seen by k6 |
 
-Output: a results table and the bottlenecks found, in the README. The headline is "N events/s on one 4 vCPU / 8 GB server at about 11 EUR/month", with proxy, application, Redis and ClickHouse all sharing that server.
+Output: a results table and the bottlenecks found, in the README. The headline is "N events/s on one 2 vCPU / 4 GB server (Hetzner CX23)", with proxy, application, Redis and ClickHouse all sharing that server.

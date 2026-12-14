@@ -1,0 +1,18 @@
+<!-- The local disk ops/backup/backup.sh writes a ClickHouse backup to before the upload,
+     and restore.sh downloads one into. Mounted as config.d/backups.xml by compose.prod.yaml,
+     with the volume clickhouse-backups at /backups. Read at startup: recreate clickhouse
+     after a change. -->
+<clickhouse>
+  <storage_configuration>
+    <disks>
+      <backups>
+        <type>local</type>
+        <path>/backups/</path>
+      </backups>
+    </disks>
+  </storage_configuration>
+  <backups>
+    <allowed_disk>backups</allowed_disk>
+    <allowed_path>/backups/</allowed_path>
+  </backups>
+</clickhouse>

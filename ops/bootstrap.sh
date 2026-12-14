@@ -69,6 +69,48 @@ EOF
   systemctl enable --now containerd docker
 }
 
+limit_docker_logs() {
+  log "Capping the size of container logs"
+  # The local driver keeps at most max-file files of max-size each per container,
+  # compressed. It applies to containers created after the restart; Compose creates
+  # them on the first start, so a fresh server has it everywhere
+  local conf=/etc/docker/daemon.json want
+  want=$(mktemp)
+  cat >"$want" <<'EOF'
+{
+  "log-driver": "local",
+  "log-opts": { "max-size": "10m", "max-file": "5" }
+}
+EOF
+  if cmp -s "$want" "$conf"; then
+    rm -f "$want"
+    return 0
+  fi
+  install -m 0644 "$want" "$conf"
+  rm -f "$want"
+  # Restarts every running container: on a later run, only when the file changed
+  systemctl restart docker
+}
+
+create_swap() {
+  log "Adding 2 GB of swap"
+  # A cushion for a memory peak on a 4 GB server: without swap, the kernel's OOM killer
+  # ends a container instead (decision 79). swappiness 10 keeps it for peaks only
+  if [[ -n $(swapon --show --noheadings) ]]; then
+    printf 'bootstrap: swap is on already; skipped\n'
+  else
+    [[ -e /swapfile ]] || fallocate -l 2G /swapfile
+    chmod 600 /swapfile
+    mkswap /swapfile >/dev/null
+    swapon /swapfile
+  fi
+  if [[ -e /swapfile ]] && ! grep -q '^/swapfile ' /etc/fstab; then
+    printf '/swapfile none swap sw 0 0\n' >>/etc/fstab
+  fi
+  printf 'vm.swappiness = 10\n' >/etc/sysctl.d/90-mieru-swap.conf
+  sysctl -q -p /etc/sysctl.d/90-mieru-swap.conf
+}
+
 set_timezone() {
   log "Setting the timezone to UTC"
   timedatectl set-timezone UTC
@@ -129,6 +171,23 @@ create_web_dir() {
   install -d -m 0755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$WEB_DIR"
 }
 
+install_backup_timers() {
+  log "Installing the backup timers"
+  local units=$APP_DIR/ops/backup/systemd unit
+  # A checkout older than the backups has no units: the next run after a pull installs them
+  if [[ ! -d $units ]]; then
+    printf 'bootstrap: no %s yet; skipped\n' "$units"
+    return 0
+  fi
+  # Copies, not links: a changed unit takes effect when this script runs again
+  for unit in mieru-backup@.service mieru-backup-postgres.timer mieru-backup-clickhouse.timer; do
+    install -m 0644 "$units/$unit" "/etc/systemd/system/$unit"
+  done
+  systemctl daemon-reload
+  # The backups need the R2 lines in $APP_DIR/.env; until then each run fails in the journal
+  systemctl enable --now mieru-backup-postgres.timer mieru-backup-clickhouse.timer
+}
+
 main() {
   export DEBIAN_FRONTEND=noninteractive
   # needrestart: only list the services that need a restart. Packages that restart
@@ -139,11 +198,14 @@ main() {
   upgrade_packages
   enable_security_updates
   install_docker
+  limit_docker_logs
+  create_swap
   set_timezone
   create_deploy_user
   harden_ssh
   clone_repo
   create_web_dir
+  install_backup_timers
 
   log "Done. Check from a second terminal before closing this one: ssh $DEPLOY_USER@<ip> sudo true"
   if [[ -f /var/run/reboot-required ]]; then

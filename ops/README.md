@@ -5,8 +5,8 @@ How a fresh server becomes the running production stack, and how it is deployed 
 ## 1. Order the server
 
 - Hetzner Cloud, x86 only (CX, CPX or CCX). The `mieru-app` image is built for `linux/amd64`, so the Arm line (CAX) can't run it.
-- Size: 4 vCPU, 8 GB, at least 80 GB. Location: Falkenstein, Nuremberg or Helsinki. Image: Ubuntu 26.04.
-- Networking: public IPv4 and IPv6. SSH key: yours. Firewall: `mieru` (step 2). Backups: off until T24.
+- Size: 2 vCPU, 4 GB, at least 40 GB: CX23 ([decision 79](../docs/architecture/decisions.md)). Location: Falkenstein, Nuremberg or Helsinki. Image: Ubuntu 26.04.
+- Networking: public IPv4 and IPv6. SSH key: yours. Firewall: `mieru` (step 2). Backups: off. The databases are backed up to Cloudflare R2 instead (section 16), and the server can be rebuilt from the repo ([decision 77](../docs/architecture/decisions.md)).
 
 ## 2. Firewall
 
@@ -21,7 +21,7 @@ ssh deploy@<ip> sudo true        # from a second terminal, before closing the ro
 ssh deploy@<ip> sudo reboot      # only if the script says a reboot is needed
 ```
 
-The script upgrades packages, turns on security updates, and installs Docker from Docker's repository. It creates the `deploy` user (SSH key, `docker` group, passwordless sudo) and turns off root and password logins. Finally, it clones this repository into `/srv/mieru`. Later runs use `ssh deploy@<ip> 'sudo bash -s' < ops/bootstrap.sh`. A later run upgrades packages as well: when a new Docker Engine is out, the upgrade restarts Docker and every container, so run it when a short outage is fine.
+The script upgrades packages, turns on security updates, and installs Docker from Docker's repository. It caps every container's log at 5 files of 10 MB (Docker's `local` driver, `/etc/docker/daemon.json`) and adds 2 GB of swap (`/swapfile`, swappiness 10) as a cushion for a memory peak. It creates the `deploy` user (SSH key, `docker` group, passwordless sudo) and turns off root and password logins. Then it clones this repository into `/srv/mieru`, creates the web app's folder, and installs the backup timers (section 16). Later runs use `ssh deploy@<ip> 'sudo bash -s' < ops/bootstrap.sh`. A later run upgrades packages as well: when a new Docker Engine is out, the upgrade restarts Docker and every container, so run it when a short outage is fine. A change to the log cap restarts Docker too, and applies to each container from its next recreate.
 
 ## 4. DNS
 
@@ -73,7 +73,7 @@ After that, every merge to `main` deploys itself (step 9). To deploy a commit by
 ssh deploy@<ip> /srv/mieru/ops/deploy.sh <full sha on main>
 ```
 
-`deploy.sh` refuses a commit that isn't on `main`, a checkout with local changes, and a second deploy while one runs. It pulls the image, detaches the checkout at the commit, migrates Postgres and then ClickHouse, sets `MIERU_TAG` in `.env`, and restarts `writer`, `worker`, `ingest-1`, `ingest-2` and `api` one at a time, each ready before the next. `writer` and `worker` go first, so the stream's reader is new before any new ingest writes to it. They have no port, so they count as ready once their log shows `startup_complete`. Then a one-off container of the `mieru-web` image installs the web app's files into `/opt/mieru/web` and switches its `current` link to the commit's release (its last line: `web: <sha> is current; <n> new assets, <m> kept, <k> pruned`). The databases and `caddy` keep running; Caddy only reloads its config, and serves the new files without one. The checkout stays detached at the deployed commit, so `git -C /srv/mieru rev-parse HEAD` names what runs.
+`deploy.sh` refuses a commit that isn't on `main`, a checkout with local changes, and a second deploy while one runs. It pulls the image, detaches the checkout at the commit, migrates Postgres and then ClickHouse, sets `MIERU_TAG` in `.env`, and restarts `writer`, `worker`, `ingest-1`, `ingest-2` and `api` one at a time, each ready before the next. `writer` and `worker` go first, so the stream's reader is new before any new ingest writes to it. They have no port, so they count as ready once their log shows `startup_complete`. Then a one-off container of the `mieru-web` image installs the web app's files into `/opt/mieru/web` and switches its `current` link to the commit's release (its last line: `web: <sha> is current; <n> new assets, <m> kept, <k> pruned`). The databases and `caddy` keep running; Caddy only reloads its config, and serves the new files without one. Last, it removes the local images of every other commit, which would otherwise fill the disk, one tag per deploy (`deploy: <n> old image tags removed`); a rollback pulls its image again. The checkout stays detached at the deployed commit, so `git -C /srv/mieru rev-parse HEAD` names what runs.
 
 **Migrations.** `alembic upgrade head` runs in a one-off `api` container of the new image (`run --rm --no-deps`), while the old containers keep serving. A migration waits at most 10 s for a lock (`lock_timeout` in `migrations/env.py`). A failed migration stops the deploy before `.env` changes and before any restart; the log ends with `deploy: Postgres migrations failed; nothing was restarted`. Then `python -m mieru.tools.ch_migrate` runs the same way and applies the pending files in `/app/clickhouse`. Its failure stops the deploy too, with `deploy: ClickHouse migrations failed; nothing was restarted`, and the line above it names the file. That is why every migration must work with the code already running (expand, migrate, contract: [deployment.md](../docs/architecture/deployment.md)). `docker compose -f compose.prod.yaml exec api alembic current` names the Postgres revision the database is at. This lists the ClickHouse files applied:
 
@@ -189,6 +189,26 @@ docker compose -f compose.prod.yaml exec clickhouse sh -c "clickhouse-client -u 
 ```
 
 It prints `16	805306368`.
+
+**Once, before T24's merge: the backups.** T24 gives `clickhouse` a volume at `/backups` and a config file that declares the disk `backups` (`ops/clickhouse/backups.xml`), and adds the systemd timers that run `ops/backup/backup.sh`. `deploy.sh` doesn't recreate `clickhouse`, and without the disk the ClickHouse backup fails. So, after the branch is pushed and before the merge, as `deploy`:
+
+1. Create the R2 bucket and its token, and type the `.env` lines (section 16).
+2. Check out the branch, recreate `clickhouse` and install the units:
+
+   ```bash
+   cd /srv/mieru
+   git fetch --quiet origin t24-backups && git checkout --quiet --detach FETCH_HEAD
+   docker compose -f compose.prod.yaml up -d --force-recreate --wait clickhouse
+   for unit in mieru-backup@.service mieru-backup-postgres.timer mieru-backup-clickhouse.timer; do
+     sudo install -m 0644 "ops/backup/systemd/$unit" "/etc/systemd/system/$unit"
+   done
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now mieru-backup-postgres.timer mieru-backup-clickhouse.timer
+   ```
+
+3. Start each backup once and read its last line (section 16): `backup: postgres ... uploaded` and `backup: clickhouse ... uploaded`.
+
+ClickHouse is down for a few seconds: the writer holds the events in the stream. Leave the checkout on the branch until the merge's deploy moves it. The units are installed by hand here, because `ops/bootstrap.sh` also upgrades packages, which may restart Docker; its next run installs the same units again. A server bootstrapped after T24 has them already.
 
 ## 12. Create a site
 
@@ -315,3 +335,138 @@ ops/drills/deploy-under-traffic.sh --local   # the prod stack rehearsed on the M
   - failures while an ingest replica restarts point at Caddy's retries or ingest's shutdown;
   - missing events that were answered `202` point at the writer: `docker compose -f compose.prod.yaml logs --since 10m writer`.
 - **Ctrl+C** ends the drill and its traffic. A deploy already running goes on to its end: it runs as a background job, which ignores Ctrl+C, and so does its ssh. A dropped connection still cuts a deploy short at its next line of output, like a failed deploy: run `ssh deploy@<ip> /srv/mieru/ops/deploy.sh <sha>` again.
+
+## 16. Backups
+
+Postgres is dumped every night at 02:30 UTC and ClickHouse is backed up every Sunday at 03:00 UTC to a Cloudflare R2 bucket, encrypted on the server before the upload. Postgres is kept 30 days and ClickHouse 28. The design is in [deployment.md](../docs/architecture/deployment.md) "Backups and restore".
+
+**The bucket and its token.** In Cloudflare, R2 Object Storage:
+
+1. Create bucket `mieru-backups`, location automatic. Its settings show the S3 API URL; the endpoint is that URL without the bucket, `https://<account id>.r2.cloudflarestorage.com`.
+2. Manage API tokens -> Create API token: permission "Object Read & Write", "Apply to specific buckets only" with `mieru-backups`, no expiry. The page shows the Access Key ID and the Secret Access Key once. Keep the page open for the next step and close it after: the server's `.env` is the only copy.
+3. For the restore drill on the Mac (section 17), a second token, "Object Read only", on the same bucket only. Keep it in the password manager.
+
+A token scoped to one bucket can't list the account's buckets, so rclone runs with `no_check_bucket`.
+
+**The passphrase.** `BACKUP_PASSPHRASE` encrypts every backup. Without it no backup can be read, and a lost server takes its `.env` with it. So generate it with letters and digits only: `openssl rand -hex 32` on the Mac, or the password manager's generator with symbols off, 64 characters. The same `.env` line is read three ways: by systemd for the timers, by Compose, and by bash in the recovery below (`. ./.env`). They treat `$`, `\`, quotes, backticks, `#` and spaces differently, so a passphrase with any of them could make the backups with one key and the recovery read them with another, and every backup would read as a wrong passphrase on the day it's needed. Save it in the password manager first, and only then type it on the server. Never change it: the backups made before would still need the old one.
+
+**The `.env` lines.** As `deploy`, in `/srv/mieru`, in bash. `read -rs` keeps each secret off the screen, out of the shell history and out of any argv:
+
+```bash
+cd /srv/mieru
+grep -c '^R2_\|^BACKUP_' .env    # 0: not typed yet; otherwise edit those lines rather than adding them twice
+read -rp 'R2 account id: ' account && read -rp 'R2 bucket: ' bucket
+read -rsp 'R2 Access Key ID: ' key_id && echo
+read -rsp 'R2 Secret Access Key: ' secret && echo
+read -rsp 'Backup passphrase: ' passphrase && echo
+( umask 077; cat >> .env <<EOF
+R2_ENDPOINT=https://$account.r2.cloudflarestorage.com
+R2_BUCKET=$bucket
+R2_ACCESS_KEY_ID=$key_id
+R2_SECRET_ACCESS_KEY=$secret
+BACKUP_PASSPHRASE=$passphrase
+EOF
+)
+unset key_id secret passphrase
+```
+
+**The timers.** `ops/bootstrap.sh` installs `mieru-backup@.service` and its two timers and enables them. Each run is `ops/backup/backup.sh postgres|clickhouse` as `deploy` in `/srv/mieru`, with `.env` as its environment, and logs to journald. `Persistent=true` starts a run missed while the server was off at the next boot.
+
+```bash
+systemctl list-timers 'mieru-backup*'                 # both timers, with their next run
+sudo systemctl start mieru-backup@postgres            # a backup now; returns when it's done
+journalctl -u mieru-backup@postgres -n 20 --no-pager
+sudo systemctl start mieru-backup@clickhouse
+journalctl -u mieru-backup@clickhouse -n 20 --no-pager
+```
+
+A success ends with `backup: <kind> <stamp> uploaded: <n> tables, <rows> rows, <bytes> bytes; pruned <k>`. `<stamp>` is the run's UTC time, `YYYYMMDDTHHMMSSZ`; `pruned` counts the backups past their retention that the run deleted. A failure ends with `backup: <kind> <stamp> failed: <step>; removing its partial objects, pruning nothing`, and `systemctl status mieru-backup@<kind>` shows `failed`. Nothing alerts on a failure yet, so read the journal after a night (an alert is an open question for T25).
+
+- **A missing variable** exits 2 with `backup: R2_ENDPOINT is not set` (or another name): the `.env` lines are missing.
+- **`Code: 318 ... 'backups.allowed_disk' configuration parameter is not set ... (INVALID_CONFIG_PARAMETER)`**, then `failed: BACKUP DATABASE mieru to /backups/...`: `clickhouse` wasn't recreated after T24, so it has neither `backups.xml` nor the volume at `/backups` (section 11).
+- **The bucket** holds `postgres/<stamp>.dump`, `clickhouse/<stamp>/...` and a manifest `<kind>/<stamp>.counts` for each, every file with the suffix `.bin`. The names are clear and the content is encrypted. A backup without its manifest is incomplete: a restore never takes it, and the retention deletes it with its stamp.
+
+## 17. Restore drill
+
+`ops/backup/restore.sh` restores the latest complete backups into empty databases, and `ops/backup/restore-check.sh` proves that every table holds the rows its backup's manifest counted. The drill runs on the Mac against R2, into the Compose project `mieru-restore`, whose volumes are its own ([decision 78](../docs/architecture/decisions.md)). Target: under an hour from the start to `PASS`. Run it before launch, and after a change to `ops/backup/`.
+
+From the repo root, in bash (zsh's `read` takes other flags), with Docker running. The drill's databases hold production data, accounts and password hashes included, so the last steps remove them.
+
+```bash
+bash
+SECONDS=0
+read -rp 'R2 account id: ' account && read -rp 'R2 bucket: ' R2_BUCKET
+R2_ENDPOINT=https://$account.r2.cloudflarestorage.com
+read -rsp 'R2 Access Key ID (read-only token): ' R2_ACCESS_KEY_ID && echo
+read -rsp 'R2 Secret Access Key: ' R2_SECRET_ACCESS_KEY && echo
+read -rsp 'Backup passphrase: ' BACKUP_PASSPHRASE && echo
+export R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY BACKUP_PASSPHRASE
+drill() { docker compose -p mieru-restore -f compose.prod.yaml --env-file ops/rehearsal.env "$@"; }
+drill down -v                                   # an earlier drill's volumes, if any
+drill up -d --wait postgres clickhouse          # empty databases
+ops/backup/restore.sh --project mieru-restore --env-file ops/rehearsal.env
+# its last line, run as it is:
+ops/backup/restore-check.sh --postgres <stamp> --clickhouse <stamp> --project mieru-restore --env-file ops/rehearsal.env
+echo "drill: $((SECONDS / 60)) min $((SECONDS % 60)) s"
+drill down -v                                   # the production data leaves the Mac
+exit                                            # the secrets leave with the shell
+```
+
+- **What `restore.sh` does.**
+  - Without `--postgres` or `--clickhouse`, each kind is `latest`: the newest stamp that has a manifest. `--postgres <stamp>` and `--clickhouse <stamp>` take an older one.
+  - It reads both manifests first: a wrong passphrase stops it there, before anything is written.
+  - It refuses a database that has tables, with `restore: refused: Postgres has <n> tables and ClickHouse's mieru has <m>; ...`, exit 1, and changes nothing. Start again on fresh volumes (`drill down -v`, then `drill up ...`).
+  - It downloads the ClickHouse backup into the volume at `/backups`, restores Postgres in one transaction, runs `RESTORE DATABASE mieru`, then deletes the download.
+  - If Postgres was restored and ClickHouse failed, it says so: start again on fresh volumes.
+- **What it prints**: the stamps and the steps, then the command to run.
+
+  ```text
+  restore: postgres <stamp>, clickhouse <stamp>
+  restore: postgres <stamp> restored
+  restore: clickhouse <stamp> restored; now prove the counts:
+  ops/backup/restore-check.sh --postgres <stamp> --clickhouse <stamp> --project mieru-restore --env-file ops/rehearsal.env
+  ```
+
+- **The result block**, `restore-check.sh`'s output and the timing line. Paste it into the task's PR:
+
+  ```text
+  restore-check: postgres <stamp>, <d>d <h>h <m>m old
+  restore-check: clickhouse <stamp>, <d>d <h>h <m>m old
+  kind        table                                 expected        actual  verdict
+  postgres    <table>                                 <rows>        <rows>  ok
+  ...
+  clickhouse  <table>                                 <rows>        <rows>  ok
+  PASS: <n> tables match
+  drill: <m> min <s> s
+  ```
+
+  The Postgres backup is at most a day old, and the ClickHouse one at most a week. ClickHouse counts only its MergeTree tables, as the backup did: a materialized view has no rows of its own.
+- **Exit codes of `restore-check.sh`.** `0` is the `PASS` above. `1` ends with `FAIL: <kind>/<table>, ...`; those tables' lines say `MISMATCH`, and `-` as the actual count means the table is missing. `2` means it couldn't run: a usage error, a missing variable, a manifest it couldn't read, or a database that didn't answer.
+
+**Recovery on a new server.** Written, not run ([decision 78](../docs/architecture/decisions.md)). Losing the server loses the analytics since the last Sunday's backup and the accounts since last night's.
+
+1. Order a server and its firewall, and bootstrap it (sections 1 to 3).
+2. Write its `.env` (section 5) with `MIERU_TAG` set to the commit the old server ran: normally the newest on `main`, `git log --first-parent -1 --format=%H origin/main`. Then the backup lines (section 16), with the same `BACKUP_PASSPHRASE` from the password manager.
+3. Stop the timers until the restore is checked, so that no backup of the empty databases becomes the latest:
+
+   ```bash
+   sudo systemctl stop mieru-backup-postgres.timer mieru-backup-clickhouse.timer
+   ```
+
+4. Install the web app's files and start the databases, as section 6 does up to `up -d --wait postgres redis clickhouse`. Don't migrate yet: a database with tables makes the restore refuse.
+5. Restore and check, with `.env` as the environment:
+
+   ```bash
+   cd /srv/mieru
+   ( set -a && . ./.env && set +a && ops/backup/restore.sh )
+   ( set -a && . ./.env && set +a && ops/backup/restore-check.sh --postgres <stamp> --clickhouse <stamp> )
+   ```
+
+6. Go on with section 6 from its migrations: they find the restored schema and have nothing to do. Then start every service but `caddy`: `docker compose -f compose.prod.yaml up -d --wait writer worker ingest-1 ingest-2 api`. Until DNS names the new server, Let's Encrypt's HTTP challenge would reach the old address and fail, and five failures in an hour block the name for an hour.
+7. Switch DNS: the two A records of section 4 to the new IPv4. Set their TTL to 1 min a few minutes before, so the switch takes a minute. Once `dig +short A <domain> @1.1.1.1` and `@8.8.8.8` print the new IPv4 for both names, start `caddy` (`up -d --wait caddy`), wait for its two `certificate obtained successfully` lines, and run the checks of section 6.
+8. CI: the deploy key (section 8), and the `production` environment's `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` (section 9).
+9. Start the timers again, and one backup of each kind (section 16):
+
+   ```bash
+   sudo systemctl start mieru-backup-postgres.timer mieru-backup-clickhouse.timer
+   ```

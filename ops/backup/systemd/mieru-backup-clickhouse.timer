@@ -1,0 +1,13 @@
+# Every Sunday, ClickHouse to R2 (ops/backup/backup.sh clickhouse), kept 28 days.
+# Installed by ops/bootstrap.sh
+[Unit]
+Description=Weekly Mieru backup of ClickHouse
+
+[Timer]
+OnCalendar=Sun *-*-* 03:00:00 UTC
+# A run missed while the server was off starts at the next boot
+Persistent=true
+Unit=mieru-backup@clickhouse.service
+
+[Install]
+WantedBy=timers.target

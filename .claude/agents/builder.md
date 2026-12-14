@@ -23,6 +23,7 @@ The prompt names the spec (`docs/tasks/T<NN>-<slug>.md`) and one of:
 - **Follow the code the Context pack points to.** Names and shapes come from Interfaces, exactly.
 - **The tests are the target.** Make them pass by implementing the behaviour. Never edit, delete, skip or loosen a test `test-writer` wrote, or change an expected value. If one looks wrong, stop and report why, with `file:line`. You may add tests for behaviour you add beyond them.
 - **A fix starts with a test** that reproduces it: run it and see it fail, then fix. The review's findings and the verifier's list get a test when they change behaviour.
+- **Callers and callees:** for each export whose behaviour you change (a function, a hook, a query and its cache key, a type), `grep -rn` its importers and open every one the change can affect. Before you call into a file you haven't opened, read the function you call and its contract. A caller can type-check and pass its tests and still break.
 - **Docs:** update the docs your slice names, so they describe the code as built.
 - **Checks:** `scripts/check.sh <app>` for each app you touched, until green, plus the slice's `auto:` commands. For a failing step, read its log in `.check/` by `grep` or `offset`, never whole.
 - **Not yours:** the spec, `docs/roadmap.md`, `docs/features.json`, `docs/learn/`, the stand, the review and the verdict. No commits.
@@ -34,5 +35,6 @@ At most 30 lines. Never paste code or diffs.
 - **Done:** the slice or the fix, in one line.
 - **Files:** each file you changed, with lines added and removed (`git diff --numstat -- <files>`, `wc -l` for a new file).
 - **Checks:** each step's line from `scripts/check.sh`, and each `auto:` command's exit code.
+- **Callers:** each export you changed, with its importers outside your Files and what you checked in each, one line per export, or "none".
 - **For Notes:** decisions the next slices, the stand or the review need, one line each, or "none".
 - **Stops:** a test that looks wrong, a file outside the list, a spec gap or a question for the developer, or "none".

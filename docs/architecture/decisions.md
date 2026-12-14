@@ -29,7 +29,7 @@ A new decision gets the next number: a row here and the full row at the end of i
 | 19 | Reverse proxy | Caddy | [deployment](decisions/deployment.md) |
 | 20 | Deploy tooling | Compose + a short deploy script | [deployment](decisions/deployment.md) |
 | 21 | Cloudflare | DNS only | [deployment](decisions/deployment.md) |
-| 22 | Backups | Provider disk backups + database dumps to R2 | [deployment](decisions/deployment.md) |
+| 22 | Backups | Database backups to R2; provider disk backups dropped by decision 77 | [deployment](decisions/deployment.md) |
 | 23 | Rate limit and append | Pipelined `INCR` + `EXPIRE`, then `XADD` | [write-path](decisions/write-path.md) |
 | 24 | Upstream addresses | Compose service names, looked up on every new connection | [deployment](decisions/deployment.md) |
 | 25 | Proxy logs | A log filter that deletes client data; no ingest access log | [deployment](decisions/deployment.md) |
@@ -84,3 +84,6 @@ A new decision gets the next number: a row here and the full row at the end of i
 | 74 | Which old assets are pruned | By age: over 30 days, except what `current` uses | [deployment](decisions/deployment.md) |
 | 75 | The chart library | visx: an SVG area chart themed by the CSS tokens | [frontend](decisions/frontend.md) |
 | 76 | The custom range's calendar | shadcn's Calendar in a popover, a lazy chunk | [frontend](decisions/frontend.md) |
+| 77 | How backups leave the server | Encrypted on the server with rclone `crypt` into one R2 bucket, by two systemd timers; provider disk backups off | [deployment](decisions/deployment.md) |
+| 78 | Restore drill | On the Mac, into empty volumes, with row counts checked against each backup's manifest | [deployment](decisions/deployment.md) |
+| 79 | Server size | Hetzner CX23, 2 vCPU / 4 GB: limits from a measurement, 2 GB of swap, log caps, old images pruned at each deploy | [deployment](decisions/deployment.md) |

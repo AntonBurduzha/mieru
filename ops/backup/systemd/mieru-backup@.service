@@ -1,0 +1,19 @@
+# One backup to R2: %i is postgres or clickhouse (ops/backup/backup.sh). Started by
+# mieru-backup-postgres.timer and mieru-backup-clickhouse.timer; installed by ops/bootstrap.sh.
+# Its output goes to journald: journalctl -u mieru-backup@postgres
+[Unit]
+Description=Mieru backup of %i to R2
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+WorkingDirectory=/srv/mieru
+# The R2 keys and BACKUP_PASSPHRASE, beside compose.prod.yaml's variables (ops/server.env.example)
+EnvironmentFile=/srv/mieru/.env
+ExecStart=/srv/mieru/ops/backup/backup.sh %i
+# A night's backup takes minutes; past this it is stuck
+TimeoutStartSec=3h
