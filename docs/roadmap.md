@@ -82,8 +82,10 @@
 | ID | Task | Features | Depends | Status |
 |---|---|---|---|---|
 | T24 | **Backups.** `pg_dump` nightly and ClickHouse `BACKUP` weekly to R2, encrypted, and a restore drill into empty databases on the Mac | OPS2 | T15 | done |
-| T25 | **Basic monitoring.** An outside uptime check, a disk alert at 70%, the stream's age in `/health/ready`, the app containers' memory limits measured under load (`api` and `ingest-1` run near theirs, decision 79) | | T15 | todo |
-| T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test, a port scan from outside | SEC1 | T23, T28 | todo |
+| T25 | **Server monitoring.** Grafana Cloud's free tier fed by a Grafana Alloy container: host and container metrics, container logs. Outside uptime checks on both domains and on `/health/pipeline` (the stream's age); email alerts for disk over 70%, memory, a stale backup and a silent Alloy; the Grafana config in Terraform; the app containers' memory limits measured under load (`api` and `ingest-1` run near theirs, decision 79) | | T15, T24 | build |
+| T29 | **Backend telemetry.** OpenTelemetry in ingest, api, writer and worker, sent through Alloy: traces with no IP or user agent, the pipeline metrics of [architecture/observability.md](architecture/observability.md), `trace_id` in every log line; the Pipeline dashboard and its alerts | | T25 | todo |
+| T30 | **Frontend monitoring and web vitals.** Lighthouse CI against the budgets of [frontend.md](frontend.md) section 2; LCP, INP and CLS from real users through `web-vitals` and `/api/v1/vitals`; client errors through `/api/v1/client-errors`; the Web dashboard and its alerts | | T29 | todo |
+| T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30 | todo |
 | T27 | **Launch.** The Resend email sender (its key on the server, the domain's DNS records; until then registration in production answers `500`, decision 60), Mieru on your own sites and 3-5 friendly outside sites, a demo account with seeded data, status and numbers in the README | | T24, T25, T26 | todo |
 
 ---
@@ -92,19 +94,16 @@
 
 Planned after the launch, roughly in this order. Each gets task ids when it's next:
 
-1. OpenTelemetry and Grafana; the dashboard's own web vitals
-2. Improve and track web core vitals
-3. cleanup comments
-4. Workflow improvement
-5. Goals and custom-property breakdowns (D5)
-6. Shared links (D7)
-7. Comparison and CSV export (D8)
-8. Plans, quotas and usage (A3)
-9. Stripe in test mode (A4)
-10. Email alerts and the weekly report (A5, A6)
-11. Load tests and the rollup decision
-12. The Stats API (D8)
-13. A landing page
+1. Cleanup comments
+2. Goals and custom-property breakdowns (D5)
+3. Shared links (D7)
+4. Comparison and CSV export (D8)
+5. Plans, quotas and usage (A3)
+6. Stripe in test mode (A4)
+7. Email alerts and the weekly report (A5, A6)
+8. Load tests and the rollup decision
+9. The Stats API (D8)
+10. A landing page
 
 ---
 
