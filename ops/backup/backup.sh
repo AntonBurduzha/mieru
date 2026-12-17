@@ -16,6 +16,11 @@
 #                              The counts are read from the uploaded backup, and the
 #                              manifest is written last: a backup without one is incomplete
 #
+# With BACKUP_METRICS_DIR set (the systemd unit sets /var/lib/mieru/metrics), a complete
+# upload then writes $BACKUP_METRICS_DIR/backup_<kind>.prom, replaced atomically:
+#   mieru_backup_last_success_timestamp_seconds{kind="<kind>"} <unix seconds>
+# A failed run leaves that file as it was.
+#
 # Exit 0: uploaded, then pruned. Last line:
 #   backup: <kind> <stamp> uploaded: <n> tables, <rows> rows, <bytes> bytes; pruned <k>
 # Exit 1: a step failed. Its partial objects are removed, and nothing is pruned.
@@ -126,6 +131,23 @@ write_manifest() {
   printf '%s\n' "$COUNTS" | rclone_b rcat "b:$KIND/$STAMP.counts"
 }
 
+# The last-success metric, for Alloy's textfile collector: written once the backup is
+# complete, and only when BACKUP_METRICS_DIR is set. A temp file in the same folder, then mv,
+# so the collector never reads half a file; its name doesn't end in .prom, so it is never read
+write_metric() {
+  [[ -n ${BACKUP_METRICS_DIR:-} ]] || return 0
+  local file=$BACKUP_METRICS_DIR/backup_$KIND.prom tmp
+  STEP="write $file"
+  tmp=$(mktemp "$BACKUP_METRICS_DIR/.backup_$KIND.XXXXXX")
+  if printf '# The end of the last successful %s backup\nmieru_backup_last_success_timestamp_seconds{kind="%s"} %s\n' \
+    "$KIND" "$KIND" "$(date +%s)" >"$tmp" &&
+    chmod 0644 "$tmp" && mv -f "$tmp" "$file"; then
+    return 0
+  fi
+  rm -f "$tmp"
+  die "cannot write $file"
+}
+
 # Removes the backups of this kind whose stamp is older than the retention, complete or not.
 # The stamps decide, not the objects' times
 prune() {
@@ -185,6 +207,7 @@ main() {
   fi
   write_manifest
   DONE=1
+  write_metric
 
   if [[ $KIND == postgres ]]; then prune "$POSTGRES_DAYS"; else prune "$CLICKHOUSE_DAYS"; fi
   log "$KIND $STAMP uploaded: $(count_tables) tables, $(count_rows) rows, $BYTES bytes; pruned $PRUNED"

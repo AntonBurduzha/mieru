@@ -81,7 +81,7 @@
 		}
 	}
 
-	@api path /api/* /health /health/ready
+	@api path /api/* /health /health/ready /health/pipeline
 	handle @api {
 		reverse_proxy api:8000 {
 			import proxy_settings

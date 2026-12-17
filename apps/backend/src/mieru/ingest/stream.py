@@ -95,3 +95,12 @@ async def count_event(redis: Redis, site_id: int, now: datetime) -> int:
 async def length(redis: Redis) -> int:
   """The number of entries in the stream."""
   return int(await redis.xlen(STREAM))
+
+
+async def oldest_ms(redis: Redis) -> int | None:
+  """The millisecond part of the oldest entry's id, or None when the stream is empty."""
+  entries = await redis.xrange(STREAM, "-", "+", count=1)
+  if not entries:
+    return None
+  entry_id, _fields = entries[0]
+  return int(str(entry_id).split("-", 1)[0])

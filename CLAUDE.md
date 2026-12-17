@@ -60,6 +60,8 @@ From `apps/backend`:
 
 From the repo root:
 - `docker compose up -d`: Postgres, Redis, ClickHouse
+- `docker compose --profile observability up -d lgtm`: Grafana with Prometheus and Loki on `localhost:3001` (admin/admin) and OTLP on :4318, where the rehearsed prod stack's `alloy` sends (`ops/README.md` section 18)
+- `docker run --rm -v "$PWD/ops/alloy:/etc/alloy:ro" grafana/alloy:v1.23.0 validate /etc/alloy/config.alloy`: checks the Alloy config, as CI's `monitoring` job does
 - `ops/fetch-geoip.sh`: the country database into `apps/backend/data/` (gitignored), for local runs and image builds; without it every country is `ZZ`
 - `pnpm --dir apps/tracker test`: builds the tracker within its 1 KB budget, then the Playwright tests (once: `pnpm --dir apps/tracker install && pnpm --dir apps/tracker exec playwright install chromium`)
 - `pnpm --dir apps/tracker dev`: the tracker's fixture pages on port 5179, printing each event

@@ -14,6 +14,8 @@ set -euo pipefail
 readonly DEPLOY_USER=deploy
 readonly APP_DIR=/srv/mieru
 readonly WEB_DIR=/opt/mieru/web
+# The backups' last-success metrics, which Alloy's textfile collector reads
+readonly METRICS_DIR=/var/lib/mieru/metrics
 readonly REPO_URL=https://github.com/AntonBurduzha/mieru.git
 
 log() { printf '\n==> %s\n' "$*"; }
@@ -171,6 +173,24 @@ create_web_dir() {
   install -d -m 0755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$WEB_DIR"
 }
 
+create_metrics_dir() {
+  log "Creating $METRICS_DIR for the backups' metrics"
+  # backup.sh writes backup_<kind>.prom there as deploy; Alloy mounts it read-only
+  install -d -m 0755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$METRICS_DIR"
+}
+
+create_token_placeholder() {
+  log "Creating $APP_DIR/secrets with an empty Grafana Cloud token"
+  # alloy's Compose secret is a bind mount: with its file missing, a full `up` stops at
+  # alloy and leaves every service after it Created. An empty token stops only alloy,
+  # whose Alloy-silent alert fires; ops/README.md section 18 writes the real one over it
+  local token=$APP_DIR/secrets/grafana-cloud-token
+  install -d -m 0700 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$APP_DIR/secrets"
+  if [[ ! -e $token ]]; then
+    install -m 0600 -o "$DEPLOY_USER" -g "$DEPLOY_USER" /dev/null "$token"
+  fi
+}
+
 install_backup_timers() {
   log "Installing the backup timers"
   local units=$APP_DIR/ops/backup/systemd unit
@@ -205,6 +225,8 @@ main() {
   harden_ssh
   clone_repo
   create_web_dir
+  create_metrics_dir
+  create_token_placeholder
   install_backup_timers
 
   log "Done. Check from a second terminal before closing this one: ssh $DEPLOY_USER@<ip> sudo true"

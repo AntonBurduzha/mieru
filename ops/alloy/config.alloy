@@ -1,0 +1,219 @@
+// Grafana Alloy on the server: host and container metrics and every container's logs of
+// the mieru-prod stack, sent over OTLP to Grafana Cloud (decision 80). The same file runs
+// in the prod stack rehearsed on the Mac, into the local otel-lgtm (ops/README.md section 18).
+//
+// Nothing here reads a request: the logs shipped are the ones Docker keeps, already
+// filtered by Caddy and the apps, less Postgres's lines with row values (loki.process
+// "privacy" below; deployment.md "Privacy in logs").
+//
+// Environment (compose.prod.yaml): MIERU_ENV (prod or rehearsal, the env label on
+// everything), GRAFANA_OTLP_ENDPOINT, GRAFANA_OTLP_INSTANCE_ID. The token is a Compose
+// secret, read from /run/secrets/grafana_cloud_token.
+
+// ---------- Metrics ----------
+
+// Host metrics. The host's / and /proc are mounted read-only under these paths, and its
+// /sys over the container's own, where cAdvisor reads the cgroups
+prometheus.exporter.unix "host" {
+  rootfs_path    = "/rootfs"
+  procfs_path    = "/host/proc"
+  sysfs_path     = "/sys"
+  set_collectors = ["cpu", "filesystem", "meminfo", "loadavg", "textfile"]
+
+  // The disks only: no /run tmpfs (a login adds one under /run/user) and no container layers
+  filesystem {
+    mount_points_exclude = "^/(dev|proc|run|snap|sys|var/lib/docker/.+)($|/)"
+  }
+
+  // backup.sh writes backup_<kind>.prom here after each successful upload
+  textfile {
+    directory = "/var/lib/mieru/metrics"
+  }
+}
+
+// Memory and CPU per container, from the cgroups; needs privileged (decision 80).
+// Of the containers' labels only the Compose project and service are read, not every label
+prometheus.exporter.cadvisor "containers" {
+  docker_only                  = true
+  enabled_metrics              = ["cpu", "memory"]
+  store_container_labels       = false
+  allowlisted_container_labels = ["com.docker.compose.project", "com.docker.compose.service"]
+}
+
+prometheus.scrape "host" {
+  targets         = prometheus.exporter.unix.host.targets
+  scrape_interval = "30s"
+  forward_to      = [prometheus.relabel.allowlist.receiver]
+}
+
+prometheus.scrape "containers" {
+  targets         = prometheus.exporter.cadvisor.containers.targets
+  scrape_interval = "30s"
+  forward_to      = [prometheus.relabel.containers.receiver]
+}
+
+// cAdvisor: only this stack's containers, labelled container="<Compose service>"
+prometheus.relabel "containers" {
+  forward_to = [prometheus.relabel.allowlist.receiver]
+
+  rule {
+    source_labels = ["container_label_com_docker_compose_project"]
+    regex         = "mieru-prod"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["container_label_com_docker_compose_service"]
+    target_label  = "container"
+  }
+
+  // The cgroup path and the image change at every deploy: new series each time
+  rule {
+    regex  = "id|image|container_label_.*"
+    action = "labeldrop"
+  }
+}
+
+// Grafana Cloud's free tier holds 10k active series: only the names the dashboard and
+// the alert rules read go out (about 100 series in all)
+prometheus.relabel "allowlist" {
+  forward_to = [otelcol.receiver.prometheus.default.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "node_cpu_seconds_total|node_load(1|5|15)|node_memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes|node_filesystem_(avail|size)_bytes|mieru_backup_last_success_timestamp_seconds|container_memory_working_set_bytes|container_spec_memory_limit_bytes|container_cpu_usage_seconds_total"
+    action        = "keep"
+  }
+
+  rule {
+    target_label = "env"
+    replacement  = sys.env("MIERU_ENV")
+  }
+}
+
+otelcol.receiver.prometheus "default" {
+  output {
+    metrics = [otelcol.processor.batch.default.input]
+  }
+}
+
+// ---------- Logs ----------
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// Only this stack's containers, labelled container="<Compose service>". Not alloy's own:
+// each entry it fails to send logs an error, which would be one more entry to send
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "mieru-prod"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "alloy"
+    action        = "drop"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "container"
+  }
+
+  rule {
+    target_label = "env"
+    replacement  = sys.env("MIERU_ENV")
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  forward_to = [loki.process.privacy.receiver]
+}
+
+// Postgres prints row values in an error's DETAIL line ("Key (domain)=(...) already
+// exists", "Failing row contains (...)") and COPY's data in its CONTEXT line, so neither
+// leaves the server; they stay in `docker logs`. The ERROR and STATEMENT lines go: the
+// app's statements carry $1 placeholders, not values. Redis logs no key or value, and
+// ClickHouse logs to files inside its container, not to Docker (deployment.md "Privacy in logs")
+loki.process "privacy" {
+  forward_to = [otelcol.receiver.loki.default.receiver]
+
+  stage.match {
+    selector            = "{container=\"postgres\"} |~ \" (DETAIL|CONTEXT): \""
+    action              = "drop"
+    drop_counter_reason = "postgres_row_values"
+  }
+}
+
+otelcol.receiver.loki "default" {
+  output {
+    logs = [otelcol.processor.transform.logs.input]
+  }
+}
+
+// Loki keeps an OTLP log's attributes as structured metadata and indexes resource
+// attributes: service.name becomes the service_name label, one stream per container
+otelcol.processor.transform "logs" {
+  error_mode = "ignore"
+
+  log_statements {
+    context    = "log"
+    statements = [
+      `set(resource.attributes["service.name"], attributes["container"])`,
+      `set(resource.attributes["deployment.environment"], attributes["env"])`,
+      `delete_key(attributes, "loki.attribute.labels")`,
+    ]
+  }
+
+  output {
+    logs = [otelcol.processor.batch.default.input]
+  }
+}
+
+// ---------- Out ----------
+
+// Up to 2000 data points or log lines per request, or whatever came in 5 s
+otelcol.processor.batch "default" {
+  timeout = "5s"
+
+  output {
+    metrics = [otelcol.exporter.otlphttp.grafana_cloud.input]
+    logs    = [otelcol.exporter.otlphttp.grafana_cloud.input]
+  }
+}
+
+// Appends /v1/metrics and /v1/logs to the endpoint. At most 100 requests wait in memory
+// (a few minutes of an outage, under the 320 MB limit); past that the sources wait too,
+// rather than dropping: on a first start, the containers' whole Docker logs come at once
+otelcol.exporter.otlphttp "grafana_cloud" {
+  client {
+    endpoint = sys.env("GRAFANA_OTLP_ENDPOINT")
+    auth     = otelcol.auth.basic.grafana_cloud.handler
+  }
+
+  sending_queue {
+    queue_size        = 100
+    block_on_overflow = true
+  }
+}
+
+// The token file holds the token alone, with no newline: a newline would be part of the
+// password. Read on change, so a new token needs no restart
+local.file "grafana_cloud_token" {
+  filename  = "/run/secrets/grafana_cloud_token"
+  is_secret = true
+}
+
+// The top-level username and password, deprecated: in v1.23.0 the client_auth block fails
+// to build with "no credential source provided", even with both values inline
+otelcol.auth.basic "grafana_cloud" {
+  username = sys.env("GRAFANA_OTLP_INSTANCE_ID")
+  password = local.file.grafana_cloud_token.content
+}

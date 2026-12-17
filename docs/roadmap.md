@@ -8,9 +8,9 @@
 
 | | |
 |---|---|
-| **Next** | T25 |
-| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. T24's criteria 7 and 8 (the backup timers on the server, the OPS2 restore drill) are checked on the new CX23 server after the merge; OPS2 flips to passing then, in its own commit. |
-| **Updated** | 2026-12-14 |
+| **Next** | T29 |
+| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. T24's criteria 7 and 8 (the backup timers on the server, the OPS2 restore drill) are checked on the new CX23 server after the merge; OPS2 flips to passing then, in its own commit. T25's server checks finish after its push and merge: Alloy on the server (before the merge), the failing-check email, and the app containers' memory limits from the drill's peaks, in their own commit with decision 79. |
+| **Updated** | 2026-12-17 |
 
 ---
 
@@ -82,7 +82,7 @@
 | ID | Task | Features | Depends | Status |
 |---|---|---|---|---|
 | T24 | **Backups.** `pg_dump` nightly and ClickHouse `BACKUP` weekly to R2, encrypted, and a restore drill into empty databases on the Mac | OPS2 | T15 | done |
-| T25 | **Server monitoring.** Grafana Cloud's free tier fed by a Grafana Alloy container: host and container metrics, container logs. Outside uptime checks on both domains and on `/health/pipeline` (the stream's age); email alerts for disk over 70%, memory, a stale backup and a silent Alloy; the Grafana config in Terraform; the app containers' memory limits measured under load (`api` and `ingest-1` run near theirs, decision 79) | | T15, T24 | build |
+| T25 | **Server monitoring.** Grafana Cloud's free tier fed by a Grafana Alloy container: host and container metrics, container logs. Outside uptime checks on both domains and on `/health/pipeline` (the stream's age); email alerts for disk over 70%, memory, a stale backup and a silent Alloy; the Grafana config in Terraform; the app containers' memory limits measured under load (`api` and `ingest-1` run near theirs, decision 79) | | T15, T24 | done |
 | T29 | **Backend telemetry.** OpenTelemetry in ingest, api, writer and worker, sent through Alloy: traces with no IP or user agent, the pipeline metrics of [architecture/observability.md](architecture/observability.md), `trace_id` in every log line; the Pipeline dashboard and its alerts | | T25 | todo |
 | T30 | **Frontend monitoring and web vitals.** Lighthouse CI against the budgets of [frontend.md](frontend.md) section 2; LCP, INP and CLS from real users through `web-vitals` and `/api/v1/vitals`; client errors through `/api/v1/client-errors`; the Web dashboard and its alerts | | T29 | todo |
 | T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30 | todo |
@@ -95,15 +95,16 @@
 Planned after the launch, roughly in this order. Each gets task ids when it's next:
 
 1. Cleanup comments
-2. Goals and custom-property breakdowns (D5)
-3. Shared links (D7)
-4. Comparison and CSV export (D8)
-5. Plans, quotas and usage (A3)
-6. Stripe in test mode (A4)
-7. Email alerts and the weekly report (A5, A6)
-8. Load tests and the rollup decision
-9. The Stats API (D8)
-10. A landing page
+2. ops/readme.md simplify
+3. Goals and custom-property breakdowns (D5)
+4. Shared links (D7)
+5. Comparison and CSV export (D8)
+6. Plans, quotas and usage (A3)
+7. Stripe in test mode (A4)
+8. Email alerts and the weekly report (A5, A6)
+9. Load tests and the rollup decision
+10. The Stats API (D8)
+11. A landing page
 
 ---
 

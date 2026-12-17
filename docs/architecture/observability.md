@@ -6,9 +6,11 @@ Mieru is itself a monitoring product, so its own pipeline has to be visible.
 
 **MVP:**
 - Structured JSON logs to Docker, with a size cap per container.
-- `/health/ready` on every HTTP service, and a pipeline health endpoint with the stream length and the age of its oldest entry.
-- An external uptime check on both domains.
-- A disk alert at 70%.
+- `/health/ready` on every HTTP service, and `/health/pipeline` on the api with the stream length and the age of its oldest entry (below).
+- Grafana Cloud's free tier, in the EU, fed by one Grafana Alloy container on the server: host metrics (CPU, load, memory, disks), each container's memory and CPU from cAdvisor, the backups' last success, and every container's log but Alloy's own, less Postgres's lines with row values (deployment.md "Privacy in logs"). An allowlist of metric names keeps it at about 100 series of the 10k ([decision 80](decisions.md)).
+- Three Synthetic Monitoring checks every 5 min from three EU probes: the dashboard (`https://<domain>/`), ingest (`https://in.<domain>/health`) and the stream (`https://<domain>/health/pipeline`, which must answer 200 with `"status":"ok"`). Each alerts on more than one failed run in 15 min; the two domains also when their certificate has under 14 days left.
+- Six server rules on Alloy's metrics: the root disk over 70% for 10 min; host memory available under 10% for 10 min; a container's working set over 90% of its limit for 10 min; the last Postgres backup over 26 h old, the last ClickHouse one over 8 days, either with no metric at all; no host metric for 10 min (Alloy silent).
+- Every alert goes by email. The Grafana side (the contact point, the policy, the checks, the rules and the Server dashboard) is Terraform in `ops/grafana/`; the runbook is `ops/README.md` section 18, "Monitoring".
 
 **Ingest's log lines (T12, T13).** Until OpenTelemetry, the drops are visible only in the logs. None of these lines holds an IP, a user agent or a referrer.
 
@@ -23,7 +25,19 @@ Mieru is itself a monitoring product, so its own pipeline has to be visible.
 | `startup_complete` | `sites`, `spam_domains`, `geoip` (the country file's build date, or null) | The caches, the spam list, the country file and the script are loaded |
 | `geoip_unavailable` | `path`, `error_type` | At startup, a warning: the country file is missing or isn't one. Ingest serves, and every country is `ZZ` |
 
-**After MVP:** each service sends metrics, traces and logs over OpenTelemetry to a Grafana Alloy container. Alloy forwards them, together with container logs and host metrics, to Grafana Cloud's free tier. The table below is the target for that stage. The stream age row is already covered in the MVP by the health endpoint.
+**Pipeline health (T25).** `GET /health/pipeline`, on the api and through Caddy at `https://<domain>/health/pipeline`, is what the external check watches for the stream (decision 81). It reads `XLEN events` and the first entry's id (`XRANGE events - + COUNT 1`); the age is `clock.now()` minus that id's millisecond part, in whole seconds, never below 0.
+
+| Answer | When |
+|---|---|
+| `200 {"status": "ok", "stream_length": 3, "oldest_age_s": 1}` | The oldest entry is at most 30 s old (`PIPELINE_MAX_AGE_S`); an empty stream is `0`, `0` |
+| `503 {"status": "behind", ...}` with both numbers | The oldest entry is older than 30 s: the writer or ClickHouse is behind |
+| `503 {"status": "error", "stream_length": null, "oldest_age_s": null}` | Redis didn't answer within 2 s; the api logs `dependency_unavailable` (`dependency`, `error_type`) |
+
+`/health/ready` doesn't look at the stream, so a writer catching up never fails a deploy's `wait_ready`.
+
+**Backup metric (T25).** Each successful backup writes `/var/lib/mieru/metrics/backup_<kind>.prom` (`mieru_backup_last_success_timestamp_seconds{kind="postgres|clickhouse"}`, Unix seconds) for Alloy's textfile collector; [deployment.md](deployment.md), "Backups and restore".
+
+**After MVP (T29):** each app sends its own metrics and traces over OpenTelemetry to the same Alloy container, which forwards them to the same stack. The table below is the target for that stage. The MVP already covers the stream age row with `/health/pipeline` and its check, and the host row with Alloy's host and container metrics and their rules.
 
 **The numbers that say whether the pipeline is healthy**
 

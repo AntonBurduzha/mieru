@@ -1,0 +1,6 @@
+# The R2 bucket that holds the Terraform state, on the Mac only:
+#   cp backend.hcl.example backend.hcl, then ./tf.sh init -backend-config=backend.hcl
+# The keys are AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in the environment, from the
+# bucket's own token: never the server's backup token (ops/README.md "Monitoring")
+bucket    = "mieru-tfstate"
+endpoints = { s3 = "https://<account id>.r2.cloudflarestorage.com" }

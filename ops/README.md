@@ -21,7 +21,7 @@ ssh deploy@<ip> sudo true        # from a second terminal, before closing the ro
 ssh deploy@<ip> sudo reboot      # only if the script says a reboot is needed
 ```
 
-The script upgrades packages, turns on security updates, and installs Docker from Docker's repository. It caps every container's log at 5 files of 10 MB (Docker's `local` driver, `/etc/docker/daemon.json`) and adds 2 GB of swap (`/swapfile`, swappiness 10) as a cushion for a memory peak. It creates the `deploy` user (SSH key, `docker` group, passwordless sudo) and turns off root and password logins. Then it clones this repository into `/srv/mieru`, creates the web app's folder, and installs the backup timers (section 16). Later runs use `ssh deploy@<ip> 'sudo bash -s' < ops/bootstrap.sh`. A later run upgrades packages as well: when a new Docker Engine is out, the upgrade restarts Docker and every container, so run it when a short outage is fine. A change to the log cap restarts Docker too, and applies to each container from its next recreate.
+The script upgrades packages, turns on security updates, and installs Docker from Docker's repository. It caps every container's log at 5 files of 10 MB (Docker's `local` driver, `/etc/docker/daemon.json`) and adds 2 GB of swap (`/swapfile`, swappiness 10) as a cushion for a memory peak. It creates the `deploy` user (SSH key, `docker` group, passwordless sudo) and turns off root and password logins. Then it clones this repository into `/srv/mieru`, creates the web app's folder, the backups' metrics folder and `secrets/` with an empty Grafana Cloud token (section 18 writes the real one), and installs the backup timers (section 16). Later runs use `ssh deploy@<ip> 'sudo bash -s' < ops/bootstrap.sh`. A later run upgrades packages as well: when a new Docker Engine is out, the upgrade restarts Docker and every container, so run it when a short outage is fine. A change to the log cap restarts Docker too, and applies to each container from its next recreate.
 
 ## 4. DNS
 
@@ -48,6 +48,8 @@ EOF
 
 Write it once. Postgres keeps the password it was first started with, so a new `POSTGRES_PASSWORD` locks the apps out. `noclobber` makes a second paste fail with "cannot overwrite existing file" instead of writing new passwords.
 
+Before the first start, add the backup lines (section 16) and Alloy's two lines and token file (section 18). Until then only `alloy` fails, restarting in a loop: `bootstrap.sh` leaves an empty token file, because with no file at all Compose stops the whole `up` at `alloy`'s secret and leaves the services after it `Created`.
+
 ## 6. First start
 
 The first time only, the whole stack starts by hand:
@@ -56,6 +58,7 @@ The first time only, the whole stack starts by hand:
 cd /srv/mieru
 docker manifest inspect ghcr.io/antonburduzha/mieru-app:$(git rev-parse HEAD) > /dev/null   # CI has published this commit
 ls -ld /opt/mieru/web                            # owned by deploy (bootstrap.sh)
+ls -l secrets/grafana-cloud-token                # -rw------- deploy: the token, or bootstrap.sh's empty one
 docker run --rm --network none --read-only --user "$(id -u):$(id -g)" -v /opt/mieru/web:/target \
   ghcr.io/antonburduzha/mieru-web:$(git rev-parse HEAD) $(git rev-parse HEAD)   # the web app's files
 docker compose -f compose.prod.yaml up -d --wait postgres redis clickhouse
@@ -84,7 +87,7 @@ docker compose -f compose.prod.yaml exec clickhouse sh -c \
 
 ## 7. After a reboot
 
-Docker starts on boot and every service has `restart: unless-stopped`, so the stack comes back by itself. Check it with `docker compose -f compose.prod.yaml ps`: every service is `healthy`, except `writer` and `worker`, which have no healthcheck and show `Up`. `docker compose -f compose.prod.yaml logs --tail 20 writer worker` shows what they did since their start.
+Docker starts on boot and every service has `restart: unless-stopped`, so the stack comes back by itself. Check it with `docker compose -f compose.prod.yaml ps`: every service is `healthy`, except `writer`, `worker` and `alloy`, which have no healthcheck and show `Up`. `docker compose -f compose.prod.yaml logs --tail 20 writer worker` shows what they did since their start.
 
 ## 8. The CI deploy key
 
@@ -143,11 +146,13 @@ A failed deploy stops where it failed: the services it hadn't reached keep the o
 
 ## 11. Changes that deploy.sh doesn't apply
 
-`deploy.sh` restarts only the app services. When a commit changes the `caddy`, `postgres`, `redis` or `clickhouse` service in `compose.prod.yaml` (an image version, a volume, a limit), apply it by hand after the deploy, when a short outage of that service is fine:
+`deploy.sh` restarts only the app services. When a commit changes the `caddy`, `postgres`, `redis`, `clickhouse` or `alloy` service in `compose.prod.yaml` (an image version, a volume, a limit), apply it by hand after the deploy, when a short outage of that service is fine:
 
 ```bash
 cd /srv/mieru && docker compose -f compose.prod.yaml up -d --wait <service>
 ```
+
+Alloy reads `ops/alloy/config.alloy` only when it starts, so after a deploy that changes it: `docker compose -f compose.prod.yaml restart alloy`. Each container's log goes on from where Alloy stopped reading it (the `alloy-data` volume), so a restart doesn't send the logs again.
 
 **Once, before T18's merge: the read-only ClickHouse user.** T18 gives `clickhouse` a users file (`ops/clickhouse/users.xml`) and a second password, and the api reads as `mieru_reader` from then on. If the merge deploys first, the new api connects as a user ClickHouse doesn't know, and the deploy stops at its `/health/ready`. So, after the branch is pushed and before the merge, as `deploy`:
 
@@ -209,6 +214,25 @@ It prints `16	805306368`.
 3. Start each backup once and read its last line (section 16): `backup: postgres ... uploaded` and `backup: clickhouse ... uploaded`.
 
 ClickHouse is down for a few seconds: the writer holds the events in the stream. Leave the checkout on the branch until the merge's deploy moves it. The units are installed by hand here, because `ops/bootstrap.sh` also upgrades packages, which may restart Docker; its next run installs the same units again. A server bootstrapped after T24 has them already.
+
+**Once, before T25's merge: monitoring.** T25 adds `alloy`, `/health/pipeline` and the backups' last-success files. `deploy.sh` doesn't start `alloy`, and the backup unit that names the files' folder is installed by hand. So, after the branch is pushed and before the merge, as `deploy`:
+
+1. Create the Grafana Cloud stack, type Alloy's two lines and write its token file (section 18), all but its `up -d alloy`.
+2. Check out the branch, create the folder, reinstall the backup unit and start Alloy:
+
+   ```bash
+   cd /srv/mieru
+   git fetch --quiet origin t25-server-monitoring && git checkout --quiet --detach FETCH_HEAD
+   sudo install -d -o deploy -g deploy -m 0755 /var/lib/mieru/metrics
+   sudo install -m 0644 ops/backup/systemd/mieru-backup@.service /etc/systemd/system/mieru-backup@.service
+   sudo systemctl daemon-reload
+   docker compose -f compose.prod.yaml up -d alloy
+   sudo systemctl start mieru-backup@postgres && cat /var/lib/mieru/metrics/backup_postgres.prom
+   ```
+
+   The last line prints `mieru_backup_last_success_timestamp_seconds{kind="postgres"} <now>`. In Grafana Cloud's Explore, `node_memory_MemTotal_bytes{env="prod"}` has a series within a minute.
+
+Leave the checkout on the branch until the merge's deploy moves it. A server bootstrapped after T25 has the folder already (`ops/bootstrap.sh`).
 
 ## 12. Create a site
 
@@ -446,7 +470,7 @@ exit                                            # the secrets leave with the she
 **Recovery on a new server.** Written, not run ([decision 78](../docs/architecture/decisions.md)). Losing the server loses the analytics since the last Sunday's backup and the accounts since last night's.
 
 1. Order a server and its firewall, and bootstrap it (sections 1 to 3).
-2. Write its `.env` (section 5) with `MIERU_TAG` set to the commit the old server ran: normally the newest on `main`, `git log --first-parent -1 --format=%H origin/main`. Then the backup lines (section 16), with the same `BACKUP_PASSPHRASE` from the password manager.
+2. Write its `.env` (section 5) with `MIERU_TAG` set to the commit the old server ran: normally the newest on `main`, `git log --first-parent -1 --format=%H origin/main`. Then the backup lines (section 16), with the same `BACKUP_PASSPHRASE` from the password manager, and Alloy's two lines and token file (section 18).
 3. Stop the timers until the restore is checked, so that no backup of the empty databases becomes the latest:
 
    ```bash
@@ -470,3 +494,181 @@ exit                                            # the secrets leave with the she
    ```bash
    sudo systemctl start mieru-backup-postgres.timer mieru-backup-clickhouse.timer
    ```
+
+## 18. Monitoring
+
+One Grafana Alloy container (`alloy` in `compose.prod.yaml`, its config in `ops/alloy/config.alloy`) sends the server's metrics and logs over OTLP to a Grafana Cloud stack ([decision 80](../docs/architecture/decisions.md)). It runs privileged and as root, and reads the Docker and containerd sockets, `/`, `/proc`, `/sys`, `/var/lib/docker` and the backups' folder, all read-only. Every 30 s it scrapes:
+
+| Metric | From | Labels besides `env` |
+|---|---|---|
+| `node_cpu_seconds_total`, `node_load1`, `node_load5`, `node_load15` | the host | `cpu`, `mode` |
+| `node_memory_MemTotal_bytes`, `node_memory_MemAvailable_bytes`, `node_memory_SwapTotal_bytes`, `node_memory_SwapFree_bytes` | the host | |
+| `node_filesystem_avail_bytes`, `node_filesystem_size_bytes` | the host's disks, not `/run` or container layers | `mountpoint`, `device`, `fstype` |
+| `mieru_backup_last_success_timestamp_seconds` | `/var/lib/mieru/metrics/backup_<kind>.prom` (section 16) | `kind` |
+| `container_memory_working_set_bytes`, `container_spec_memory_limit_bytes`, `container_cpu_usage_seconds_total` | cAdvisor, the `mieru-prod` containers only | `container` (the Compose service: `api`, `ingest-1` ...), `name` |
+
+Only these names leave, so the stack holds about 100 series of the free tier's 10k. Each series also has `env` (`prod`, or `rehearsal` on the Mac), `job` (`integrations/unix` or `integrations/cadvisor`) and `instance` (the domain). Every `mieru-prod` container's log goes too, except Alloy's own and Postgres's `DETAIL:` and `CONTEXT:` lines, which can hold row values (deployment.md "Privacy in logs"). In Loki a line's stream labels are `service_name` (the Compose service) and `deployment_environment`, and `container` and `env` are its structured metadata, so `{service_name="api"}` selects the api's lines.
+
+**The Grafana Cloud stack.** Once: sign up for Grafana Cloud's free tier at grafana.com and create a stack in an EU region. Its name, `<stack>`, is the part before `.grafana.net` in its URL, and its Prometheus data source is named `grafanacloud-<stack>-prom` (Connections -> Data sources). The free tier holds 10k active series and runs 100k Synthetic Monitoring checks a month (check both on grafana.com/pricing: the checks' frequency in `ops/grafana/synthetic.tf` is set to stay under the second). Alerts email only the stack's own users, so they go to the developer's Grafana login.
+
+**Alloy on the server.** It needs three values from the Grafana Cloud stack: the OTLP endpoint and instance id, from the stack's OpenTelemetry tile -> Configure, and an access policy token with `metrics:write`, `logs:write` and `traces:write`, generated on the same page. As `deploy`, in `/srv/mieru`, in bash:
+
+```bash
+cd /srv/mieru
+grep -c '^GRAFANA_' .env    # 0: not typed yet; otherwise edit those lines rather than adding them twice
+read -rp 'OTLP endpoint (https://otlp-gateway-<region>.grafana.net/otlp): ' endpoint
+read -rp 'OTLP instance id: ' instance
+( umask 077; printf 'GRAFANA_OTLP_ENDPOINT=%s\nGRAFANA_OTLP_INSTANCE_ID=%s\n' "$endpoint" "$instance" >> .env )
+install -d -m 700 secrets
+read -rsp 'Grafana Cloud token: ' token && echo
+( umask 077; printf '%s' "$token" > secrets/grafana-cloud-token )   # no newline: it would be part of the password
+unset token
+docker compose -f compose.prod.yaml up -d alloy
+docker compose -f compose.prod.yaml logs --since 2m alloy | grep -c 'level=error'   # 0
+```
+
+The token is a file, mounted as the Compose secret `grafana_cloud_token`, never a `.env` line: the `.env` is read by systemd, Compose and bash (section 16). `secrets/` is gitignored. Alloy reads the file again when it changes, so a new token needs no restart. Without the two `.env` lines, or with the empty token `bootstrap.sh` leaves, only Alloy fails: the lines are optional to Compose, so the deploys and the backup timers, which read the same `.env`, go on. The file itself must exist: with it missing, a full `up -d` stops at `alloy`'s secret and leaves the services after it `Created`. Alloy has no healthcheck, so `docker compose ps` shows it `Up`. Its own log stays on the server (`logs alloy`), since a failure to send would otherwise be one more line to send. `401` in it means a wrong instance id or token, or a newline in the token file.
+
+**The rehearsal on the Mac.** The prod stack of the [README](../README.md) "Production stack, rehearsed locally" sends to `grafana/otel-lgtm` (Grafana, Prometheus, Loki and an OTLP receiver in one container), which the `observability` profile of `compose.yaml` starts. `ops/rehearsal.env` points Alloy at it (`http://host.docker.internal:4318`), with `env="rehearsal"`, the dummy token `ops/alloy/rehearsal.token`, and `./.rehearsal/metrics` for the backups' files:
+
+```bash
+docker compose --profile observability up -d lgtm   # Grafana on http://localhost:3001 (admin/admin), OTLP on :4318
+mkdir -p .rehearsal/metrics
+printf 'mieru_backup_last_success_timestamp_seconds{kind="postgres"} %s\n' "$(date +%s)" > .rehearsal/metrics/backup_postgres.prom
+prod() { docker compose -f compose.prod.yaml --env-file ops/rehearsal.env "$@"; }
+prod up -d --wait                                   # the rehearsed stack, alloy included
+curl -sk https://localhost/health/pipeline          # {"status":"ok","stream_length":0,"oldest_age_s":0}
+prod logs --since 2m alloy | grep -c 'level=error'  # 0
+```
+
+Within a minute, in Grafana at `localhost:3001`, Explore:
+
+- Prometheus: `node_filesystem_avail_bytes{env="rehearsal"}` has a series per disk of Docker Desktop's Linux VM, which is the host here: its disk is `/var/lib`, and there is no `/`, since the VM's root lives in memory. `mieru_backup_last_success_timestamp_seconds` is the time written above.
+- Prometheus: `container_memory_working_set_bytes{env="rehearsal"}` has one series per container. cAdvisor runs in the VM too: checked on Docker Desktop 29.9, though Alloy's docs say it doesn't on a Mac. A component that fails to start stops all of Alloy, which then restarts in a loop (`prod ps` shows `Restarting`), and the `failed to evaluate config` line in `prod logs alloy` names the component.
+- Loki: `{service_name="api"}` shows the api's JSON lines, with `env="rehearsal"` among their fields.
+- Loki: Postgres's lines with row values stay on the server. A taken domain, `prod run --rm --no-deps api python -m mieru.tools.create_site --org-name Me --domain example.com` (`conflict`), puts an `ERROR:`, a `DETAIL:  Key (domain)=(example.com) already exists.` and a `STATEMENT:` line in `prod logs postgres`; `{service_name="postgres"}` shows the `ERROR:` and `STATEMENT:` lines only.
+
+`docker compose rm -sf lgtm` stops it and deletes what it received; `prod down` stops the stack. Before a change to `ops/alloy/` goes to the server, `docker run --rm -v "$PWD/ops/alloy:/etc/alloy:ro" grafana/alloy:v1.23.0 validate /etc/alloy/config.alloy` checks references and arguments, as CI's `monitoring` job does. It builds no component, so a value that fails only at run time shows in the rehearsal (`prod restart alloy`, then its log).
+
+The Server dashboard (`ops/grafana/dashboards/server.json`) works here too: Dashboards -> New -> Import, paste the file, then Environment `rehearsal`. Its data sources are picked by name, `grafanacloud-<stack>-prom` and `-logs` on the stack, `Prometheus` and `Loki` in `otel-lgtm`.
+
+**Grafana as code.** `ops/grafana/` holds the stack's side in Terraform ([decision 80](../docs/architecture/decisions.md)), applied from the Mac:
+
+| File | What it makes |
+|---|---|
+| `alerting.tf` | The email contact point, the one notification policy (everything to that email, again every 4 h while it fires), the folder `Mieru` and its rule group `Server` |
+| `synthetic.tf` | Three checks every 5 min from three EU probes: `mieru-dashboard` (`https://<domain>/`), `mieru-ingest` (`https://in.<domain>/health`), `mieru-pipeline` (`https://<domain>/health/pipeline`, 503 when the stream is behind; a body without `"status":"ok"`, such as the web app's page when Caddy doesn't route the path to the api, fails too); each alerts on more than one failed run in 15 min, and the two domains when their certificate has under 14 days left |
+| `dashboards.tf`, `dashboards/server.json` | The Server dashboard: root disk, host memory, each container's memory against its limit and its peak, the time since each backup, the containers' logs |
+| `versions.tf`, `variables.tf` | Terraform 1.17, provider `grafana/grafana` `~> 5.3` (exact versions and checksums in `.terraform.lock.hcl`), the state in R2; `domain`, `alert_email`, `stack_name` |
+
+The rules of `Server`, each on `env="prod"`:
+
+| Rule | Fires when |
+|---|---|
+| Disk over 70% | `/` is over 70% full for 10 min |
+| Host memory under 10% | `MemAvailable / MemTotal` < 10% for 10 min |
+| Container near its memory limit | A container's working set > 90% of its `mem_limit` for 10 min |
+| Postgres backup stale, ClickHouse backup stale | The last success is over 26 h (Postgres) or 8 days (ClickHouse) old, or no metric came in the last hour: a shorter gap in Alloy's sends doesn't fire them |
+| Alloy silent | No host metric for 10 min: Alloy, the server or the token is down |
+
+`ops/grafana/tf.sh <args>` runs `terraform <args>` in the pinned `hashicorp/terraform:1.17.3` image over `ops/grafana/`, passing only the environment's `GRAFANA_*`, `AWS_*` and `TF_VAR_*` variables, by name. `ops/grafana/tf.sh check` is CI's step: `fmt -check`, then `init -backend=false` with the lock file read-only, then `validate`; no credentials needed.
+
+**The secrets, on the Mac only.** Four, kept in the password manager, typed into the shell that runs Terraform:
+
+1. A service account token of the stack: Administration -> Users and access -> Service accounts -> Add, role Admin, then Add service account token, no expiry. It is `GRAFANA_AUTH`, and `GRAFANA_URL` is `https://<stack>.grafana.net`.
+2. Synthetic Monitoring: Testing & synthetics -> Synthetics -> Config. The first visit initialises it. The page shows the API URL (`GRAFANA_SM_URL`, for an EU stack like `https://synthetic-monitoring-api-eu-west-2.grafana.net`) and generates an access token (`GRAFANA_SM_ACCESS_TOKEN`).
+3. The state's bucket, in Cloudflare R2 as in section 16: bucket `mieru-tfstate`, and a token with "Object Read & Write" on that bucket only. Its keys are `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Never the server's backup token: one token per bucket, so a leaked one reaches only its own bucket, and the server never reaches the state.
+4. The two gitignored files, from their examples:
+
+   ```bash
+   cp ops/grafana/backend.hcl.example ops/grafana/backend.hcl             # the R2 account id
+   cp ops/grafana/terraform.tfvars.example ops/grafana/terraform.tfvars   # domain, your Grafana login, the stack's name
+   ```
+
+In bash, from the repo root, for each session:
+
+```bash
+bash
+read -rp 'Stack name: ' stack && export GRAFANA_URL=https://$stack.grafana.net
+read -rsp 'Grafana service account token: ' GRAFANA_AUTH && echo
+read -rp 'Synthetic Monitoring API URL: ' GRAFANA_SM_URL
+read -rsp 'Synthetic Monitoring token: ' GRAFANA_SM_ACCESS_TOKEN && echo
+read -rsp 'R2 state Access Key ID: ' AWS_ACCESS_KEY_ID && echo
+read -rsp 'R2 state Secret Access Key: ' AWS_SECRET_ACCESS_KEY && echo
+export GRAFANA_AUTH GRAFANA_SM_URL GRAFANA_SM_ACCESS_TOKEN AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+ops/grafana/tf.sh init -backend-config=backend.hcl   # once; "Terraform has been successfully initialized!"
+```
+
+`exit` ends the session and drops the secrets.
+
+**Before the first apply.**
+
+- The stack's Grafana version, first. The contact point in `alerting.tf` is `grafana_contact_point`, deprecated in provider 5.3 (`tf.sh check` warns `Deprecated Resource`), because the stack ran a Grafana below 13.4 at the first apply. Its replacement, `grafana_apps_notifications_receiver_v1beta1`, needs 13.4 or later: on 13.3 the apply fails at it with `HTTP 400` `object's metadata.name should be empty`, and the notification policy after it isn't created.
+
+  ```bash
+  curl -s "$GRAFANA_URL/api/health"    # or the Help (?) menu in Grafana
+  # {
+  #   "database": "ok",
+  #   "version": "13.4.…",
+  #   "commit": "…"
+  # }
+  ```
+
+  From 13.4 on, and before Grafana 14 removes the old API, switch. In `alerting.tf`, replace the whole `grafana_contact_point` `"email"` resource with
+
+  ```hcl
+  resource "grafana_apps_notifications_receiver_v1beta1" "email" {
+    metadata {
+      uid = "mieru-email"
+    }
+    spec {
+      title = "Mieru email"
+      email_v1 {
+        uid       = "mieru-email-1"
+        addresses = [var.alert_email]
+      }
+    }
+  }
+  ```
+
+  and in `grafana_notification_policy` `"root"` set `contact_point = grafana_apps_notifications_receiver_v1beta1.email.spec.title`. `tf.sh check` then passes without the warning, and the plan replaces the contact point and changes the policy.
+- Alloy sends from the server (above): in the stack's Explore, `node_memory_MemTotal_bytes{env="prod"}` and `container_memory_working_set_bytes{env="prod"}` have series, and the names are exactly these. Grafana Cloud's OTLP path could rename a metric; then the rules and the dashboard need the new name.
+- Each backup has run once since the unit sets `BACKUP_METRICS_DIR` (section 16, `sudo systemctl start mieru-backup@postgres`, then `@clickhouse`), and `mieru_backup_last_success_timestamp_seconds{env="prod"}` has both kinds. A stale-backup rule alerts on no data, so without them both fire on the first evaluation.
+- The probes. `synthetic.tf` names three, `Frankfurt`, `London` and `Paris`. List the real names:
+
+  ```bash
+  echo 'sort(keys(data.grafana_synthetic_monitoring_probes.main.probes))' | ops/grafana/tf.sh console -plan
+  ```
+
+  If one of the three isn't there, change `probe_names` to three EU probes from the list. A plan with a wrong name still runs: it warns `A name in local.probe_names is not a probe` with the list, and that check has fewer probes.
+
+**Plan and apply.**
+
+```bash
+ops/grafana/tf.sh plan    # the first time: "Plan: 11 to add, 0 to change, 0 to destroy."
+ops/grafana/tf.sh apply   # shows the same plan, then asks; type yes
+```
+
+A plan lists each change: `+` creates, `~` changes in place, `-/+` replaces, `-` destroys. Later, after a change to `ops/grafana/`, the plan should list only that change; anything else was changed by hand in Grafana, and apply sets it back. The policy replaces the stack's default notification tree: the default contact point stays, and nothing goes to it. The contact point and the rules can't be edited in the UI. The dashboard can, but the next apply sets it back: to change it, edit it in Grafana, export it (Share -> Export) and replace `server.json` with the export, keeping `uid` `mieru-server` and no `id`.
+
+**The state lock.** There is none. `use_lockfile = true` writes a lock file beside the state, which R2 doesn't document, so it was tested after the first apply: while `ops/grafana/tf.sh console` held the lock, a second `ops/grafana/tf.sh plan -lock-timeout=0` ran without `Error acquiring the state lock`. R2 didn't keep the lock, so `versions.tf` has no `use_lockfile`. One developer applies, so no lock is acceptable: never run two `apply` at once. To try again, after R2 documents conditional writes: add `use_lockfile = true` to the backend, run `ops/grafana/tf.sh init -reconfigure -backend-config=backend.hcl`, and repeat the test; the second plan must fail.
+
+**After the apply (criterion 8).** Within 15 min:
+
+- Testing & synthetics -> Synthetics -> Checks: `mieru-dashboard`, `mieru-ingest` and `mieru-pipeline`, each up from its three probes.
+- Dashboards -> Mieru -> Server: the root disk and host memory gauges, a line per container in both memory panels, both backups' age, and log lines with Service `All`.
+- Explore, the `grafanacloud-<stack>-logs` source: `{deployment_environment="prod"}` has lines from every `mieru-prod` service but `alloy`.
+- Alerting -> Alert rules: folder `Mieru`, group `Server`, six rules `Normal`; and the checks' rules under the Synthetic Monitoring namespace.
+
+**The alerts reach the email (criterion 9).**
+
+1. A test email. Terraform provisions `Mieru email`, so Grafana shows it read-only (View, no Edit, no Test). Copy its address from View, then Contact points -> + Create contact point, Integration Email, the same address -> Test -> Send test notification -> Cancel, without saving: the test sends the form as it is. An email in a minute, through the same Grafana Cloud mail that `Mieru email` uses; step 2 proves the real route.
+2. On the server, as `deploy`, in `/srv/mieru`: `docker compose -f compose.prod.yaml stop api`. Write down the time. The dashboard and its API are down until the start below; ingest and the writer go on, so no event is lost. Within 10 min, an email whose subject starts with `[FIRING` and names `ProbeFailedExecutionsTooHigh`, for `mieru-pipeline` (Caddy answers 502). `mieru-dashboard` stays up: Caddy serves the files itself.
+3. `docker compose -f compose.prod.yaml up -d --wait api`. The failed runs leave the 15-min window, and a `[RESOLVED]` email follows, up to about 20 min later.
+
+**Measuring the app containers' memory (criterion 10).** The `mem_limit` of `api`, `ingest-1`, `ingest-2`, `writer` and `worker` comes from their peak under traffic ([decision 79](../docs/architecture/decisions.md)):
+
+1. Run the deploy drill at its highest rate (section 15): `MIERU_HOST=<ip> MIERU_DOMAIN=<domain> ops/drills/deploy-under-traffic.sh --rate 50`.
+2. While it runs, and for a few minutes after, load the dashboard of a site with data a few times, changing the period: today, 30 days, 12 months.
+3. In the Server dashboard, set the time range from just before the drill to now. The "Container memory" panel's legend has a `Max` column: each container's peak (sampled every 30 s).
+4. Each limit is the peak × 1.3, rounded up to a multiple of 32 MB: `python3 -c 'import math, sys; print(math.ceil(float(sys.argv[1]) * 1.3 / 32) * 32)' <peak in MiB>` prints the `mem_limit` in `m`. The peaks and limits go to the task's run 2, which writes them into `compose.prod.yaml` and decision 79.
