@@ -9,10 +9,9 @@ import {
   todayIn,
 } from './format'
 
-// The browser's zone is UTC+14 here, the furthest from UTC, so a label moved into the
-// browser's zone, or a date read in it, lands on another hour or day. vi.hoisted runs before
-// the imports above, so format.ts is first loaded in that zone; Node applies a TZ set at
-// runtime. The app's types have no Node, hence the cast to reach process.env
+// The browser's zone is UTC+14, the furthest from UTC, so a date read in it lands on another
+// day. vi.hoisted runs before the imports, so format.ts is first loaded in that zone. The
+// app's types have no Node, hence the cast to reach process.env
 const zone = vi.hoisted(() => {
   const { env } = (
     globalThis as unknown as { process: { env: Record<string, string | undefined> } }
@@ -91,7 +90,6 @@ describe('countryName', () => {
 })
 
 describe('flagEmoji', () => {
-  // A flag is a pair of regional-indicator symbols, U+1F1E6 for A on to U+1F1FF for Z
   it.each([
     ['NL', '\u{1F1F3}\u{1F1F1}'],
     ['DE', '\u{1F1E9}\u{1F1EA}'],
@@ -131,7 +129,6 @@ describe('todayIn', () => {
     // 03:00 UTC is still the day before in Los Angeles, while the browser is on the 16th
     ['2026-11-16T03:00:00Z', 'America/Los_Angeles', '2026-11-15'],
     ['2026-11-16T03:00:00Z', 'Europe/Kyiv', '2026-11-16'],
-    // New Year in Kyiv two hours before UTC
     ['2026-12-31T22:30:00Z', 'Europe/Kyiv', '2027-01-01'],
   ])('at %s, today in %s is %s', (now, timezone, today) => {
     vi.setSystemTime(new Date(now))

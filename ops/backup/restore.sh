@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
-# Restores Postgres and ClickHouse from the backups ops/backup/backup.sh made, into empty
-# databases (docs/architecture/deployment.md "Backups and restore"; the drill and the
-# recovery on a new server: ops/README.md). Run from the repo root, with postgres and
-# clickhouse running and empty:
-#
-#   ops/backup/restore.sh [--postgres <stamp>|latest] [--clickhouse <stamp>|latest]
-#                         [--project <name>] [--env-file <file>]
-#
-# latest, the default, is the newest stamp that has a manifest <kind>/<stamp>.counts: a
-# backup without one is incomplete. Needs the variables backup.sh needs (BACKUP_REMOTE, a
-# local folder, takes R2's place for the test).
-#
-#   Postgres:   the dump streams from the remote into pg_restore, in one transaction
-#   ClickHouse: the backup's files are downloaded into /backups, RESTORE DATABASE mieru
-#               attaches them, then the download is deleted
-#
-# It never writes into a database that has tables: it refuses before it changes anything.
-# Exit 0: both restored. The last line is the restore-check.sh command that proves the counts.
-# Exit 1: it refused, or a step failed. Exit 2: a usage error or a missing variable.
+# Never writes into a database that has tables: it refuses before it changes anything
 set -euo pipefail
 
 readonly SCRIPT_NAME=restore
@@ -38,7 +20,6 @@ usage() {
   exit 2
 }
 
-# The value of --postgres or --clickhouse: latest or a stamp
 stamp_arg() {
   [[ $# -ge 2 ]] || die_usage "$1 needs a stamp: latest or YYYYMMDDTHHMMSSZ"
   [[ $2 == latest || $2 =~ $STAMP_RE ]] || die_usage "a stamp is latest or YYYYMMDDTHHMMSSZ, not '$2'"
@@ -59,7 +40,7 @@ parse_args() {
   done
 }
 
-# The newest stamp of <kind> with a manifest <kind>/<stamp>.counts
+# Only a stamp with a manifest: a backup without one is incomplete
 latest_stamp() {
   local kind=$1 listing name newest=
   listing=$(rclone_b lsf --files-only "b:$kind" </dev/null) || die "cannot list $kind/ in the remote"
@@ -80,9 +61,6 @@ read_manifest() {
   [[ -n $counts ]] || die "$kind/$stamp.counts is empty"
 }
 
-# ---------------------------------------------------------------------------------------
-# The empty-target check: both databases, before anything is written
-
 pg_query() { compose exec -T postgres psql -U mieru -d mieru -v ON_ERROR_STOP=1 -qAt -c "$1" </dev/null; }
 
 refuse_unless_empty() {
@@ -97,9 +75,6 @@ refuse_unless_empty() {
     die "refused: Postgres has $pg tables and ClickHouse's mieru has $ch; restore writes only into empty databases (fresh volumes), and changed nothing"
   fi
 }
-
-# ---------------------------------------------------------------------------------------
-# Restore
 
 download_clickhouse() {
   local volume

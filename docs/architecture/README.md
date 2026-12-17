@@ -20,7 +20,7 @@
 | [security.md](security.md) | What is protected and from whom: assets, actors, threats and their controls |
 | [decisions.md](decisions.md) | Every design decision by number, with what was chosen; the full rows (alternative and reason) are in `decisions/<topic>.md` |
 
-**Keeping it readable:** each file stays under about 250 lines and describes design: what and why. Step-by-step how-to (commands, server setup, config details) goes to `ops/README.md` or to comments in the config itself.
+**Keeping it readable:** each file stays under about 250 lines and describes design: what and why. Step-by-step how-to (commands, server setup, config details) goes to `ops/README.md`.
 
 ---
 

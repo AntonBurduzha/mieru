@@ -17,7 +17,6 @@ const POLL_MS = 60_000
 // After its retries, `stats_unavailable` asks again on its own, so "Retrying…" stays true
 const BUSY_RETRY_MS = 10_000
 
-/** Every 60 s while the period includes the site's `today` (`YYYY-MM-DD`); otherwise never. */
 export function pollInterval(params: StatsParams, today: string): number | false {
   if (params.period === 'yesterday') return false
   if (params.period === 'custom')
@@ -29,11 +28,7 @@ export function isStatsBusy(error: unknown): boolean {
   return isApiError(error) && error.code === 'stats_unavailable'
 }
 
-/**
- * The refetch interval of a stats query. Today is read at each schedule, in the site's
- * timezone, so a dashboard left open past midnight follows the site's day. Without a
- * timezone (a prefetch) it never polls.
- */
+// Today is read at each schedule, so a dashboard left open past midnight follows the site's day
 function refetchInterval(params: StatsParams, timezone: string | undefined) {
   return (query: { state: { data: unknown; error: Error | null } }): number | false => {
     if (query.state.data === undefined && isStatsBusy(query.state.error)) return BUSY_RETRY_MS
@@ -41,7 +36,6 @@ function refetchInterval(params: StatsParams, timezone: string | undefined) {
   }
 }
 
-/** The five headline numbers of the view. */
 export function aggregateQuery(siteId: number, params: StatsParams, timezone?: string) {
   return queryOptions({
     queryKey: ['stats', siteId, 'aggregate', params],
@@ -67,13 +61,9 @@ export function aggregateQuery(siteId: number, params: StatsParams, timezone?: s
   })
 }
 
-// Current visitors are asked for whatever the period, yesterday included (D4)
+// Current visitors poll whatever the period, yesterday included
 const REALTIME_POLL_MS = 30_000
 
-/**
- * The site's current visitors: those seen in the last 5 minutes. Always stale, so a mount
- * asks again, and polled every 30 s. A failed poll keeps the last number in `data`.
- */
 export function realtimeQuery(siteId: number) {
   return queryOptions({
     queryKey: ['realtime', siteId],
@@ -91,7 +81,6 @@ export function realtimeQuery(siteId: number) {
   })
 }
 
-/** One row of a panel: the property's value, and the count of the metric that orders it. */
 export interface BreakdownItem {
   value: string
   count: number
@@ -105,12 +94,10 @@ export interface Breakdown {
 const PANEL_ROWS = 10
 const DIALOG_ROWS = 100
 
-/** The metric the API orders a breakdown by, and answers with when asked for none. */
 export function breakdownMetric(property: FilterParam): 'visitors' | 'visits' {
   return property === 'entry_page' || property === 'exit_page' ? 'visits' : 'visitors'
 }
 
-/** One page of `property`'s values; `page` is sent only when given. */
 async function fetchBreakdown(
   siteId: number,
   params: StatsParams,
@@ -131,11 +118,6 @@ async function fetchBreakdown(
   }
 }
 
-/**
- * The view's top 10 values of `property`. It sends no `metrics`, so the API answers with the
- * one that orders the rows. On a view change the previous rows stay (dimmed) only if they are
- * the same property's: a tab switch shows a skeleton, never the old tab's rows.
- */
 export function breakdownQuery(
   siteId: number,
   params: StatsParams,
@@ -144,20 +126,17 @@ export function breakdownQuery(
 ) {
   return queryOptions({
     queryKey: ['stats', siteId, 'breakdown', params, property],
+    // No `metrics`: the API answers with the one that orders the rows
     queryFn: ({ signal }) =>
       fetchBreakdown(siteId, params, property, { limit: PANEL_ROWS }, signal),
     staleTime: 30_000,
+    // Old rows stay only for the same property: a tab switch shows a skeleton, not the old tab
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[4] === property ? previous : undefined,
     refetchInterval: refetchInterval(params, timezone),
   })
 }
 
-/**
- * Every value of `property` for "Show more": 100 a page, from page 1, the next one from the
- * last page's `nextPage`. It never polls: a refetch would ask again for every page loaded.
- * The previous view's pages stay while a closing dialog's view changes.
- */
 export function breakdownPagesQuery(siteId: number, params: StatsParams, property: FilterParam) {
   return infiniteQueryOptions({
     queryKey: ['stats', siteId, 'breakdown', params, property, 'all'],
@@ -167,12 +146,11 @@ export function breakdownPagesQuery(siteId: number, params: StatsParams, propert
     getNextPageParam: (last) => last.nextPage,
     staleTime: 30_000,
     placeholderData: keepPreviousData,
-    // Without a timezone it asks again only while busy, as "Retrying…" promises
+    // Never polls, since a refetch asks again for every page loaded; it only retries while busy
     refetchInterval: refetchInterval(params, undefined),
   })
 }
 
-/** The view's buckets, oldest first, each carrying all five metrics. */
 export function timeseriesQuery(siteId: number, params: StatsParams, timezone?: string) {
   return queryOptions({
     queryKey: ['stats', siteId, 'timeseries', params],

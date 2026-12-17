@@ -1,6 +1,3 @@
-# One backup to R2: %i is postgres or clickhouse (ops/backup/backup.sh). Started by
-# mieru-backup-postgres.timer and mieru-backup-clickhouse.timer; installed by ops/bootstrap.sh.
-# Its output goes to journald: journalctl -u mieru-backup@postgres
 [Unit]
 Description=Mieru backup of %i to R2
 Wants=network-online.target
@@ -12,10 +9,9 @@ Type=oneshot
 User=deploy
 Group=deploy
 WorkingDirectory=/srv/mieru
-# The R2 keys and BACKUP_PASSPHRASE, beside compose.prod.yaml's variables (ops/server.env.example)
+# The R2 keys and BACKUP_PASSPHRASE, beside compose.prod.yaml's variables
 EnvironmentFile=/srv/mieru/.env
-# Where a successful run writes backup_%i.prom for Alloy's textfile collector (bootstrap.sh
-# creates it)
+# Where a successful run writes backup_%i.prom for Alloy; bootstrap.sh creates it
 Environment=BACKUP_METRICS_DIR=/var/lib/mieru/metrics
 ExecStart=/srv/mieru/ops/backup/backup.sh %i
 # A night's backup takes minutes; past this it is stuck

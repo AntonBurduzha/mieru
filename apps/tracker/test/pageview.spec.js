@@ -1,4 +1,3 @@
-// Criterion 1 (T1: the load page view) and criterion 5 (nothing stored, no error).
 import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 import {
@@ -141,7 +140,6 @@ test("a failed request raises no error on the page", async ({ page }) => {
   });
   await track(page, { fail: true });
   await page.goto("/page.html");
-  // The script tried to send its page view, and the request failed.
   expect(await calls(page)).toHaveLength(1);
 
   await page.evaluate(() => mieru("signup"));

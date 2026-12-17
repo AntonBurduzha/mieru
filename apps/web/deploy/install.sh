@@ -1,14 +1,4 @@
 #!/bin/sh
-# Installs the web app's files from this image into the folder Caddy serves
-# (frontend.md section 3). ops/deploy.sh runs it as a one-off container:
-#
-#   docker run --rm --network none --read-only --user <deploy's uid:gid> \
-#     -v /opt/mieru/web:/target ghcr.io/antonburduzha/mieru-web:<sha> <sha>
-#
-# /target/assets/        hashed files of every release, shared, never overwritten
-# /target/releases/<id>/ index.html and the other unhashed files of one release
-# /target/current        a relative link to releases/<id>, switched in one rename
-#
 # A tab opened before a deploy keeps loading its old lazy chunks, because assets are
 # only ever added. Files over 30 days old are pruned, except the ones this release ships
 # (each install refreshes their mtime) and the release current names.

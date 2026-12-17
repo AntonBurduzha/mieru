@@ -7,11 +7,8 @@ import { Button } from '@/components/ui/button'
 import { formMessage } from './formErrors'
 import { useVerifyEmail } from './queries'
 
-/**
- * Confirms the email of the link's token, only when "Confirm" is clicked. Mail scanners
- * open links to check them, so a request on load would verify for whoever got the link
- * (decision 61). Then on to the login page, since verifying ends every older session.
- */
+// Only on a click: mail scanners open links, so a request on load would verify for whoever got
+// the link. Then to the login page, since verifying ends every older session
 export function VerifyEmail({ token }: { token: string | undefined }) {
   const verify = useVerifyEmail()
   const navigate = useNavigate()

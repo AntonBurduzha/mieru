@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
-/** The public pages: the app's name, then one narrow column with the page's <h1>. */
 export function AuthLayout({ title, children }: { title: string; children: ReactNode }) {
   useDocumentTitle(title)
   return (

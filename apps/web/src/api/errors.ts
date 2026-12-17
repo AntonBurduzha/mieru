@@ -1,15 +1,9 @@
-/** One field error of FastAPI's own 422: `loc` like `["body", "email"]`. */
 export interface FieldError {
   loc: (string | number)[]
   msg: string
   type: string
 }
 
-/**
- * A failed API call: the API's error shape (`{"error": {"code", "message", "details"}}`,
- * conventions.md section 5), its status, and the request id to quote. A network failure
- * is status 0 with code `network_error`.
- */
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -31,13 +25,11 @@ export class ApiError extends Error {
     this.requestId = init.requestId ?? null
   }
 
-  /** The `details.reason` the services send with a refusal (`too_short`, ...), if any. */
   get reason(): string | undefined {
     const reason = this.details.reason
     return typeof reason === 'string' ? reason : undefined
   }
 
-  /** FastAPI's field errors (`details.errors`), or none. */
   get fieldErrors(): FieldError[] {
     const errors = this.details.errors
     return Array.isArray(errors) ? errors.filter(isFieldError) : []
@@ -61,7 +53,6 @@ function isFieldError(value: unknown): value is FieldError {
   )
 }
 
-/** Builds the ApiError for a non-2xx answer from its body, whatever shape the body has. */
 export function errorFromResponse(response: Response, body: unknown): ApiError {
   const error = isRecord(body) && isRecord(body.error) ? body.error : {}
   return new ApiError({

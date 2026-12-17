@@ -16,7 +16,6 @@ import {
 import { renderApp } from '@/test/render'
 import { server } from '@/test/server'
 
-/** The error a call rejects with; fails the test when the call succeeds. */
 async function rejection(call: Promise<unknown>): Promise<unknown> {
   try {
     await call

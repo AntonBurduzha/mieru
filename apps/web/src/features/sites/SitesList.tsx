@@ -6,7 +6,6 @@ import { formatCompact, formatNumber } from '@/lib/format'
 
 import { type Site, sitesQuery, siteVisitorsQuery } from './queries'
 
-/** Every site the user can see, each linked to its dashboard with its last 30 days' visitors. */
 export function SitesList() {
   const { data: sites } = useSuspenseQuery(sitesQuery)
   if (sites.length === 0) {
@@ -46,7 +45,7 @@ function SiteRow({ site }: { site: Site }) {
   )
 }
 
-/** One row's count: its own query, so a failure stays on its row with a retry. */
+// Its own query per row, so a failure stays on its row with a retry
 function Visitors({ siteId }: { siteId: number }) {
   const visitors = useQuery(siteVisitorsQuery(siteId))
   if (visitors.isPending) {

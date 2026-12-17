@@ -7,7 +7,6 @@ import { makeSite } from '@/test/handlers'
 import { pollInterval } from './queries'
 import { dashboardSearch, statsParams } from './search'
 
-/** The stats parameters of a dashboard URL's search. */
 function paramsOf(search: Record<string, string>) {
   return statsParams(dashboardSearch.parse(search))
 }
@@ -64,11 +63,9 @@ describe('the dashboard polling', () => {
     vi.useRealTimers()
   })
 
-  /** Renders the dashboard, waits for its first stats, then lets 61 seconds pass. */
   async function afterAMinute(path: string) {
     const view = renderDashboard(path, { sites: [KIRITIMATI] })
     await screen.findByRole('heading', { level: 1, name: 'alpha.example' })
-    // The first answers are in: the card shows the API's number
     await within(await findCard('visitors')).findByText('845')
     await vi.waitFor(() => {
       expect(view.aggregates.length).toBeGreaterThan(0)

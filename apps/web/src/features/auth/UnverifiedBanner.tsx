@@ -2,7 +2,6 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 
 import { meQuery } from './queries'
 
-/** Until the email is verified: how to verify it. Adding a site needs a verified email. */
 export function UnverifiedBanner() {
   const { data: me } = useSuspenseQuery(meQuery)
   if (me.email_verified) return null

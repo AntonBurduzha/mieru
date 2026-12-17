@@ -30,7 +30,6 @@ const CREATED = makeSite({ id: 42, domain: 'new.example', timezone: 'Europe/Amst
 const BROWSER_ZONE = 'Asia/Tokyo'
 
 beforeEach(() => {
-  // The real method, kept before the spy replaces it, and called with each format as `this`
   const realResolve = Object.getOwnPropertyDescriptor(
     Intl.DateTimeFormat.prototype,
     'resolvedOptions',
@@ -45,7 +44,6 @@ beforeEach(() => {
   })
 })
 
-/** The new site's page: its stats (for the dashboard) and its install check, both handled. */
 function sitePageHandlers() {
   const installCheck: components['schemas']['InstallCheck'] = { installed: false }
   return [
@@ -57,7 +55,6 @@ function sitePageHandlers() {
   ]
 }
 
-/** A verified user on `/sites/new`, with POST /sites answering `answer`. */
 function openForm(answer: () => HttpResponse<ErrorBody>, bodies: SiteCreate[] = []) {
   server.use(meHandler(makeMe()), ...sitesHandlers([ALPHA]), createSiteHandler(answer, bodies))
   return renderApp('/sites/new')

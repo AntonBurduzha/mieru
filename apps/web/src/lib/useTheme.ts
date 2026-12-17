@@ -19,13 +19,11 @@ function storedTheme(): Theme {
   }
 }
 
-/** Puts the class "dark" on <html> when the theme, or the system's for "system", is dark. */
 export function applyTheme(theme: Theme): void {
   const dark = theme === 'dark' || (theme === 'system' && window.matchMedia(DARK_QUERY).matches)
   document.documentElement.classList.toggle('dark', dark)
 }
 
-/** The theme the user chose, kept in localStorage; "system" follows the OS as it changes. */
 export function useTheme() {
   const [theme, setThemeState] = useState<Theme>(storedTheme)
 

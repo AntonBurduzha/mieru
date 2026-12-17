@@ -25,7 +25,6 @@ LONGEST_VISIT_S = 30 * 60
 
 HOSTNAME = "seed.example"
 PAGES = ("/", "/pricing", "/blog", "/blog/hello-world", "/docs", "/about")
-# source, referrer, utm_source, utm_medium, utm_campaign
 SOURCES = (
   ("Direct", "", "", "", ""),
   ("Google", "https://www.google.com/", "", "", ""),
@@ -33,7 +32,6 @@ SOURCES = (
   ("newsletter", "", "newsletter", "email", "launch"),
 )
 COUNTRIES = ("NL", "DE", "US", "UA", "ZZ")
-# browser, os, device
 AGENTS = (
   ("Chrome", "macOS", "desktop"),
   ("Firefox", "Linux", "desktop"),

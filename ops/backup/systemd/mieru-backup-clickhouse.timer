@@ -1,5 +1,3 @@
-# Every Sunday, ClickHouse to R2 (ops/backup/backup.sh clickhouse), kept 28 days.
-# Installed by ops/bootstrap.sh
 [Unit]
 Description=Weekly Mieru backup of ClickHouse
 

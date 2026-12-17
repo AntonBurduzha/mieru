@@ -2,7 +2,6 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 
 import { sitesQuery } from '@/features/sites'
 
-// "/" opens the only site's dashboard, or the list when there are none or several
 export const Route = createFileRoute('/_app/')({
   beforeLoad: async ({ context }) => {
     const sites = await context.queryClient.query({ ...sitesQuery, staleTime: 'static' })

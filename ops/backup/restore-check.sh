@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# Proves a restore: compares each table's rows with the manifest of the backup it came from
-# (docs/architecture/deployment.md "Backups and restore"). restore.sh prints the exact
-# command as its last line. Run from the repo root:
-#
-#   ops/backup/restore-check.sh --postgres <stamp> --clickhouse <stamp>
-#                               [--project <name>] [--env-file <file>]
-#
-# Reads the manifests <kind>/<stamp>.counts from the remote, so it needs the variables
-# backup.sh needs. Prints each backup's age, then one line per manifest line: the kind, the
-# table, the expected rows, the actual rows, and ok or MISMATCH (a missing table counts as -).
-#
-# Exit 0: `PASS: <n> tables match`. Exit 1: `FAIL: <kind>/<table>, ...`.
-# Exit 2: it couldn't run: usage, a missing variable, the remote or a database.
 set -euo pipefail
 
 readonly SCRIPT_NAME=restore-check
@@ -53,8 +40,7 @@ read_manifest() {
   printf '%s\n' "$counts"
 }
 
-# The rows of the Postgres tables a manifest names, as <table>\t<rows>. A name without a
-# schema is in public; a table that doesn't exist is left out
+# A name without a schema is in public; a table that doesn't exist is left out
 pg_counts() {
   local manifest=$1 existing table query=
   existing=$(compose exec -T postgres psql -U mieru -d mieru -v ON_ERROR_STOP=1 -qAt -c \
@@ -73,7 +59,6 @@ pg_counts() {
   compose exec -T postgres psql -U mieru -d mieru -v ON_ERROR_STOP=1 -qAt -F $'\t' -c "$query" </dev/null
 }
 
-# One line per manifest line, and the tallies
 compare() {
   local kind=$1 manifest=$2 actual=$3 table expected got verdict
   while IFS=$'\t' read -r table expected; do

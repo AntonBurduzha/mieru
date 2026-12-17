@@ -6,9 +6,7 @@ import { AreaClosed, LinePath } from '@visx/shape'
 import { type KeyboardEvent, type PointerEvent, useState } from 'react'
 
 export interface ChartPoint {
-  /** The bucket as an axis tick: "Nov 3", "03:00". */
   tick: string
-  /** The bucket in full, for the tooltip: "Nov 3", "Nov 3, 03:00". */
   bucket: string
   value: number
 }
@@ -17,11 +15,6 @@ const HEIGHT = 240
 const MARGIN = { top: 12, right: 16, bottom: 28, left: 48 }
 const TICK_LABEL = { className: 'fill-muted-foreground text-[11px] tabular-nums' }
 
-/**
- * An area chart of one metric, drawn with visx in SVG and coloured by the `--chart-1` token.
- * No animation. A pointer over it, or the arrow keys once it has focus, show one bucket's
- * exact value in a tooltip; a screen reader hears the same text.
- */
 export function AreaChart({
   points,
   label,
@@ -29,7 +22,6 @@ export function AreaChart({
   formatValue,
 }: {
   points: ChartPoint[]
-  /** What the chart shows: "Unique visitors". */
   label: string
   formatTick: (value: number) => string
   formatValue: (value: number) => string
@@ -44,7 +36,6 @@ export function AreaChart({
   const xScale = scaleLinear<number>({ domain: [0, Math.max(last, 1)], range: [0, innerWidth] })
   const yMax = Math.max(1, ...points.map((p) => p.value))
   const yScale = scaleLinear<number>({ domain: [0, yMax], range: [innerHeight, 0], nice: true })
-  // About one tick per 80 px, always the first and evenly after it
   const tickCount = Math.max(2, Math.min(points.length, Math.floor(innerWidth / 80)))
   const step = Math.max(1, Math.ceil(last / (tickCount - 1)))
   const tickValues = points.map((_, i) => i).filter((i) => i % step === 0)
@@ -75,8 +66,7 @@ export function AreaChart({
   }
 
   return (
-    // A chart read with the arrow keys: focusable, with its own keys, as the WAI-ARIA
-    // practices do for a composite without a fitting widget role
+    // Focusable with its own arrow keys, as WAI-ARIA does for a composite with no widget role
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
       ref={parentRef}

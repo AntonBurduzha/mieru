@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Downloads DB-IP's free IP-to-country database, which ingest reads to set each event's
-# country. CI runs it before every image build, and the image carries the file.
-# Run it once locally too; without the file every country is ZZ.
-#
-#   ops/fetch-geoip.sh           # writes apps/backend/data/dbip-country-lite.mmdb
-#   ops/fetch-geoip.sh <out>     # writes <out>
-#
-# DB-IP publishes a new file each month. This takes the current UTC month's, or the
-# month before's when the new one isn't out yet. The file replaces <out> only after it
-# unpacks and looks like a MaxMind DB, so a failed run leaves an old file as it was.
 # The data is DB-IP's "IP to Country Lite", under CC BY 4.0: https://db-ip.com
 set -euo pipefail
 

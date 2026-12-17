@@ -4,13 +4,11 @@ import { isApiError } from '@/api/errors'
 import { Button } from '@/components/ui/button'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
-/** The route's error boundary: a short message, Reload, and the request id to quote. */
 export function ErrorState({ error }: { error: unknown }) {
   useDocumentTitle('Something went wrong')
   const requestId = isApiError(error) ? error.requestId : null
   const offline = isApiError(error) && error.code === 'network_error'
   useEffect(() => {
-    // Logged with the request id, for whoever reads the console (frontend.md section 11)
     console.error('route_error', { requestId, error })
   }, [requestId, error])
   return (

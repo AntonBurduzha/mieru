@@ -1,6 +1,5 @@
 # syntax=docker/dockerfile:1
 
-# The tracking script, which ingest serves at /js/p.js
 FROM node:24-slim AS tracker
 RUN npm install --global pnpm@12.11.2
 WORKDIR /repo/apps/tracker
@@ -22,7 +21,6 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=apps/backend/uv.lock,target=uv.lock \
     uv sync --locked --no-dev --no-install-project
 
-# project itself
 COPY apps/backend/pyproject.toml apps/backend/uv.lock apps/backend/README.md ./
 COPY apps/backend/src ./src
 # Into the package before it's built: the wheel takes every file under src/mieru
@@ -30,20 +28,17 @@ COPY --from=tracker /repo/apps/tracker/dist/p.js ./src/mieru/ingest/static/p.js
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
-# runtime stage
 FROM python:3.13-slim
 RUN groupadd --system --gid 10001 mieru \
   && useradd --system --uid 10001 --gid 10001 --no-create-home mieru
 WORKDIR /app
 
 COPY --from=build /app/.venv /app/.venv
-# Migrations: one-off containers run them before each deploy.
-# Postgres: the Alembic config and scripts. ClickHouse: the SQL files for ch_migrate
+# One-off containers run the migrations from this image before each deploy
 COPY apps/backend/alembic.ini ./
 COPY apps/backend/migrations ./migrations
 COPY apps/backend/clickhouse ./clickhouse
-# The country database, at GEOIP_DB_PATH's default (data/... from /app). ops/fetch-geoip.sh
-# downloads it first; CI runs it before every build, so a build without it fails here
+# At GEOIP_DB_PATH's default. ops/fetch-geoip.sh downloads it first; a build without it fails here
 COPY apps/backend/data/dbip-country-lite.mmdb ./data/dbip-country-lite.mmdb
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
 USER 10001:10001

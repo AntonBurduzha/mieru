@@ -1,7 +1,4 @@
-/**
- * jsdom has no matchMedia. This one answers `(prefers-color-scheme: dark)` with the scheme
- * given, and every other query with false. setup.ts installs a light system before each test.
- */
+// jsdom has no matchMedia: this one matches only `(prefers-color-scheme: dark)`, when dark
 export function stubColorScheme(scheme: 'light' | 'dark'): void {
   window.matchMedia = (query: string): MediaQueryList => ({
     matches: scheme === 'dark' && query.includes('prefers-color-scheme: dark'),

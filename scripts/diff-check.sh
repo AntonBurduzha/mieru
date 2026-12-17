@@ -104,7 +104,6 @@ if [ -n "$spec" ]; then
   fi
 fi
 
-# Test integrity: deleted test files, then the flagged lines of every changed test file.
 deleted=$(printf '%s\n' "$files" | awk -F'\t' '$1 == "D"' | cut -f2 | grep -E "$TESTS")
 tests_changed=$(printf '%s\n' "$files" | awk -F'\t' '$1 == "M"' | cut -f2 | grep -E "$TESTS")
 tests_new=$(printf '%s\n' "$files" | awk -F'\t' '$1 == "A" || $1 == "??"' | cut -f2 | grep -E "$TESTS")

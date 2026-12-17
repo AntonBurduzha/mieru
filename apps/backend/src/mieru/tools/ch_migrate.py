@@ -91,7 +91,6 @@ async def migrate(client: AsyncClient, directory: Path) -> list[Migration]:
   """Apply the pending migrations in directory and record each one. Returns those applied.
   Stops at the first failure: the files before it stay applied and recorded.
   """
-  # reading files blocks, so it runs in a worker thread, off the event loop
   migrations = await asyncio.to_thread(load_migrations, directory)
   if not migrations or migrations[0].version != 0:
     raise MigrationError(f"{directory}: the first file must be 0000_schema_migrations.sql")

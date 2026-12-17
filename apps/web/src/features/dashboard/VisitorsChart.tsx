@@ -12,10 +12,6 @@ import type { Metric } from './search'
 import { StatsProblem } from './StatsProblem'
 import { useStatsProblem } from './useStatsProblem'
 
-/**
- * The trend of the chart metric, one point per bucket, or the same points as a table.
- * "No visitors <period>" when the period has none.
- */
 export function VisitorsChart({
   timeseries,
   metric,
@@ -23,7 +19,6 @@ export function VisitorsChart({
 }: {
   timeseries: UseQueryResult<TimeseriesPoint[]>
   metric: Metric
-  /** "in the last 30 days" */
   periodPhrase: string
 }) {
   // Local state: the table is a way of reading the chart, not part of the view a link shares
@@ -78,10 +73,6 @@ export function VisitorsChart({
   )
 }
 
-/**
- * How a bucket is named on the axis and in the table: "Nov 3", or "03:00" for an hour. Hours
- * that span two days (a custom range of two days) carry their day: "Nov 3, 03:00".
- */
 function bucketNamer(series: TimeseriesPoint[]): (date: string) => string {
   const first = series[0]?.date ?? ''
   const last = series.at(-1)?.date ?? ''

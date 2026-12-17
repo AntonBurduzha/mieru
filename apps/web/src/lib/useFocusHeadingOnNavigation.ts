@@ -1,10 +1,7 @@
 import { useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
-/**
- * After a navigation to another page, focus moves to its <h1>, so a screen reader announces
- * the new page (frontend.md section 4). Not on the first load: the browser starts at the top.
- */
+// So a screen reader announces the new page; not on the first load, which starts at the top
 export function useFocusHeadingOnNavigation(): void {
   const router = useRouter()
   useEffect(() => {

@@ -1,20 +1,12 @@
 #!/usr/bin/env bash
-# Turns a fresh Ubuntu server into one that is ready for Mieru deploys.
-#
-#   First run, as root:  ssh root@<ip> 'bash -s' < ops/bootstrap.sh
-#   Any later run:       ssh deploy@<ip> 'sudo bash -s' < ops/bootstrap.sh
-#
 # Safe to run again: each step checks the current state or rewrites the same file.
-# A later run upgrades packages too. When a new Docker Engine is out, its package
-# restarts dockerd, and with it every container: run it when a short outage is fine.
-# Everything is inside main(), called on the last line, so bash has read the whole
-# script before any command runs. A command that reads stdin can't swallow the rest.
+# Everything is inside main(), called on the last line, so bash has read the whole script
+# before any command runs: a command that reads stdin can't swallow the rest
 set -euo pipefail
 
 readonly DEPLOY_USER=deploy
 readonly APP_DIR=/srv/mieru
 readonly WEB_DIR=/opt/mieru/web
-# The backups' last-success metrics, which Alloy's textfile collector reads
 readonly METRICS_DIR=/var/lib/mieru/metrics
 readonly REPO_URL=https://github.com/AntonBurduzha/mieru.git
 
@@ -97,7 +89,7 @@ EOF
 create_swap() {
   log "Adding 2 GB of swap"
   # A cushion for a memory peak on a 4 GB server: without swap, the kernel's OOM killer
-  # ends a container instead (decision 79). swappiness 10 keeps it for peaks only
+  # ends a container instead. swappiness 10 keeps it for peaks only
   if [[ -n $(swapon --show --noheadings) ]]; then
     printf 'bootstrap: swap is on already; skipped\n'
   else
@@ -183,7 +175,7 @@ create_token_placeholder() {
   log "Creating $APP_DIR/secrets with an empty Grafana Cloud token"
   # alloy's Compose secret is a bind mount: with its file missing, a full `up` stops at
   # alloy and leaves every service after it Created. An empty token stops only alloy,
-  # whose Alloy-silent alert fires; ops/README.md section 18 writes the real one over it
+  # whose Alloy-silent alert fires
   local token=$APP_DIR/secrets/grafana-cloud-token
   install -d -m 0700 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$APP_DIR/secrets"
   if [[ ! -e $token ]]; then

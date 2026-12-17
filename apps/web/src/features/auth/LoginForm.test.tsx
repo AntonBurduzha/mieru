@@ -27,7 +27,6 @@ async function logIn(path: string) {
   return app
 }
 
-/** A logged-out visitor whose login the API refuses with `response`. */
 function loginAnswers(response: () => HttpResponse<ErrorBody>) {
   server.use(meHandler(null), http.post('/api/v1/auth/login', response))
 }

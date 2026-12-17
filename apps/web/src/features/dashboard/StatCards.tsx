@@ -9,10 +9,6 @@ import { type Metric, METRICS } from './search'
 import { StatsProblem } from './StatsProblem'
 import { useStatsProblem } from './useStatsProblem'
 
-/**
- * The five headline numbers. Each card is a toggle button: pressing one makes its metric the
- * chart's. A count shows compact, with the exact value in its title.
- */
 export function StatCards({
   aggregate,
   metric,

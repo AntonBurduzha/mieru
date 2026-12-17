@@ -1,32 +1,21 @@
 #!/usr/bin/env bash
-# Deploys one commit of main to this server: its config (the checkout), its image,
-# and a restart of the app containers, one at a time.
-#
-#   CI, through the key's forced command:  ssh -i <ci key> deploy@<ip> <sha>
-#   By hand, as deploy:                    /srv/mieru/ops/deploy.sh <sha>
-#   This branch's copy, before it's merged: ssh deploy@<ip> 'bash -s -- <sha>' < ops/deploy.sh
-#
-# Stage 1 checks the commit, pulls its image and moves the checkout. A failure there
-# changes nothing. Then the target commit's own copy of this script runs stage 2, so a
-# commit that changes the deploy steps is deployed by those steps.
-# Stage 2 migrates, sets MIERU_TAG and restarts writer, worker, ingest-1, ingest-2 and
-# api, each one ready before the next, installs the web app's files, and removes the
-# images of other commits. A failure stops the deploy; the services not
-# reached yet keep the old version. To roll back, deploy the previous commit (ops/README.md).
-# Everything is inside main(), called on the last line, so bash has read the whole
-# script before anything runs, even when the checkout replaces this file.
+# Stage 1 checks the commit, pulls its image and moves the checkout; a failure there changes
+# nothing. Then the target commit's own copy of this script runs stage 2, so a commit that
+# changes the deploy steps is deployed by those steps. A failure in stage 2 stops the deploy,
+# and the services not reached yet keep the old version.
+# Everything is inside main(), called on the last line, so bash has read the whole script
+# before anything runs, even when the checkout replaces this file
 set -euo pipefail
 
 readonly APP_DIR=/srv/mieru
-# The web app's files, which Caddy serves read-only (frontend.md section 3). A commit
-# from before T28 has no apps/web/Dockerfile and no web image: its deploy skips them
+# A commit without apps/web/Dockerfile has no web image: its deploy skips them
 readonly WEB_DIR=/opt/mieru/web
 readonly WEB_IMAGE=ghcr.io/antonburduzha/mieru-web
 # The app services' image, named here only to prune its old tags: compose.prod.yaml
 # names it for everything else
 readonly APP_IMAGE=ghcr.io/antonburduzha/mieru-app
 # Restarted first, in this order: the stream's reader is new before any new ingest
-# writes to it (decision 46). No port, so ready means startup_complete in the log
+# writes to it. No port, so ready means startup_complete in the log
 readonly BACKGROUND_SERVICES=(writer worker)
 # Restarted next, in this order. Each entry is <service>:<port of its /health/ready>
 readonly APP_SERVICES=(ingest-1:8001 ingest-2:8001 api:8000)
@@ -101,7 +90,7 @@ sync_checkout() {
   if [[ -f $APP_DIR/ops/deploy.sh ]]; then
     MIERU_DEPLOY_STAGE=apply exec bash "$APP_DIR/ops/deploy.sh" "$SHA"
   fi
-  # Only a commit from before T04 has no deploy.sh: carry on with this copy
+  # Only a commit older than this script has no deploy.sh: carry on with this copy
   apply
 }
 
@@ -117,7 +106,7 @@ migrate() {
     printf '%s\n' "$output"
   elif [[ $output == *"Can't locate revision"* ]]; then
     # A rollback past a migration: the database knows a revision this older image doesn't.
-    # Migrations only expand the schema, so the older code runs on it (ops/README.md)
+    # Migrations only expand the schema, so the older code runs on it
     printf '%s\n' "$output"
     log "Postgres is ahead of this image (a rollback): migrations skipped"
   else
@@ -129,13 +118,11 @@ migrate() {
     python -m mieru.tools.ch_migrate || die "ClickHouse migrations failed; nothing was restarted"
 }
 
-# True when the commit ships the web app (T28 and later)
 has_web() { git cat-file -e "$SHA:apps/web/Dockerfile" 2>/dev/null; }
 
-# Before anything changes: install_web writes to WEB_DIR as this user, from the image
-# pulled here. Stage 1 calls it, and stage 2 again before migrating, because stage 1
-# may be an older copy of this script without it: after a rollback past T28, or when
-# the checkout was still before T28. Once pulled, the second pull is a quick no-op
+# Before anything changes: install_web writes to WEB_DIR as this user, from the image pulled
+# here. Stage 2 calls it again before migrating, because stage 1 may be an older copy of this
+# script without it. Once pulled, the second pull is a quick no-op
 check_web() {
   [[ -d $WEB_DIR && -w $WEB_DIR ]] \
     || die "$WEB_DIR is not a directory deploy can write to: see ops/README.md section 11"
@@ -143,10 +130,8 @@ check_web() {
     || die "no web image for $SHA within ${PULL_SECONDS}s: has CI published it, and is the package public?"
 }
 
-# A one-off container of the web image copies its files into WEB_DIR and switches
-# current to this release (apps/web/deploy/install.sh). No network, a read-only root,
-# and deploy's own uid, so the files on the host belong to deploy. --pull never: the
-# image is already here (check_web), and a pull now would have no timeout
+# deploy's own uid, so the files on the host belong to deploy. --pull never: the image is
+# already here (check_web), and a pull now would have no timeout
 install_web() {
   log "Installing the web app"
   docker run --rm --pull never --network none --read-only --user "$(id -u):$(id -g)" \
@@ -157,7 +142,7 @@ install_web() {
 # Every deploy pulls one tag of each image, named by its commit, so without this the
 # disk fills with old ones. A rollback pulls its image from GHCR again, so no old tag
 # is worth keeping. docker refuses to remove an image a container still uses, and a
-# failure here only warns: the deploy itself is done (decision 79)
+# failure here only warns: the deploy itself is done
 prune_images() {
   log "Pruning old images"
   local repo ref removed=0
@@ -171,7 +156,6 @@ prune_images() {
       fi
     done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo")
   done
-  # The layers no tag names any more
   docker image prune --force >/dev/null || printf 'deploy: warning: docker image prune failed\n' >&2
   printf 'deploy: %d old image tags removed\n' "$removed"
 }

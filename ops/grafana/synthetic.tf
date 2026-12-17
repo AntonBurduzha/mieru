@@ -1,8 +1,3 @@
-# Synthetic Monitoring: Grafana's probes call the server from outside, so a server that is
-# down, or whose Alloy is down, still alerts
-
-# Every public probe, by name. The names change rarely; list them with
-#   echo 'sort(keys(data.grafana_synthetic_monitoring_probes.main.probes))' | ./tf.sh console -plan
 data "grafana_synthetic_monitoring_probes" "main" {}
 
 locals {
@@ -19,9 +14,8 @@ locals {
     dashboard = { target = "https://${var.domain}/", tls_alert = true, body = null }
     # Caddy, TLS and both ingest replicas
     ingest = { target = "https://in.${var.domain}/health", tls_alert = true, body = null }
-    # The api, Redis and the stream's age: 503 when the writer is behind (decision 81). The
-    # body must be the api's JSON: with the path missing from Caddy's @api matcher, the web
-    # app's index.html would answer 200 too
+    # The body must be the api's JSON: with the path missing from Caddy's @api matcher, the
+    # web app's index.html would answer 200 too
     pipeline = {
       target    = "https://${var.domain}/health/pipeline"
       tls_alert = false
@@ -53,7 +47,7 @@ resource "grafana_synthetic_monitoring_check" "http" {
   settings {
     http {
       method             = "GET"
-      ip_version         = "V4" # the server has no AAAA record (ops/README.md section 4)
+      ip_version         = "V4" # the server has no AAAA record
       fail_if_not_ssl    = true
       valid_status_codes = [200]
       # Each regexp must match the body, or the run fails; null where any 200 will do
@@ -62,10 +56,8 @@ resource "grafana_synthetic_monitoring_check" "http" {
   }
 }
 
-# Grafana-managed rules (label namespace=synthetic_monitoring), sent by the policy in
-# alerting.tf. A check runs every 5 min, so the window holds 3 runs of each probe; more
-# than one failed run in it alerts. The certificate alert is on the two domains only: the
-# pipeline check shares the dashboard's certificate
+# The window holds 3 runs of each probe, and more than one failed run alerts. The certificate
+# alert is on the two domains only: the pipeline check shares the dashboard's certificate
 resource "grafana_synthetic_monitoring_check_alerts" "http" {
   for_each = local.checks
 

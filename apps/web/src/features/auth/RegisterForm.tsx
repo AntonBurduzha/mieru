@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link } from '@tanstack/react-router'
 import { useForm } from 'react-hook-form'
-// zod/mini: the tree-shakable API, so the login page stays within its size budget
+// zod/mini, not zod: the full one would push the page over its size budget
 import * as z from 'zod/mini'
 
 import { FormField } from '@/components/FormField'
@@ -11,8 +11,8 @@ import { Button } from '@/components/ui/button'
 import { showApiError } from './formErrors'
 import { useRegister } from './queries'
 
-// The API checks the email's form and a common password; the length is checked here too, so
-// the most usual mistake shows before a request (conventions.md section 7.3)
+// The API checks the rest; the length is checked here too, so the most usual mistake shows
+// before a request
 const schema = z.object({
   email: z.string().check(z.trim(), z.minLength(1, 'Enter your email')),
   password: z

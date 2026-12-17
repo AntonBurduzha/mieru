@@ -5,16 +5,12 @@ import { countryName } from '@/lib/format'
 import { FILTER_LABELS } from './labels'
 import { type DashboardSearch, FILTER_PARAMS, type FilterParam } from './search'
 
-/** "Source is Google", "Country is Germany". */
 export function filterLabel(property: FilterParam, value: string): string {
   const shown = property === 'country' ? countryName(value) : value
   return `${FILTER_LABELS[property]} is ${shown}`
 }
 
-/**
- * The chip about to go has the focus: hand it to the next chip, else the one before, else the
- * page's heading, so a keyboard user doesn't fall back to the top of the page.
- */
+// The removed chip held focus: without a new target the keyboard falls back to the page's top
 function moveFocusFrom(button: HTMLButtonElement): void {
   const chip = button.closest('li')
   const neighbour = chip?.nextElementSibling ?? chip?.previousElementSibling
@@ -22,7 +18,6 @@ function moveFocusFrom(button: HTMLButtonElement): void {
   target?.focus()
 }
 
-/** One chip per active filter; a chip's × removes its URL param. Nothing without filters. */
 export function FilterBar({
   search,
   onRemove,
@@ -42,7 +37,7 @@ export function FilterBar({
           key={property}
           className="flex max-w-full items-center gap-1 rounded-full border bg-muted/50 py-0.5 pr-0.5 pl-3 text-sm"
         >
-          {/* Visitor text, rendered as text (frontend.md section 8) */}
+          {/* Visitor text is rendered as text, never as HTML */}
           <span className="min-w-0 truncate" title={label}>
             {label}
           </span>

@@ -24,7 +24,7 @@ One repository, three apps, one `docs/` folder. A change that touches the API an
 
 **Public and private.** The repository is public. Everything in it is project material, including the agent setup in `.claude/` and the task specs. Only `docs/learn/`, `.claude/skills/task/lab.md`, `.claude/skills/task/stand.md`, `.claude/agents/lab-writer.md`, `.claude/agents/qa.md`, `.claude/bench/`, `.claude/worktrees/`, `CLAUDE.local.md` and `.claude/settings.local.json` are private and gitignored. Public files never link to private ones.
 
-**Decisions** go in [architecture/decisions.md](architecture/decisions.md), the index, as a row with the next number, and in full (chosen, main alternative, why) at the end of their topic's table in `architecture/decisions/<topic>.md`. Each file in `docs/architecture/` stays under about 250 lines and describes design (what and why); step-by-step how-to goes to `ops/README.md` or to comments in the config. A decision that needs more than a row gets an ADR in `docs/adr/NNNN-<slug>.md` with four parts: Context, Decision, Alternatives, Consequences.
+**Decisions** go in [architecture/decisions.md](architecture/decisions.md), the index, as a row with the next number, and in full (chosen, main alternative, why) at the end of their topic's table in `architecture/decisions/<topic>.md`. Each file in `docs/architecture/` stays under about 250 lines and describes design (what and why); step-by-step how-to goes to `ops/README.md`, not into comments in the config. A decision that needs more than a row gets an ADR in `docs/adr/NNNN-<slug>.md` with four parts: Context, Decision, Alternatives, Consequences.
 
 ---
 
@@ -118,7 +118,7 @@ Task ids (`T01`) and feature ids (`T1`, tracking) are different things: a task b
 - Pydantic models for anything that crosses a boundary (HTTP, a Redis entry, a ClickHouse row). Dataclasses for internal values.
 - Structured logs only: `log.info("batch_inserted", rows=n, ms=t)`. No f-strings in log messages. Never an IP address, a user agent or a request body.
 - A docstring on every public function: one line on what it does, and one on why if that isn't obvious.
-- Comments explain a non-obvious line or a reason. They are written for a public repository.
+- `#` comments follow "Comments" below.
 
 **TypeScript and React** (design: [frontend.md](frontend.md))
 
@@ -131,6 +131,16 @@ Task ids (`T01`) and feature ids (`T1`, tracking) are different things: a task b
 - Schemas (forms, search params) use `zod/mini`, which tree-shakes; the full `zod` alone would push the login page over its budget.
 - Styling with Tailwind classes and the design tokens, never raw colours; `cn()` merges classes.
 - Memoize (`useMemo`, `useCallback`, `memo`) only when the profiler shows a need.
+- No JSDoc by default: names and types say what a component, hook or query is. Comments follow "Comments" below.
+
+**Comments** (all code, tests, scripts and config)
+
+- Few. A comment earns its place only when the line would look wrong without it, or invite a "simpler" rewrite that breaks something: an ordering that matters, a lock, a privacy or timing reason, a library quirk, a limit's reason. Everything else stays out.
+- No comment that repeats a name, a type or the next line, and no section headers.
+- One line where possible. The reason, not the story of how the code got there.
+- No links from code to docs: no doc paths, section numbers, decision numbers or story ids. The docs point at the code, not the other way.
+- Kept as they are: directives (`# syntax=`, `# noqa`, `# type: ignore`, `eslint-disable`, `@ts-expect-error`, `shellcheck`), the shebang, and every setting's comment in `.env.example`.
+- They are written for a public repository.
 
 **Tracker:** plain JavaScript, no dependencies. The budget is 1,024 bytes gzipped, and the build fails above it. Commands: `pnpm --dir apps/tracker build`, `test` (builds, then Playwright; extra arguments go to Playwright, for example `test test/spa.spec.js`), `dev`.
 

@@ -5,12 +5,10 @@ import { countryName } from '@/lib/format'
 import { BREAKDOWN_ROWS, renderDashboard, searchOf } from '@/test/dashboard'
 import type { BreakdownItem, StatsRequest } from '@/test/handlers'
 
-/** A panel: a section named by its name. */
 function findPanel(name: string): Promise<HTMLElement> {
   return screen.findByRole('region', { name })
 }
 
-/** The row buttons inside `container` (a panel or the dialog), in the order they show. */
 function rowButtons(container: HTMLElement): HTMLElement[] {
   return within(container).queryAllByRole('button', { name: /^Add filter: / })
 }
@@ -19,7 +17,6 @@ function showMore(panel: HTMLElement): HTMLElement | null {
   return within(panel).queryByRole('button', { name: 'Show more' })
 }
 
-/** `n` values `<prefix>-001`, `<prefix>-002`…, most first. */
 function many(prefix: string, n: number): BreakdownItem[] {
   return Array.from({ length: n }, (_item, index) => ({
     value: `${prefix}-${String(index + 1).padStart(3, '0')}`,
@@ -27,14 +24,12 @@ function many(prefix: string, n: number): BreakdownItem[] {
   }))
 }
 
-/** The requests for `property` that asked for 100 rows: the dialog's. */
 function dialogRequests(breakdowns: StatsRequest[], property: string): StatsRequest[] {
   return breakdowns.filter(
     (request) => request.query.get('property') === property && request.query.get('limit') === '100',
   )
 }
 
-/** Clicks the panel's "Show more" and returns the dialog it opens, named `title`. */
 async function openDialog(
   user: ReturnType<typeof renderDashboard>['user'],
   panel: HTMLElement,

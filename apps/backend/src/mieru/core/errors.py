@@ -111,7 +111,6 @@ def error_response(
 
 
 async def _app_error(_request: Request, exc: Exception) -> JSONResponse:
-  # For AppError only
   assert isinstance(exc, AppError)
   return error_response(exc.status_code, exc.code, exc.message, exc.details)
 

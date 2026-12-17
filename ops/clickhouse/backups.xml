@@ -1,7 +1,4 @@
-<!-- The local disk ops/backup/backup.sh writes a ClickHouse backup to before the upload,
-     and restore.sh downloads one into. Mounted as config.d/backups.xml by compose.prod.yaml,
-     with the volume clickhouse-backups at /backups. Read at startup: recreate clickhouse
-     after a change. -->
+<!-- Read at startup: recreate clickhouse after a change -->
 <clickhouse>
   <storage_configuration>
     <disks>

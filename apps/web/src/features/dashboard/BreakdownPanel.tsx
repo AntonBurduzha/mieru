@@ -16,15 +16,8 @@ import { StatsProblem } from './StatsProblem'
 import { type Problem, useStatsProblem } from './useStatsProblem'
 
 const METRIC_HEADERS = { visitors: 'Visitors', visits: 'Visits' } as const
-// The skeleton stands in for a short list while the first rows load
 const SKELETON_ROWS = 5
 
-/**
- * One panel under the chart: a section named by the panel, with a tab per property (a heading
- * when it has one), showing the visible tab's top 10 values. The active tab is local state:
- * only it is fetched. A view change keeps the tab's rows, dimmed, until the new ones arrive.
- * "Show more" shows when the tab has more than 10 values.
- */
 export function BreakdownPanel({
   siteId,
   params,
@@ -37,7 +30,6 @@ export function BreakdownPanel({
   params: StatsParams
   timezone: string
   panel: Panel
-  /** "in the last 30 days" */
   periodPhrase: string
   onFilter: (property: FilterParam, value: string) => void
 }) {
@@ -123,7 +115,7 @@ export function BreakdownPanel({
   )
 }
 
-/** The country database's licence (CC BY 4.0) asks for this credit wherever its data shows. */
+// The country database's licence (CC BY 4.0) asks for this credit wherever its data shows
 function GeoCredit() {
   return (
     <p className="mt-auto px-2 text-xs text-muted-foreground">
@@ -140,12 +132,6 @@ function GeoCredit() {
   )
 }
 
-/**
- * The tab's state: "Stats are busy. Retrying…" or the failure with Retry; "No <noun>
- * <periodPhrase>" for an empty tab; otherwise the column headers, then the rows, or a skeleton
- * until the tab's first rows arrive. A failure after a view change shows the failure, never
- * the previous view's rows (`useStatsProblem`).
- */
 function TabRows({
   tab,
   query,
@@ -161,6 +147,7 @@ function TabRows({
 }) {
   const breakdown = query.data
 
+  // Problem first: a failure after a view change must not show the previous view's rows
   if (problem !== null) {
     return <StatsProblem query={query} problem={problem} what={tab.noun} className="h-40" />
   }
@@ -181,10 +168,6 @@ function TabRows({
   )
 }
 
-/**
- * The column headers, then the rows, or a skeleton until they arrive (`items` undefined). The
- * panel and the "Show more" dialog both show their rows through it.
- */
 function BreakdownList({
   property,
   items,
@@ -193,7 +176,6 @@ function BreakdownList({
 }: {
   property: FilterParam
   items: BreakdownItem[] | undefined
-  /** The previous view's rows, dimmed, while the new ones load */
   changing?: boolean
   onFilter: (property: FilterParam, value: string) => void
 }) {
@@ -233,12 +215,7 @@ function BreakdownList({
   )
 }
 
-/**
- * A value as a button that adds its filter (plain text when the value holds ";", which the
- * API's `filters` can't carry), over a bar sized against the largest count, with
- * its count beside it: compact, the exact number in `title`. The count and the column's metric
- * describe the button. Visitor text is rendered as text (frontend.md section 8).
- */
+// Visitor text is rendered as text, never as HTML
 function Row({
   property,
   item,
@@ -255,7 +232,6 @@ function Row({
   const countId = useId()
   const isCountry = property === 'country'
   const shown = isCountry ? countryName(item.value) : item.value
-  // `ZZ` and a malformed code have no flag
   const flag = isCountry ? flagEmoji(item.value) : ''
   const width = largest > 0 ? (item.count / largest) * 100 : 0
   const box = 'relative flex h-8 min-w-0 flex-1 items-center rounded-md px-2 text-left text-sm'
@@ -267,7 +243,6 @@ function Row({
         aria-hidden
       />
       {flag !== '' && (
-        // Decoration: the button's name already says the country
         <span className="relative mr-2 shrink-0" aria-hidden>
           {flag}
         </span>

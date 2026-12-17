@@ -1,19 +1,7 @@
-// Grafana Alloy on the server: host and container metrics and every container's logs of
-// the mieru-prod stack, sent over OTLP to Grafana Cloud (decision 80). The same file runs
-// in the prod stack rehearsed on the Mac, into the local otel-lgtm (ops/README.md section 18).
-//
-// Nothing here reads a request: the logs shipped are the ones Docker keeps, already
-// filtered by Caddy and the apps, less Postgres's lines with row values (loki.process
-// "privacy" below; deployment.md "Privacy in logs").
-//
-// Environment (compose.prod.yaml): MIERU_ENV (prod or rehearsal, the env label on
-// everything), GRAFANA_OTLP_ENDPOINT, GRAFANA_OTLP_INSTANCE_ID. The token is a Compose
-// secret, read from /run/secrets/grafana_cloud_token.
+// Nothing here reads a request: the logs shipped are the ones Docker keeps, already filtered
+// by Caddy and the apps, less Postgres's lines with row values
 
-// ---------- Metrics ----------
-
-// Host metrics. The host's / and /proc are mounted read-only under these paths, and its
-// /sys over the container's own, where cAdvisor reads the cgroups
+// The host's / and /proc are mounted under these paths, and its /sys over the container's own
 prometheus.exporter.unix "host" {
   rootfs_path    = "/rootfs"
   procfs_path    = "/host/proc"
@@ -31,8 +19,6 @@ prometheus.exporter.unix "host" {
   }
 }
 
-// Memory and CPU per container, from the cgroups; needs privileged (decision 80).
-// Of the containers' labels only the Compose project and service are read, not every label
 prometheus.exporter.cadvisor "containers" {
   docker_only                  = true
   enabled_metrics              = ["cpu", "memory"]
@@ -52,7 +38,6 @@ prometheus.scrape "containers" {
   forward_to      = [prometheus.relabel.containers.receiver]
 }
 
-// cAdvisor: only this stack's containers, labelled container="<Compose service>"
 prometheus.relabel "containers" {
   forward_to = [prometheus.relabel.allowlist.receiver]
 
@@ -97,14 +82,11 @@ otelcol.receiver.prometheus "default" {
   }
 }
 
-// ---------- Logs ----------
-
 discovery.docker "containers" {
   host = "unix:///var/run/docker.sock"
 }
 
-// Only this stack's containers, labelled container="<Compose service>". Not alloy's own:
-// each entry it fails to send logs an error, which would be one more entry to send
+// Not alloy's own logs: each entry it fails to send logs an error, one more entry to send
 discovery.relabel "containers" {
   targets = discovery.docker.containers.targets
 
@@ -137,11 +119,9 @@ loki.source.docker "containers" {
   forward_to = [loki.process.privacy.receiver]
 }
 
-// Postgres prints row values in an error's DETAIL line ("Key (domain)=(...) already
-// exists", "Failing row contains (...)") and COPY's data in its CONTEXT line, so neither
-// leaves the server; they stay in `docker logs`. The ERROR and STATEMENT lines go: the
-// app's statements carry $1 placeholders, not values. Redis logs no key or value, and
-// ClickHouse logs to files inside its container, not to Docker (deployment.md "Privacy in logs")
+// Postgres prints row values in an error's DETAIL line and COPY's data in its CONTEXT line:
+// they stay in `docker logs`. ERROR and STATEMENT lines go, the statements carry $1 placeholders.
+// Redis logs no key or value, and ClickHouse logs to files inside its container, not to Docker
 loki.process "privacy" {
   forward_to = [otelcol.receiver.loki.default.receiver]
 
@@ -177,9 +157,6 @@ otelcol.processor.transform "logs" {
   }
 }
 
-// ---------- Out ----------
-
-// Up to 2000 data points or log lines per request, or whatever came in 5 s
 otelcol.processor.batch "default" {
   timeout = "5s"
 

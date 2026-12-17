@@ -28,7 +28,6 @@ from mieru.stats.query_builder import (
 
 # The counts of an empty period: (visitors, pageviews, events) and (visits, bounces, seconds)
 NOTHING = (0, 0, 0)
-# "Current visitors": anyone with an event this recently (D4)
 REALTIME_WINDOW: Final = timedelta(minutes=5)
 
 

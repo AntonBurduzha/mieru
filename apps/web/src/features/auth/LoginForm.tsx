@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link } from '@tanstack/react-router'
 import { useForm } from 'react-hook-form'
-// zod/mini: the tree-shakable API, so the login page stays within its size budget
+// zod/mini, not zod: the full one would push the page over its size budget
 import * as z from 'zod/mini'
 
 import { isApiError } from '@/api/errors'
@@ -20,14 +20,7 @@ const schema = z.object({
 type Values = z.infer<typeof schema>
 const FIELDS = ['email', 'password'] as const
 
-export function LoginForm({
-  verified,
-  onLoggedIn,
-}: {
-  /** Arrived from the verify page: say the email is confirmed. */
-  verified: boolean
-  onLoggedIn: () => void
-}) {
+export function LoginForm({ verified, onLoggedIn }: { verified: boolean; onLoggedIn: () => void }) {
   const login = useLogin()
   const form = useForm<Values>({
     resolver: zodResolver(schema),

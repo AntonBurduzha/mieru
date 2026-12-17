@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-// zod/mini: the tree-shakable API, so the login page stays within its size budget
+// zod/mini, not zod: the full one would push the page over its size budget
 import * as z from 'zod/mini'
 
 import { AuthLayout } from '@/components/AuthLayout'

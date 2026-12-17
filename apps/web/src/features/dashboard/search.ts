@@ -1,14 +1,12 @@
-// zod/mini: the tree-shakable API (conventions.md section 4)
+// zod/mini, not zod: the full one would push the page over its size budget
 import * as z from 'zod/mini'
 
 export const PERIODS = ['today', 'yesterday', '7d', '30d', 'month', '12mo', 'custom'] as const
 export type Period = (typeof PERIODS)[number]
 
-/** The stat cards, in the API's order; the one in `metric` drives the chart. */
 export const METRICS = ['visitors', 'visits', 'pageviews', 'bounce_rate', 'visit_duration'] as const
 export type Metric = (typeof METRICS)[number]
 
-/** The eleven filters, one URL param each, in the order the API's `filters` lists them. */
 export const FILTER_PARAMS = [
   'source',
   'utm_source',
@@ -24,26 +22,23 @@ export const FILTER_PARAMS = [
 ] as const
 export type FilterParam = (typeof FILTER_PARAMS)[number]
 
-/** The view's defaults, which `stripSearchParams` keeps out of the URL. */
 export const SEARCH_DEFAULTS = { period: '30d', metric: 'visitors' } as const
 
-// The API's limits: a custom range is at most 366 days, a filter value at most 2,000 characters,
-// and a date fits ClickHouse's DateTime (api.md, "Stats endpoints")
+// The API's limits: a range of 366 days, a filter value of 2,000 characters
 const MAX_RANGE_DAYS = 366
 const MAX_FILTER_LENGTH = 2000
 const DAY_MS = 86_400_000
 
-/** A real `YYYY-MM-DD` day between 1970 and 2105, as a UTC timestamp; otherwise undefined. */
 function dayOf(value: string | undefined): number | undefined {
   if (value === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
   const time = Date.parse(`${value}T00:00:00Z`)
   // Date.parse rolls February 30 into March; a real day prints back as itself
   if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== value) return undefined
+  // The API takes only dates that fit ClickHouse's DateTime
   const year = Number(value.slice(0, 4))
   return year >= 1970 && year <= 2105 ? time : undefined
 }
 
-/** Days in the range from `from` to `to`, both counted. */
 export function rangeDays(from: string, to: string): number {
   const start = dayOf(from)
   const end = dayOf(to)
@@ -104,16 +99,11 @@ export type DashboardSearch = {
   metric: Metric
 } & Partial<Record<FilterParam, string>>
 
-/**
- * The search params of `/sites/$siteId`. A bad value falls back to its default, so an edited
- * or old link never breaks the page. `from` and `to` come only with a custom range, and a
- * broken range (a date missing, `from` after `to`, over 366 days) is the last 30 days.
- */
+// A bad value falls back to its default, so an edited or old link never breaks the page
 export const dashboardSearch = z.pipe(
   fields,
   z.transform((raw): DashboardSearch => {
-    // Every key is written, a dropped one as undefined: the router lays this search over the
-    // URL's raw params, so a key left out would bring the raw value back
+    // Every key is written, even as undefined: the router lays this over the URL's raw params
     const custom = raw.period === 'custom' && isValidRange(raw.from, raw.to)
     const search: DashboardSearch = {
       period:
@@ -129,7 +119,6 @@ export const dashboardSearch = z.pipe(
   }),
 )
 
-/** The API's `filters` (`source==Google;country==DE`), in FILTER_PARAMS order; none without filters. */
 export function toApiFilters(search: DashboardSearch): string | undefined {
   const parts = FILTER_PARAMS.flatMap((param) => {
     const value = search[param]
@@ -138,7 +127,6 @@ export function toApiFilters(search: DashboardSearch): string | undefined {
   return parts.length > 0 ? parts.join(';') : undefined
 }
 
-/** The parameters every stats request of the view shares. The chart metric is not one of them. */
 export interface StatsParams {
   period: Period
   from?: string
@@ -157,7 +145,6 @@ export function statsParams(search: DashboardSearch): StatsParams {
   return params
 }
 
-/** The view with `property` filtered to `value` (replacing any value it had). */
 export function withFilter(
   search: DashboardSearch,
   property: FilterParam,
@@ -166,7 +153,6 @@ export function withFilter(
   return { ...search, [property]: value }
 }
 
-/** The view without the filter on `property`. */
 export function withoutFilter(search: DashboardSearch, property: FilterParam): DashboardSearch {
   const next = { ...search }
   // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- property is one of FILTER_PARAMS

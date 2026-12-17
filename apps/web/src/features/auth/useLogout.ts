@@ -1,17 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-// Here, not in queries.ts: queries.ts is in the entry chunk (the guard reads meQuery), and
-// only the logged-in pages, which load lazily, need sonner
+// Here, not in queries.ts: that one is in the entry chunk, and only the lazy pages need sonner
 import { toast } from 'sonner'
 
 import { api } from '@/api/client'
 
 import { formMessage } from './formErrors'
 
-/**
- * Logs out, empties the cache so nothing of the user stays, and goes to /login. A failure
- * says so: the session is still open, which matters most on a shared computer.
- */
+// Nothing of the user stays cached; a failure says so, since the session is still open
 export function useLogout() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()

@@ -72,7 +72,6 @@ describe('the stat cards', () => {
     await waitFor(() => {
       expect(lastCells(shown)).toEqual(['40', '21', '88'])
     })
-    // The points already carry all five metrics: a card click asks for nothing new
     expect(aggregates).toHaveLength(requests.aggregates)
     expect(timeseries).toHaveLength(requests.timeseries)
   })
@@ -83,7 +82,6 @@ describe('the stat cards', () => {
     const retry = await screen.findByRole('button', { name: 'Retry' })
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
     expect(screen.queryByText('845')).not.toBeInTheDocument()
-    // The chart still works
     const table = await showTable(user)
     await waitFor(() => {
       expect(lastCells(table)).toEqual(['12', '7', '30'])
@@ -112,7 +110,6 @@ describe('the stat cards', () => {
       vi.useFakeTimers({ shouldAdvanceTime: true })
       const { user } = renderDashboard('/sites/1', { totals: TOTALS })
       expect(await within(await findCard('visitors')).findByText('845')).toBeInTheDocument()
-      // From now on every aggregate answers 503, half a second after it is asked
       server.use(
         http.get('/api/v1/sites/:siteId/stats/aggregate', async () => {
           await delay(500)

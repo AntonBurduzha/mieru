@@ -8,7 +8,6 @@ import themeInit from '../../public/theme-init.js?raw'
 
 const html = document.documentElement
 
-/** Runs public/theme-init.js as index.html's <head> does on a page load. */
 function runThemeInit(): void {
   const script = document.createElement('script')
   script.textContent = themeInit

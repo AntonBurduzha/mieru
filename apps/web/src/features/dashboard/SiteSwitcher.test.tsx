@@ -12,7 +12,6 @@ const SITES = [
   makeSite({ id: 3, domain: 'gamma.example' }),
 ]
 
-/** Opens the switcher on the dashboard of beta.example and returns its menu. */
 async function openSwitcher() {
   const view = renderDashboard('/sites/2', { sites: SITES })
   await screen.findByRole('heading', { level: 1, name: 'beta.example' })
@@ -21,14 +20,12 @@ async function openSwitcher() {
   return { ...view, menu }
 }
 
-/** The link that holds a site's domain in the menu. */
 function linkTo(menu: HTMLElement, domain: string): HTMLAnchorElement {
   const link = within(menu).getByText(domain).closest('a')
   if (!link) throw new Error(`no link holds ${domain}`)
   return link
 }
 
-/** The current site is marked as such: aria-current on its link, or its item checked. */
 function isMarked(link: HTMLElement): boolean {
   const item = link.closest('[role^="menuitem"]') ?? link
   return (
@@ -70,7 +67,6 @@ describe('the site switcher', () => {
     const { user } = renderDashboard('/sites/2', { sites: SITES })
     // beta.example's numbers are on screen; the open menu would hide them from queries
     expect(await within(await findCard('visitors')).findByText('845')).toBeInTheDocument()
-    // gamma.example's numbers never arrive
     server.use(
       http.get('/api/v1/sites/3/stats/aggregate', async () => {
         await delay('infinite')

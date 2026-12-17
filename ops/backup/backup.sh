@@ -1,30 +1,6 @@
 #!/usr/bin/env bash
-# Backs up Postgres or ClickHouse to Cloudflare R2, encrypted on the server with rclone crypt,
-# then prunes the backups past their retention (docs/architecture/deployment.md "Backups and
-# restore"). Run from the repo root; on the server the systemd timers run it as deploy:
-#
-#   ops/backup/backup.sh postgres|clickhouse [--project <name>] [--env-file <file>]
-#
-# Needs R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and BACKUP_PASSPHRASE in
-# the environment (systemd reads them from /srv/mieru/.env). BACKUP_REMOTE, a local folder,
-# takes R2's place for the test.
-#
-# In the bucket, <stamp> is the run's UTC time, YYYYMMDDTHHMMSSZ:
-#   postgres/<stamp>.dump      pg_dump -Fc of mieru, streamed into the upload
-#   clickhouse/<stamp>/...     the files of BACKUP DATABASE mieru
-#   <kind>/<stamp>.counts      the manifest: <table>\t<rows> per table, sorted by table.
-#                              The counts are read from the uploaded backup, and the
-#                              manifest is written last: a backup without one is incomplete
-#
-# With BACKUP_METRICS_DIR set (the systemd unit sets /var/lib/mieru/metrics), a complete
-# upload then writes $BACKUP_METRICS_DIR/backup_<kind>.prom, replaced atomically:
-#   mieru_backup_last_success_timestamp_seconds{kind="<kind>"} <unix seconds>
-# A failed run leaves that file as it was.
-#
-# Exit 0: uploaded, then pruned. Last line:
-#   backup: <kind> <stamp> uploaded: <n> tables, <rows> rows, <bytes> bytes; pruned <k>
-# Exit 1: a step failed. Its partial objects are removed, and nothing is pruned.
-# Exit 2: a usage error or a missing variable; nothing was done.
+# The counts are read from the uploaded backup, and the manifest is written last: a backup
+# without one is incomplete
 set -euo pipefail
 
 readonly SCRIPT_NAME=backup
@@ -63,12 +39,8 @@ parse_args() {
   done
 }
 
-# The manifest's totals: tables and rows
 count_tables() { grep -c . <<<"$COUNTS" || true; }
 count_rows() { awk -F '\t' '{ sum += $2 } END { printf "%d\n", sum }' <<<"$COUNTS"; }
-
-# ---------------------------------------------------------------------------------------
-# Postgres
 
 # Rows per table in a dump: pg_restore prints each table's data as a COPY block, one line a
 # row (COPY's text format escapes newlines), ended by \.
@@ -94,10 +66,6 @@ backup_postgres() {
   BYTES=$(rclone_bytes "b:postgres" --include "/$STAMP.dump")
 }
 
-# ---------------------------------------------------------------------------------------
-# ClickHouse
-
-# The temporary database the counts are read from
 counts_db() { printf 'backup_counts_%s\n' "$STAMP"; }
 
 backup_clickhouse() {
@@ -122,18 +90,14 @@ backup_clickhouse() {
   compose exec -T clickhouse rm -rf "/backups/$dir" </dev/null
 }
 
-# ---------------------------------------------------------------------------------------
-# Manifest, retention, failure
-
 write_manifest() {
   STEP="write $KIND/$STAMP.counts"
   [[ -n $COUNTS ]] || die "$KIND $STAMP: no tables counted"
   printf '%s\n' "$COUNTS" | rclone_b rcat "b:$KIND/$STAMP.counts"
 }
 
-# The last-success metric, for Alloy's textfile collector: written once the backup is
-# complete, and only when BACKUP_METRICS_DIR is set. A temp file in the same folder, then mv,
-# so the collector never reads half a file; its name doesn't end in .prom, so it is never read
+# A temp file in the same folder, then mv, so the collector never reads half a file; its name
+# doesn't end in .prom, so it is never read
 write_metric() {
   [[ -n ${BACKUP_METRICS_DIR:-} ]] || return 0
   local file=$BACKUP_METRICS_DIR/backup_$KIND.prom tmp
@@ -148,8 +112,7 @@ write_metric() {
   die "cannot write $file"
 }
 
-# Removes the backups of this kind whose stamp is older than the retention, complete or not.
-# The stamps decide, not the objects' times
+# Complete or not: the stamps decide, not the objects' times
 prune() {
   local days=$1 cutoff stamps stamp filters=()
   STEP="prune $KIND"
@@ -164,8 +127,7 @@ prune() {
   rclone_b delete --rmdirs "b:$KIND" "${filters[@]}" </dev/null
 }
 
-# On a failed run: the partial objects go, and nothing is pruned. Best effort: each undo
-# step may find nothing to remove
+# Best effort: each undo step may find nothing to remove
 undo() {
   if [[ $KIND == postgres ]]; then
     rclone_b deletefile "b:postgres/$STAMP.dump" </dev/null >/dev/null 2>&1 || true
