@@ -14,6 +14,9 @@ Group=deploy
 WorkingDirectory=/srv/mieru
 # The R2 keys and BACKUP_PASSPHRASE, beside compose.prod.yaml's variables (ops/server.env.example)
 EnvironmentFile=/srv/mieru/.env
+# Where a successful run writes backup_%i.prom for Alloy's textfile collector (bootstrap.sh
+# creates it)
+Environment=BACKUP_METRICS_DIR=/var/lib/mieru/metrics
 ExecStart=/srv/mieru/ops/backup/backup.sh %i
 # A night's backup takes minutes; past this it is stuck
 TimeoutStartSec=3h

@@ -5,7 +5,8 @@
 #
 #   ops/backup/backup.test.sh      needs Docker; runs from any directory
 #
-# Prints one `ok - criterion <n>: ...` line per check.
+# Prints one `ok - criterion <n>: ...` line per check; T24's criteria are numbers, and the
+# last-success metric's checks (docs/tasks/T25-server-monitoring.md criterion 4) are T25-4.
 # Exit 0: every check passed. Exit 1: a check failed. Exit 2: the fixture couldn't be set up.
 # On exit it removes the project's containers and volumes (`down -v`) and the temporary folder.
 #
@@ -39,6 +40,8 @@ R2_ACCESS_KEY_ID=bt-access-key-$RANDOM$RANDOM
 R2_SECRET_ACCESS_KEY=bt-secret-key-$RANDOM$RANDOM
 BACKUP_PASSPHRASE=bt-passphrase-$RANDOM$RANDOM
 export R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY BACKUP_PASSPHRASE
+# The runs write the last-success metric only where a check sets this for them (T25)
+unset BACKUP_METRICS_DIR
 
 # Docker Desktop shares the temporary folders of macOS, so the containers see this folder
 WORK=$(mktemp -d)
@@ -472,6 +475,106 @@ check_failed_upload() {
 }
 
 # ---------------------------------------------------------------------------------------
+# T25 criterion 4: the last-success metric, $BACKUP_METRICS_DIR/backup_<kind>.prom
+
+readonly METRIC=mieru_backup_last_success_timestamp_seconds
+
+# Runs backup.sh <kind> against a remote with BACKUP_METRICS_DIR=<dir>, as run_backup does
+run_backup_metrics() {
+  local remote=$1 kind=$2 dir=$3
+  BACKUP_METRICS_DIR=$dir run_backup "$remote" "$kind"
+}
+
+# The files of a folder, sorted, one a line
+dir_files() { (cd "$1" && find . -type f | sed 's|^\./||' | LC_ALL=C sort); }
+
+# <dir>/backup_<kind>.prom holds one sample, the metric for <kind>, with a value from
+# <before> to <after> (epoch seconds); its other lines are comments or blank
+expect_metric() {
+  local dir=$1 kind=$2 before=$3 after=$4 file samples value
+  file=$dir/backup_$kind.prom
+  [[ -f $file ]] || fail "no $file after a successful $kind backup; $dir holds: $(dir_files "$dir" | tr '\n' ' ')"
+  samples=$(grep -vE '^[[:space:]]*(#|$)' "$file" || true)
+  [[ $samples =~ ^$METRIC\{kind=\"$kind\"\}\ ([0-9]+)$ ]] ||
+    fail "$file holds '$samples', want one line '$METRIC{kind=\"$kind\"} <unix seconds>'"
+  value=${BASH_REMATCH[1]}
+  [[ $value -ge $before && $value -le $after ]] ||
+    fail "$file says $value, not a time of this run ($before to $after)"
+}
+
+check_metric_written() {
+  local dir=$WORK/metrics remote=$WORK/remote-metrics before after files
+  mkdir -p "$dir" "$remote"
+
+  start T25-4 'with BACKUP_METRICS_DIR, a postgres backup writes backup_postgres.prom with its run time'
+  before=$(date +%s)
+  run_backup_metrics "$remote" postgres "$dir"
+  after=$(date +%s)
+  expect_uploaded postgres "$PG_TABLES" "$PG_ROWS" "$(stamp_of "$before")" "$(stamp_of "$after")"
+  expect_metric "$dir" postgres "$before" "$after"
+  pass
+
+  start T25-4 'a clickhouse backup writes backup_clickhouse.prom, leaves the postgres file, and no temp file stays'
+  cp "$dir/backup_postgres.prom" "$WORK/backup_postgres.prom.before"
+  before=$(date +%s)
+  run_backup_metrics "$remote" clickhouse "$dir"
+  after=$(date +%s)
+  expect_uploaded clickhouse "$CH_TABLES" "$CH_ROWS" "$(stamp_of "$before")" "$(stamp_of "$after")"
+  expect_metric "$dir" clickhouse "$before" "$after"
+  cmp -s "$dir/backup_postgres.prom" "$WORK/backup_postgres.prom.before" ||
+    fail "the clickhouse run changed backup_postgres.prom"
+  files=$(dir_files "$dir")
+  [[ $files == $'backup_clickhouse.prom\nbackup_postgres.prom' ]] ||
+    fail "$dir holds '$(tr '\n' ' ' <<<"$files")', want only backup_clickhouse.prom and backup_postgres.prom"
+  pass
+}
+
+check_metric_kept_on_failure() {
+  local dir=$WORK/metrics-failed earlier
+  earlier="# an earlier run's file
+$METRIC{kind=\"postgres\"} 1700000000"
+  mkdir -p "$dir"
+  printf '%s\n' "$earlier" >"$dir/backup_postgres.prom"
+  cp "$dir/backup_postgres.prom" "$WORK/metrics-failed.before"
+  # As check_failed_upload does: a directory wherever the dump of a run starting in the next
+  # 5 minutes would go, so the upload fails
+  # shellcheck disable=SC2016
+  raw 'for i in $(seq -2 300); do
+         s=$(date -u -d "@$(($1 + i))" +%Y%m%dT%H%M%SZ)
+         mkdir -p "/w/remote-broken-metrics/postgres/$s.dump" "/w/remote-broken-metrics/postgres/$s.dump.bin"
+       done' "$(date +%s)" || die "cannot block the dump paths of remote-broken-metrics"
+
+  start T25-4 'a failed upload leaves an earlier backup_postgres.prom as it was, and writes no other file'
+  run_backup_metrics "$WORK/remote-broken-metrics" postgres "$dir"
+  [[ $STATUS -eq 1 ]] || fail_run "backup.sh postgres exited $STATUS, want 1"
+  cmp -s "$dir/backup_postgres.prom" "$WORK/metrics-failed.before" ||
+    fail "backup_postgres.prom changed: '$(cat "$dir/backup_postgres.prom" 2>/dev/null || printf '<missing>')'"
+  [[ $(dir_files "$dir") == backup_postgres.prom ]] ||
+    fail "$dir holds '$(dir_files "$dir" | tr '\n' ' ')', want only backup_postgres.prom"
+  pass
+}
+
+check_no_metrics_dir() {
+  local marker=$WORK/no-metrics.marker before after found
+  mkdir -p "$WORK/remote-no-metrics"
+  touch "$marker"
+
+  start T25-4 'without BACKUP_METRICS_DIR, a successful backup writes no .prom file'
+  before=$(now_stamp)
+  run_backup "$WORK/remote-no-metrics" postgres
+  after=$(now_stamp)
+  expect_uploaded postgres "$PG_TABLES" "$PG_ROWS" "$before" "$after"
+  # Where a default could land: the test's folder, the repo the script runs from, the unit's
+  # folder on a server
+  found=$(
+    find "$WORK" . /var/lib/mieru/metrics \( -name node_modules -o -name .git -o -name .venv \) -prune \
+      -o -name '*.prom' -newer "$marker" -print 2>/dev/null || true
+  )
+  [[ -z $found ]] || fail "a run without BACKUP_METRICS_DIR wrote: $(tr '\n' ' ' <<<"$found")"
+  pass
+}
+
+# ---------------------------------------------------------------------------------------
 # Criteria 4 and 5
 
 # The latest stamps of the remote, the newest of each kind with a manifest
@@ -782,6 +885,11 @@ main() {
   check_clickhouse_backup
   check_retention
   check_failed_upload
+  # T25 criterion 4, each on a remote of its own: the remote criteria 4 and 5 restore from
+  # keeps only the backups above
+  check_metric_written
+  check_metric_kept_on_failure
+  check_no_metrics_dir
   # Criteria 4 and 5 before criterion 6, so that check covers their output too
   check_restore
   check_restore_refusals

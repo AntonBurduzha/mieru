@@ -44,6 +44,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/health/pipeline': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Pipeline
+     * @description The stream's length and its oldest entry's age; 503 when that age passes 30 s or Redis
+     *     doesn't answer. Apart from /health/ready, so a writer that is behind never fails a deploy
+     */
+    get: operations['pipeline_health_pipeline_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/version': {
     parameters: {
       query?: never
@@ -432,6 +453,24 @@ export interface components {
       /** Role */
       role: string
     }
+    /**
+     * PipelineHealth
+     * @description The stream between ingest and the writer: its length and the age of its oldest entry.
+     *
+     *     `status` is `behind` when the oldest entry is older than PIPELINE_MAX_AGE_S, and `error`,
+     *     with both numbers null, when Redis doesn't answer.
+     */
+    PipelineHealth: {
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'ok' | 'behind' | 'error'
+      /** Stream Length */
+      stream_length: number | null
+      /** Oldest Age S */
+      oldest_age_s: number | null
+    }
     /** RealtimeOut */
     RealtimeOut: {
       /** Visitors */
@@ -593,6 +632,35 @@ export interface operations {
           'application/json': {
             [key: string]: 'ok' | 'error'
           }
+        }
+      }
+    }
+  }
+  pipeline_health_pipeline_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PipelineHealth']
+        }
+      }
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PipelineHealth']
         }
       }
     }

@@ -54,6 +54,18 @@ services:
       retries: 20
       start_period: 10s
 
+  # Grafana, Prometheus, Loki and an OTLP receiver in one image: where the rehearsed prod
+  # stack's alloy sends (ops/README.md "Monitoring"). Only with --profile observability, so a
+  # plain `docker compose up -d` doesn't start it. Its data is gone when it is removed
+  lgtm:
+    image: grafana/otel-lgtm:0.43.0
+    profiles: [observability]
+    ports:
+      # Grafana (admin/admin); 3000 is the web app's dev server
+      - "127.0.0.1:3001:3000"
+      # OTLP over HTTP
+      - "127.0.0.1:4318:4318"
+
 volumes:
   postgres-data:
   redis-data:

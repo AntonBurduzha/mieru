@@ -7,11 +7,11 @@ mieru/
 ├── CLAUDE.md                 # context for Claude Code (public)
 ├── CLAUDE.local.md           # the developer's private notes for Claude (gitignored)
 ├── README.md
-├── compose.yaml              # local dev: postgres, redis, clickhouse
-├── compose.prod.yaml         # the server: caddy, apps, databases
+├── compose.yaml              # local dev: postgres, redis, clickhouse; lgtm (Grafana for the rehearsal) with --profile observability
+├── compose.prod.yaml         # the server: caddy, apps, databases, alloy
 ├── .env.example              # every backend setting, with a comment
 ├── .github/
-│   ├── workflows/ci.yml      # lint, types, tests; image push and deploy on main
+│   ├── workflows/ci.yml      # lint, types, tests, backups, the monitoring config; image push and deploy on main
 │   ├── workflows/deploy.yml  # SSH to the server and run ops/deploy.sh; by hand for a rollback
 │   └── pull_request_template.md
 ├── .claude/                  # shared Claude Code setup (public, except the private files of conventions section 1)
@@ -37,6 +37,8 @@ mieru/
 │   ├── README.md             # runbook: a fresh server to a running stack
 │   ├── clickhouse/           # low-memory.xml, users.xml, backups.xml (the local disk `backups` at /backups)
 │   ├── caddy/                # Caddyfile: both sites, TLS, routing, headers, log filters
+│   ├── alloy/                # config.alloy: host and container metrics and logs to Grafana Cloud over OTLP; rehearsal.token, a dummy for the Mac
+│   ├── grafana/              # Terraform for the Grafana Cloud stack: contact point, policy, checks, rules, the Server dashboard; tf.sh runs the pinned image
 │   ├── rehearsal.env         # dummy values for running compose.prod.yaml on a Mac
 │   ├── server.env.example    # names of the variables in the server's .env
 │   ├── bootstrap.sh          # fresh Ubuntu server, ready for deploys: Docker with log caps, swap, deploy user, backup timers

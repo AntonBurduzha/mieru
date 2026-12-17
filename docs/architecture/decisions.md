@@ -87,3 +87,5 @@ A new decision gets the next number: a row here and the full row at the end of i
 | 77 | How backups leave the server | Encrypted on the server with rclone `crypt` into one R2 bucket, by two systemd timers; provider disk backups off | [deployment](decisions/deployment.md) |
 | 78 | Restore drill | On the Mac, into empty volumes, with row counts checked against each backup's manifest | [deployment](decisions/deployment.md) |
 | 79 | Server size | Hetzner CX23, 2 vCPU / 4 GB: limits from a measurement, 2 GB of swap, log caps, old images pruned at each deploy | [deployment](decisions/deployment.md) |
+| 80 | Monitoring stack | Grafana Cloud's free tier, fed by one privileged Alloy container over OTLP, configured with Terraform | [deployment](decisions/deployment.md) |
+| 81 | Where the stream's health is read | `/health/pipeline` on the api, beside `/health/ready`: 503 past 30 s or with Redis down, so a writer that is behind never fails a deploy | [deployment](decisions/deployment.md) |

@@ -170,6 +170,46 @@ services:
     mem_limit: 2304m
     restart: unless-stopped
 
+  # Host and container metrics and every container's logs, over OTLP to Grafana Cloud
+  # (decision 80, ops/alloy/config.alloy). deploy.sh doesn't restart it: a change to it or
+  # its config is applied by hand (ops/README.md section 11)
+  alloy:
+    image: grafana/alloy:v1.23.0
+    # cAdvisor reads every container's cgroups: privileged, and root, the image's default.
+    # With the Docker socket that is root on the host; decision 80 records the cost
+    privileged: true
+    user: root
+    # The instance label on the host metrics: the container id would change at each recreate
+    hostname: ${MIERU_DOMAIN:?}
+    environment:
+      MIERU_ENV: ${MIERU_ENV:-prod}
+      # Not :? like the others: deploy.sh and the backup timers run Compose with the same
+      # .env, and a missing Grafana value must stop only alloy (its no-data alert fires)
+      GRAFANA_OTLP_ENDPOINT: ${GRAFANA_OTLP_ENDPOINT:-}
+      GRAFANA_OTLP_INSTANCE_ID: ${GRAFANA_OTLP_INSTANCE_ID:-}
+    secrets: [grafana_cloud_token]
+    volumes:
+      # The directory, not the file, as for caddy
+      - ./ops/alloy:/etc/alloy:ro
+      - /:/rootfs:ro
+      - /proc:/host/proc:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      # Read-only stops a write to the socket file, not the API calls through it
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # With Docker's containerd image store (driver overlayfs, a fresh Docker 29 Engine)
+      # cAdvisor's docker factory reads each container's rootfs through containerd; without
+      # this socket it fails to register and no container series leave Alloy. Root on the
+      # host, like the Docker socket
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
+      # backup.sh's last-success files; the rehearsal sets a folder of its own
+      - ${MIERU_METRICS_DIR:-/var/lib/mieru/metrics}:/var/lib/mieru/metrics:ro
+      # Where each container's log was read up to: a recreate doesn't send them again
+      - alloy-data:/var/lib/alloy/data
+    networks: [edge]
+    mem_limit: 320m
+    restart: unless-stopped
+
 networks:
   edge: {}
   internal:
@@ -182,3 +222,11 @@ volumes:
   clickhouse-backups: {}
   caddy-data: {}
   caddy-config: {}
+  alloy-data: {}
+
+secrets:
+  # The Grafana Cloud access policy token, mode 600, never a .env line (ops/README.md "Monitoring").
+  # The file must exist, or a full `up` stops here and leaves the services after alloy
+  # Created: bootstrap.sh leaves an empty one, which stops only alloy
+  grafana_cloud_token:
+    file: ${GRAFANA_CLOUD_TOKEN_FILE:-./secrets/grafana-cloud-token}

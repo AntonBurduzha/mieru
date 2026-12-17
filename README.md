@@ -34,7 +34,7 @@ uv run python -m mieru.tools.create_site --org-name Me --domain example.com --ti
 
 ## Production stack, rehearsed locally
 
-`compose.prod.yaml` is the stack the server runs: Caddy with TLS in front of two ingest replicas, the api, the writer, the worker, Postgres, Redis and ClickHouse. On a Mac it runs on `localhost`, where Caddy signs its own certificates (ports 80 and 443 must be free):
+`compose.prod.yaml` is the stack the server runs: Caddy with TLS in front of two ingest replicas, the api, the writer, the worker, Postgres, Redis and ClickHouse, with Alloy sending its metrics and logs. On a Mac it runs on `localhost`, where Caddy signs its own certificates (ports 80 and 443 must be free):
 
 ```bash
 ops/fetch-geoip.sh                      # the image carries the country database
@@ -68,6 +68,8 @@ prod exec clickhouse sh -c 'clickhouse-client -u mieru --password "$CLICKHOUSE_P
 ops/drills/deploy-under-traffic.sh --local      # a rolling restart under traffic: PASS, nothing lost
 prod down                                       # keeps the volumes; prod down -v deletes them
 ```
+
+`prod up -d --wait` starts `alloy` too, which sends the stack's metrics and logs to a local Grafana when one runs: `docker compose --profile observability up -d lgtm`, then `http://localhost:3001` (admin/admin). Without it, Alloy only logs failed sends. What to look for is in [ops/README.md](ops/README.md) section 18, "Monitoring".
 
 ## Layout
 

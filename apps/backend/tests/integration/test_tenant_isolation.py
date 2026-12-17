@@ -36,6 +36,7 @@ pytestmark = pytest.mark.integration
 PUBLIC_PATHS = {
   "/health",
   "/health/ready",
+  "/health/pipeline",
   "/api/v1/version",
   "/api/v1/openapi.json",
   "/api/v1/docs",
