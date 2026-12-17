@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Tests install-web inside its image, against temporary folders, run the way ops/deploy.sh
-# runs it. Stops with a message at the first failure.
-#
-#   apps/web/deploy/install.test.sh <image>      for example mieru-web:ci
-#
 # Works with the bash 3.2 of macOS and with GNU or BSD date, find and touch. Files are aged
 # with `touch -t`, because BSD touch has no `-d @<epoch>`.
 set -euo pipefail
@@ -23,7 +18,7 @@ pass() { printf 'ok: %s\n' "$CASE"; }
 
 new_target() { mktemp -d "$WORK/target.XXXXXX"; }
 
-# Runs install-web on a target with the given arguments. Sets OUT (stdout) and STATUS
+# As ops/deploy.sh runs it. Sets OUT (stdout) and STATUS
 OUT=
 STATUS=0
 run_install() {
@@ -55,7 +50,6 @@ stamp_days_ago() {
   date -u -d "@$epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$epoch" +%Y%m%d%H%M.%S
 }
 
-# Sets the mtime of each path, and of everything under it, to $1 days ago
 age() {
   local days=$1 stamp
   shift
@@ -63,7 +57,6 @@ age() {
   find "$@" -exec env TZ=UTC0 touch -h -t "$stamp" {} +
 }
 
-# What a target holds: each path with its symlink target or its checksum, sorted
 snapshot() {
   (
     cd "$1"
@@ -100,7 +93,6 @@ expect_shipped_assets() {
   done
 }
 
-# What the image ships: its assets, and the files outside assets/ that make a release
 listing=$(docker run --rm --entrypoint ls "$IMAGE" -1 /web/assets) ||
   { printf 'install.test.sh: cannot list /web/assets in %s; is the image built?\n' "$IMAGE" >&2; exit 1; }
 ASSETS=()
@@ -114,7 +106,6 @@ RELEASE_FILES=$(docker run --rm --entrypoint sh "$IMAGE" -c \
   'cd /web && find . -path ./assets -prune -o -type f -print' | LC_ALL=C sort)
 readonly RELEASE_FILES
 
-# ---------------------------------------------------------------------------------------
 start 'a first install copies the assets and the release, and points current at it'
 t=$(new_target)
 install_ok "$t" r1
@@ -134,7 +125,6 @@ expect_current "$t" r1
 expect_no_temp_files "$t"
 pass
 
-# ---------------------------------------------------------------------------------------
 start 'a second run with the same id changes nothing'
 before=$(snapshot "$t")
 install_ok "$t" r1
@@ -144,7 +134,6 @@ expect_current "$t" r1
 expect_no_temp_files "$t"
 pass
 
-# ---------------------------------------------------------------------------------------
 start 'an asset already there is never overwritten'
 t=$(new_target)
 mkdir "$t/assets"
@@ -158,7 +147,6 @@ expect_current "$t" r1
 expect_no_temp_files "$t"
 pass
 
-# ---------------------------------------------------------------------------------------
 start "an older release's assets and release survive the next install"
 t=$(new_target)
 install_ok "$t" r1
@@ -176,7 +164,6 @@ expect_current "$t" r2
 expect_no_temp_files "$t"
 pass
 
-# ---------------------------------------------------------------------------------------
 start 'assets over 30 days old are pruned, except the ones this release ships'
 t=$(new_target)
 install_ok "$t" r1
@@ -193,7 +180,6 @@ expect_current "$t" r2
 expect_no_temp_files "$t"
 pass
 
-# ---------------------------------------------------------------------------------------
 start "releases over 30 days old are pruned, except the one current names"
 t=$(new_target)
 install_ok "$t" r1
@@ -210,7 +196,6 @@ expect_shipped_assets "$t"
 expect_no_temp_files "$t"
 pass
 
-# ---------------------------------------------------------------------------------------
 start 'an id of 64 characters is accepted'
 t=$(new_target)
 long_id=a$(printf '%063d' 0)
@@ -219,7 +204,6 @@ expect_out "web: $long_id is current; $N new assets, 0 kept, 0 pruned"
 expect_current "$t" "$long_id"
 pass
 
-# ---------------------------------------------------------------------------------------
 start 'a bad id exits 2 and changes nothing'
 t=$(new_target)
 install_ok "$t" r1

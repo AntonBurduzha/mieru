@@ -44,7 +44,6 @@ fi
 passed=0
 failed=0
 
-# The line a passing step prints after its name: the count of tests, or the tool's verdict.
 summary() {
   case $1 in
     pytest) grep -E '[0-9]+ (passed|failed|errors?|deselected)' "$2" | tail -n 1 | sed -E 's/^=+ //; s/ =+$//' ;;

@@ -1,7 +1,5 @@
 # syntax=docker/dockerfile:1
-# The dashboard's built files and the script that installs them on the server
-# (frontend.md section 3). No server runs from it: ops/deploy.sh runs it once per deploy.
-# Build context: the repo root, as for apps/backend/Dockerfile.
+# No server runs from this image: ops/deploy.sh runs it once per deploy to install the files
 
 FROM node:24-slim AS build
 RUN npm install --global pnpm@12.11.2

@@ -1,7 +1,6 @@
 name: mieru-prod
 
-# Shared by ingest-1, ingest-2, api, writer and worker. Every setting is listed here on
-# purpose: no env_file, so nothing on the server can override the image's GIT_SHA.
+# Every setting listed here, no env_file: nothing on the server can override the image's GIT_SHA
 x-app: &app
   image: ghcr.io/antonburduzha/mieru-app:${MIERU_TAG:?set MIERU_TAG to an image tag}
   environment:
@@ -35,7 +34,6 @@ services:
       # Certificates, ACME account and the local CA: must survive a recreate
       - caddy-data:/data
       - caddy-config:/config
-      # The web app's files: deploy.sh installs each release there, and Caddy only reads them.
       # The directory, so a new release needs no restart; current is a relative link inside it
       - ${MIERU_WEB_DIR:-/opt/mieru/web}:/srv/web:ro
     healthcheck:
@@ -120,7 +118,7 @@ services:
       timeout: 3s
       retries: 10
     networks: [internal]
-    # Measured at 44 MiB on the old server; the default shared_buffers (128 MB) fits (decision 79)
+    # Measured at 44 MiB on the old server; the default shared_buffers (128 MB) fits
     mem_limit: 256m
     restart: unless-stopped
 
@@ -170,13 +168,10 @@ services:
     mem_limit: 2304m
     restart: unless-stopped
 
-  # Host and container metrics and every container's logs, over OTLP to Grafana Cloud
-  # (decision 80, ops/alloy/config.alloy). deploy.sh doesn't restart it: a change to it or
-  # its config is applied by hand (ops/README.md section 11)
+  # deploy.sh doesn't restart it: a change to it or its config is applied by hand
   alloy:
     image: grafana/alloy:v1.23.0
-    # cAdvisor reads every container's cgroups: privileged, and root, the image's default.
-    # With the Docker socket that is root on the host; decision 80 records the cost
+    # cAdvisor reads every container's cgroups; with the Docker socket this is root on the host
     privileged: true
     user: root
     # The instance label on the host metrics: the container id would change at each recreate
@@ -197,10 +192,8 @@ services:
       - /var/lib/docker:/var/lib/docker:ro
       # Read-only stops a write to the socket file, not the API calls through it
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      # With Docker's containerd image store (driver overlayfs, a fresh Docker 29 Engine)
-      # cAdvisor's docker factory reads each container's rootfs through containerd; without
-      # this socket it fails to register and no container series leave Alloy. Root on the
-      # host, like the Docker socket
+      # Docker 29's containerd image store: without this socket cAdvisor registers no container,
+      # and no container series leave Alloy. Root on the host, like the Docker socket
       - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
       # backup.sh's last-success files; the rehearsal sets a folder of its own
       - ${MIERU_METRICS_DIR:-/var/lib/mieru/metrics}:/var/lib/mieru/metrics:ro
@@ -225,8 +218,7 @@ volumes:
   alloy-data: {}
 
 secrets:
-  # The Grafana Cloud access policy token, mode 600, never a .env line (ops/README.md "Monitoring").
-  # The file must exist, or a full `up` stops here and leaves the services after alloy
-  # Created: bootstrap.sh leaves an empty one, which stops only alloy
+  # Mode 600, never a .env line. It must exist, or a full `up` stops here and leaves the
+  # services after alloy: bootstrap.sh creates an empty one, which stops only alloy
   grafana_cloud_token:
     file: ${GRAFANA_CLOUD_TOKEN_FILE:-./secrets/grafana-cloud-token}

@@ -1,7 +1,5 @@
 name: Deploy
 
-# Called by CI once the image of a main commit is published. Also run by hand
-# (Actions -> Deploy -> Run workflow) to roll back or redeploy any commit on main.
 on:
   workflow_call:
     inputs:

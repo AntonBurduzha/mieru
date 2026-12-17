@@ -1,24 +1,7 @@
 #!/usr/bin/env bash
-# The deploy drill: sends a steady stream of page views through ingest's public URL while
-# a deploy restarts every app container, then counts the run's rows in ClickHouse.
-# Run from the repo root on the Mac:
-#
-#   MIERU_HOST=<ip> MIERU_DOMAIN=<domain> ops/drills/deploy-under-traffic.sh   # redeploys the server's commit
-#   MIERU_HOST=<ip> MIERU_DOMAIN=<domain> ops/drills/deploy-under-traffic.sh --sha <sha>   # deploys that commit
-#   ops/drills/deploy-under-traffic.sh --local   # the prod stack rehearsed on the Mac (README.md)
-#   --rate <1-50>: events a second, default 20
-#
-# Exit 0: every event got 202 with no X-Mieru-Dropped and is stored exactly once.
-# Exit 1: an event failed, was dropped, is missing or was stored twice.
-# Exit 2: the drill couldn't run: usage, a tool, SSH, the probe, or a failed deploy.
-#
-# The events are page views of deploy-drill.invalid, a site of its own, created on the
-# first run; its rows stay in ClickHouse. With --local, DRILL_DEPLOY_CMD replaces the
-# rolling restart, to prove that the drill catches a loss (docs/tasks/T15-no-lost-events.md).
+# With --local, DRILL_DEPLOY_CMD replaces the rolling restart, to prove that the drill catches a loss.
 # macOS ships bash 3.2, so: no associative arrays, mapfile, wait -n or ${x,,}, and no
-# "${array[@]}" that may be empty (set -u rejects it there).
-# Ctrl+C ends the drill and its traffic; a deploy already running goes on to its end.
-# A dropped SSH connection still cuts a deploy short: deploy again by hand (ops/README.md).
+# "${array[@]}" that may be empty (set -u rejects it there)
 set -euo pipefail
 
 readonly APP_DIR=/srv/mieru
@@ -26,18 +9,15 @@ readonly SITE_DOMAIN=deploy-drill.invalid
 readonly SITE_ORG='Deploy drill'
 # A desktop browser's: ingest drops curl's own user agent as a bot
 readonly USER_AGENT='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
-# Traffic before the deploy starts and after it returns
 readonly WARMUP_SECONDS=5
 readonly COOLDOWN_SECONDS=5
 # Each ingest replica reloads its sites every 30 s (REFRESH_INTERVAL_S in ingest/refresh.py),
 # each on its own clock. A site younger than this may be known to one replica only, and the
 # other one drops its events as unknown_site
 readonly SITE_LOAD_SECONDS=35
-# How long the probe waits for ingest to accept an event
 readonly PROBE_SECONDS=45
 readonly PROBE_INTERVAL=3
 readonly REQUEST_SECONDS=10
-# How long the writer gets to store everything after the traffic stops
 readonly STORE_SECONDS=90
 # The local rolling restart's pause after ingest-1, as in ops/deploy.sh
 readonly SETTLE_SECONDS=10
@@ -103,7 +83,6 @@ check_tools() {
 # -q: ssh's own messages name the server's address; the remote command's stderr still shows
 ssh_server() { ssh -q -o BatchMode=yes -o ConnectTimeout=10 "deploy@$MIERU_HOST" "$@"; }
 
-# A docker compose command against the stack: over SSH on the server, or here with --local
 stack() {
   if ((LOCAL)); then
     docker compose -f compose.prod.yaml --env-file ops/rehearsal.env "$@"
@@ -280,7 +259,6 @@ WHERE site_id = {site:UInt32} AND startsWith(pathname, {prefix:String})
 SQL
 }
 
-# Polls ClickHouse until it holds a row for every event ingest accepted, or time runs out
 wait_stored() {
   local accepted out deadline=$((SECONDS + STORE_SECONDS))
   accepted=$(awk '$3 == "202" && $5 == "" { n++ } END { print n + 0 }' "$DIR/sent.log")
@@ -333,7 +311,6 @@ details() {
     "$(stack exec -T redis redis-cli XPENDING events writers </dev/null 2>/dev/null | head -n 1 || echo '?')"
 }
 
-# Prints the result and returns the exit code
 report() {
   local sent during ok failed dropped
   sent=$(awk 'END { print NR }' "$DIR/sent.log")

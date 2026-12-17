@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
-# Tests ops/backup/backup.sh, and from slice 2 restore.sh and restore-check.sh, against the
-# prod stack's postgres and clickhouse in a Compose project of their own, with a temporary
-# folder in R2's place under the same crypt layer (docs/tasks/T24-backups.md):
-#
-#   ops/backup/backup.test.sh      needs Docker; runs from any directory
-#
-# Prints one `ok - criterion <n>: ...` line per check; T24's criteria are numbers, and the
-# last-success metric's checks (docs/tasks/T25-server-monitoring.md criterion 4) are T25-4.
-# Exit 0: every check passed. Exit 1: a check failed. Exit 2: the fixture couldn't be set up.
-# On exit it removes the project's containers and volumes (`down -v`) and the temporary folder.
-#
-# The containers write the remote's files as root, so the test plants, ages, lists and removes
-# raw files inside a container too; it reads them through crypt with the rclone image the
-# scripts pin. Works with the bash 3.2 of macOS and with GNU or BSD date.
+# Runs in a Compose project of its own, and removes its containers and volumes (`down -v`) on exit.
+# The containers write the remote's files as root, so the test plants, ages, lists and removes raw
+# files inside a container too. Works with the bash 3.2 of macOS and with GNU or BSD date
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -24,7 +13,6 @@ readonly ENV_FILE=ops/rehearsal.env
 readonly TOOLS_IMAGE=postgres:17
 readonly STAMP_RE='[0-9]{8}T[0-9]{6}Z'
 
-# What the fixture holds, as a manifest holds it: <table>\t<rows>, sorted by table
 readonly PG_COUNTS=$'backup_test_empty\t0\nbackup_test_orgs\t2\nbackup_test_users\t1234'
 readonly PG_TABLES=3 PG_ROWS=1236
 # backup_test_sessions is filled only by backup_test_sessions_mv, from the rows of
@@ -40,12 +28,11 @@ R2_ACCESS_KEY_ID=bt-access-key-$RANDOM$RANDOM
 R2_SECRET_ACCESS_KEY=bt-secret-key-$RANDOM$RANDOM
 BACKUP_PASSPHRASE=bt-passphrase-$RANDOM$RANDOM
 export R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY BACKUP_PASSPHRASE
-# The runs write the last-success metric only where a check sets this for them (T25)
+# The runs write the last-success metric only where a check sets this for them
 unset BACKUP_METRICS_DIR
 
 # Docker Desktop shares the temporary folders of macOS, so the containers see this folder
 WORK=$(mktemp -d)
-# The bucket's place: BACKUP_REMOTE is the root that holds postgres/ and clickhouse/
 readonly REMOTE=$WORK/remote
 
 RCLONE_IMAGE=
@@ -60,12 +47,8 @@ LAST_OUT=
 LAST_LINE=
 STAMP=
 PRUNED=
-# The stamps of the two backups criteria 1 and 2 make
 PG_STAMP=
 CH_STAMP=
-
-# ---------------------------------------------------------------------------------------
-# Reporting
 
 die() { printf 'backup.test.sh: could not run: %s\n' "$*" >&2; exit 2; }
 start() { CRIT=$1; CHECK=$2; }
@@ -78,21 +61,17 @@ redact() {
     -e "s/$BACKUP_PASSPHRASE/<passphrase>/g"
 }
 
-# Fails with the last 20 lines the script printed
 fail_run() {
   printf 'not ok - criterion %s: %s\n    %s\n    its output, last 20 lines:\n' "$CRIT" "$CHECK" "$*"
   tail -n 20 "$LAST_OUT" | redact | sed 's/^/      /'
   exit 1
 }
 
-# ---------------------------------------------------------------------------------------
-# Helpers
-
 compose() { docker compose -p "$PROJECT" -f compose.prod.yaml --env-file "$ENV_FILE" "$@"; }
 
 psql_q() { compose exec -T postgres psql -U mieru -d mieru -v ON_ERROR_STOP=1 -qAt -F $'\t' "$@"; }
 
-# One ClickHouse statement; the password is the container's variable
+# The password is the container's own variable
 ch() {
   # shellcheck disable=SC2016
   compose exec -T clickhouse sh -c 'clickhouse-client --user mieru --password "$CLICKHOUSE_PASSWORD" --query "$1"' sh "$1"
@@ -105,7 +84,6 @@ raw() {
   docker run --rm --network none -v "$WORK:/w" --entrypoint bash "$TOOLS_IMAGE" -c "$script" bash "$@"
 }
 
-# The raw files of a remote under $WORK, as paths relative to it, sorted
 raw_files() {
   # shellcheck disable=SC2016
   raw 'cd "/w/$1" && find . -type f | sed "s|^\./||" | LC_ALL=C sort' "$1"
@@ -130,7 +108,6 @@ crypt() {
       exec rclone -q "$@"' sh "$@"
 }
 
-# The decrypted file names of a remote, sorted
 crypt_files() { crypt "$1" lsf -R --files-only t: | LC_ALL=C sort; }
 
 # The test reads the remote with the rclone the scripts pin, so both agree on the format
@@ -144,11 +121,10 @@ resolve_rclone_image() {
   fail "no pinned rclone/rclone:<x.y.z> image in ops/backup/lib.sh or backup.sh"
 }
 
-# A manifest's table names without a schema or database prefix, and no carriage returns
 normalize_counts() { sed -E 's/^(public|mieru)\.//' | tr -d '\r'; }
 
-# Runs backup.sh <kind> against a remote. Sets STATUS, LAST_OUT (stdout and stderr) and
-# LAST_LINE. The secrets come from the environment, never the command line
+# Sets STATUS, LAST_OUT (stdout and stderr) and LAST_LINE. The secrets come from the
+# environment, never the command line
 run_backup() {
   local remote=$1 kind=$2
   RUNS=$((RUNS + 1))
@@ -159,7 +135,7 @@ run_backup() {
   LAST_LINE=$(tail -n 1 "$LAST_OUT")
 }
 
-# Checks a successful run's exit and last line. Sets STAMP and PRUNED
+# Sets STAMP and PRUNED
 expect_uploaded() {
   local kind=$1 tables=$2 rows=$3 before=$4 after=$5
   local re="^backup: $kind ($STAMP_RE) uploaded: ([0-9]+) tables, ([0-9]+) rows, ([0-9]+) bytes; pruned ([0-9]+)\$"
@@ -171,7 +147,6 @@ expect_uploaded() {
   [[ ${BASH_REMATCH[2]} -eq $tables ]] || fail_run "the last line says ${BASH_REMATCH[2]} tables, want $tables"
   [[ ${BASH_REMATCH[3]} -eq $rows ]] || fail_run "the last line says ${BASH_REMATCH[3]} rows, want $rows"
   [[ ${BASH_REMATCH[4]} -gt 0 ]] || fail_run "the last line says 0 bytes"
-  # The stamp is the run's own UTC time
   [[ ! $STAMP < $before && ! $STAMP > $after ]] ||
     fail_run "stamp $STAMP is not the run's UTC time ($before to $after)"
 }
@@ -192,8 +167,7 @@ expect_not_listed() {
   done
 }
 
-# Fails when a raw file under the remote's folder holds a test table's name: the content
-# must leave encrypted. Only the content is searched; ClickHouse's file names hold table names
+# Only the content is searched: ClickHouse's file names hold table names
 expect_encrypted() {
   local dir=$1 found
   # shellcheck disable=SC2016
@@ -201,10 +175,7 @@ expect_encrypted() {
   [[ -z $found ]] || fail "stored files hold a table name in clear: $found"
 }
 
-# ---------------------------------------------------------------------------------------
-# Old and young objects for the retention checks. stage <kind> <days> writes a small
-# backup of that age into the stage folder and sets STAGED; plant <remote> uploads the
-# stage through crypt and sets the raw files' mtimes, which rclone's --min-age reads
+# plant sets the raw files' mtimes too, which rclone's --min-age reads
 
 STAGED=
 stage() {
@@ -233,9 +204,6 @@ plant() {
        done </w/stage.ages' "$remote" || die "cannot age the retention fixture in $remote"
   rm -rf "$WORK/stage" "$WORK/stage.ages"
 }
-
-# ---------------------------------------------------------------------------------------
-# The fixture
 
 setup_fixture() {
   command -v docker >/dev/null || die "docker is not installed"
@@ -275,7 +243,6 @@ SQL
     ch "$statement" </dev/null >/dev/null || die "ClickHouse refused: $statement"
   done
 
-  # The fixture holds what the checks expect
   local got
   got=$(psql_q -c "SELECT 'backup_test_empty', count(*) FROM backup_test_empty
                    UNION ALL SELECT 'backup_test_orgs', count(*) FROM backup_test_orgs
@@ -298,9 +265,6 @@ cleanup() {
   fi
   exit "$status"
 }
-
-# ---------------------------------------------------------------------------------------
-# Criterion 1
 
 check_postgres_backup() {
   local before after manifest toc listing table
@@ -346,9 +310,6 @@ check_postgres_backup() {
   expect_encrypted remote/postgres
   pass
 }
-
-# ---------------------------------------------------------------------------------------
-# Criterion 2
 
 check_clickhouse_backup() {
   local before after manifest listing container mounts left extra
@@ -396,9 +357,6 @@ check_clickhouse_backup() {
   [[ -z $extra ]] || fail "databases left behind: $extra"
   pass
 }
-
-# ---------------------------------------------------------------------------------------
-# Criterion 3
 
 check_retention() {
   local p_old p_young c_old c_edge c_young listing before after
@@ -474,22 +432,15 @@ check_failed_upload() {
   pass
 }
 
-# ---------------------------------------------------------------------------------------
-# T25 criterion 4: the last-success metric, $BACKUP_METRICS_DIR/backup_<kind>.prom
-
 readonly METRIC=mieru_backup_last_success_timestamp_seconds
 
-# Runs backup.sh <kind> against a remote with BACKUP_METRICS_DIR=<dir>, as run_backup does
 run_backup_metrics() {
   local remote=$1 kind=$2 dir=$3
   BACKUP_METRICS_DIR=$dir run_backup "$remote" "$kind"
 }
 
-# The files of a folder, sorted, one a line
 dir_files() { (cd "$1" && find . -type f | sed 's|^\./||' | LC_ALL=C sort); }
 
-# <dir>/backup_<kind>.prom holds one sample, the metric for <kind>, with a value from
-# <before> to <after> (epoch seconds); its other lines are comments or blank
 expect_metric() {
   local dir=$1 kind=$2 before=$3 after=$4 file samples value
   file=$dir/backup_$kind.prom
@@ -574,16 +525,12 @@ check_no_metrics_dir() {
   pass
 }
 
-# ---------------------------------------------------------------------------------------
-# Criteria 4 and 5
-
-# The latest stamps of the remote, the newest of each kind with a manifest
 PG_LATEST=
 CH_LATEST=
 # The arguments of the restore-check.sh command restore.sh printed, after the script's name
 CHECK_ARGS=()
 
-# Runs restore.sh against the remote. Sets STATUS, LAST_OUT and LAST_LINE, as run_backup does
+# Sets STATUS, LAST_OUT and LAST_LINE, as run_backup does
 run_restore() {
   RUNS=$((RUNS + 1))
   LAST_OUT=$WORK/out/$RUNS-restore.log
@@ -592,7 +539,6 @@ run_restore() {
   LAST_LINE=$(tail -n 1 "$LAST_OUT")
 }
 
-# Runs the restore-check.sh command restore.sh printed, with its own arguments
 run_restore_check() {
   RUNS=$((RUNS + 1))
   LAST_OUT=$WORK/out/$RUNS-restore-check.log
@@ -602,7 +548,6 @@ run_restore_check() {
   LAST_LINE=$(tail -n 1 "$LAST_OUT")
 }
 
-# The newest stamp of <kind> in a crypt listing that has a manifest <kind>/<stamp>.counts
 newest_with_manifest() {
   { grep -E "^$1/[0-9]{8}T[0-9]{6}Z\\.counts\$" <<<"$2" || true; } | LC_ALL=C sort | tail -n 1 |
     sed -E "s|^$1/||; s|\\.counts\$||"
@@ -636,7 +581,6 @@ fresh_volumes() {
   [[ $tables -eq 0 ]] || die "fresh ClickHouse holds $tables tables"
 }
 
-# Both databases hold the fixture's tables with the fixture's counts
 expect_fixture_counts() {
   local got
   got=$(psql_q -c "SELECT 'backup_test_empty', count(*) FROM backup_test_empty
@@ -651,7 +595,6 @@ expect_fixture_counts() {
   [[ $got == "$CH_COUNTS" ]] || fail "ClickHouse holds '$got', want '$CH_COUNTS'"
 }
 
-# The value after <flag> in CHECK_ARGS, or nothing
 check_arg() {
   local i
   for ((i = 0; i + 1 < ${#CHECK_ARGS[@]}; i++)); do
@@ -662,8 +605,7 @@ check_arg() {
   done
 }
 
-# restore.sh's last line is the restore-check.sh command for the latest stamps, on the same
-# project. Sets CHECK_ARGS
+# Sets CHECK_ARGS
 expect_check_command() {
   local words value
   read -ra words <<<"$LAST_LINE"
@@ -680,8 +622,6 @@ expect_check_command() {
   [[ -n $value && $value -ef $ENV_FILE ]] || fail_run "the command names env file '$value', want $ENV_FILE"
 }
 
-# A line of restore-check.sh's output for <table>: the expected count, the actual one, then
-# the verdict
 expect_check_row() {
   local table=$1 expected=$2 actual=$3 verdict=$4 lines
   # No pipe into grep -q: under pipefail its early exit can fail the first grep
@@ -786,8 +726,7 @@ check_restore_refusals() {
   pass
 }
 
-# Runs a command with the remote as the scripts' runs above do: sets STATUS, LAST_OUT and
-# LAST_LINE, and its output joins those criterion 6 reads. <name> names its log
+# Sets STATUS, LAST_OUT and LAST_LINE; its output joins those criterion 6 reads
 run_logged() {
   local name=$1
   shift
@@ -798,7 +737,6 @@ run_logged() {
   LAST_LINE=$(tail -n 1 "$LAST_OUT")
 }
 
-# A flag given without its value is a usage error: exit 2 and a message, before any step
 check_missing_values() {
   local args words stamps=(--postgres "$PG_LATEST" --clickhouse "$CH_LATEST")
   start 5 'a flag without its value: each script exits 2 with a usage message'
@@ -816,11 +754,6 @@ check_missing_values() {
   pass
 }
 
-# ---------------------------------------------------------------------------------------
-# Criterion 6, over the output of every script run above and below
-
-# Under `bash -x`, which traces every expansion, the secrets stay out of the trace: the whole
-# restore-check.sh over the local remote, and the R2 variables' check
 check_xtrace() {
   local leaks
   start 6 'under bash -x, restore-check.sh and the R2 variables check trace no secret'
@@ -839,8 +772,7 @@ check_xtrace() {
   pass
 }
 
-# A database that doesn't answer means restore-check.sh couldn't run: exit 2, not a FAIL of
-# its tables. Each service is started again before the verdict, so later checks find it
+# Each service is started again before the verdict, so later checks find it
 check_unreachable() {
   local service
   start 5 'with postgres or clickhouse stopped, restore-check.sh exits 2 and prints no FAIL line'
@@ -857,8 +789,6 @@ check_unreachable() {
   pass
 }
 
-# The size of what a backup uploaded is read back from the remote: when rclone can't read it,
-# lib.sh's rclone_bytes fails instead of returning no number
 check_size_failure() {
   start 3 "rclone_bytes over a path the remote doesn't hold returns non-zero"
   # shellcheck disable=SC2016
@@ -885,8 +815,7 @@ main() {
   check_clickhouse_backup
   check_retention
   check_failed_upload
-  # T25 criterion 4, each on a remote of its own: the remote criteria 4 and 5 restore from
-  # keeps only the backups above
+  # Each on a remote of its own: the remote criteria 4 and 5 restore from keeps only the backups above
   check_metric_written
   check_metric_kept_on_failure
   check_no_metrics_dir

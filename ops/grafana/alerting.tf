@@ -1,9 +1,5 @@
-# Every alert, the server rules below and the Synthetic Monitoring check alerts, goes
-# by email to one address
-
-# The contact point. grafana_contact_point is deprecated in provider 5.3 (its API goes in
-# Grafana 14), but the receiver resource that replaces it needs Grafana 13.4, and the
-# stack runs an older one. ops/README.md "Before the first apply" gives the switch
+# Deprecated in provider 5.3 (at Grafana 14 its API goes and alert emails stop), but the
+# receiver resource that replaces it needs Grafana 13.4, and the stack runs an older one
 resource "grafana_contact_point" "email" {
   name = "Mieru email"
   email {
@@ -11,9 +7,7 @@ resource "grafana_contact_point" "email" {
   }
 }
 
-# The provider owns the stack's whole notification tree, so there is exactly one policy:
-# the root, which sends everything to the email. One email per rule, and again every 4 h
-# while it fires; a resolved one when it stops
+# The provider owns the stack's whole notification tree, so there is exactly one policy: the root
 resource "grafana_notification_policy" "root" {
   contact_point   = grafana_contact_point.email.name
   group_by        = ["grafana_folder", "alertname"]
@@ -27,7 +21,6 @@ resource "grafana_folder" "mieru" {
   uid   = "mieru"
 }
 
-# The stack's own Prometheus (Mimir), where Alloy's metrics land
 data "grafana_data_source" "prom" {
   name = "grafanacloud-${var.stack_name}-prom"
 }
@@ -35,8 +28,6 @@ data "grafana_data_source" "prom" {
 locals {
   hour = 3600
 
-  # The server's rules, from Alloy's metrics (ops/README.md "Monitoring" lists them).
-  # Each fires when its query's value is <op> <threshold> for <pending>
   server_rules = {
     "Disk over 70%" = {
       expr      = "100 * (1 - node_filesystem_avail_bytes{env=\"prod\", mountpoint=\"/\"} / node_filesystem_size_bytes{env=\"prod\", mountpoint=\"/\"})"
@@ -110,7 +101,6 @@ resource "grafana_rule_group" "server" {
         summary = rule.value.summary
       }
 
-      # A: the query, instant, over the last 10 min
       data {
         ref_id         = "A"
         datasource_uid = data.grafana_data_source.prom.uid

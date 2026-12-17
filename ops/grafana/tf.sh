@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
-# Runs the pinned Terraform over ops/grafana/ in its Docker image, so the Mac and CI run
-# the same version and nothing is installed (ops/README.md "Monitoring").
-#
-#   ops/grafana/tf.sh check                               # fmt -check, then init -backend=false && validate; what CI runs
-#   ops/grafana/tf.sh init -backend-config=backend.hcl    # once, and after a provider or backend change
-#   ops/grafana/tf.sh plan                                # any other Terraform command, as it is
-#
-# Only the environment's GRAFANA_*, AWS_* and TF_VAR_* variables reach the container, by
-# name: their values never appear in a command line. The provider reads GRAFANA_URL,
-# GRAFANA_AUTH, GRAFANA_SM_URL and GRAFANA_SM_ACCESS_TOKEN; the R2 backend reads
-# AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. Paths in arguments are relative to
-# ops/grafana/, wherever the script runs from.
+# Only GRAFANA_*, AWS_* and TF_VAR_* reach the container, by name: their values never appear
+# in a command line. Paths in arguments are relative to ops/grafana/, wherever it runs from
 set -euo pipefail
 
 readonly IMAGE=hashicorp/terraform:1.17.3

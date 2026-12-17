@@ -1,5 +1,4 @@
-<!-- The api's read-only user. Mounted as /etc/clickhouse-server/users.d/mieru.xml by
-     compose.yaml and compose.prod.yaml; ClickHouse rereads users files by itself. -->
+<!-- ClickHouse rereads users files by itself: a change needs no restart -->
 <clickhouse>
   <profiles>
     <mieru_reader>
@@ -9,19 +8,16 @@
       <max_execution_time>10</max_execution_time>
       <max_memory_usage>268435456</max_memory_usage>
       <max_threads>2</max_threads>
-      <!-- The reader's total, over all its queries at once. A dashboard load runs 7 to 10
-           queries (aggregate 2, timeseries 1, realtime 1, three panels 1 or 2 each), so 16
-           hold one load and most of a second. 768 MiB is three queries at their 256 MiB
-           limit, leaving over 1 GiB of the server's 2 GiB to inserts, merges and caches.
-           Past either, the query fails with code 202 or 241, which the api answers as
-           503 stats_unavailable -->
+      <!-- Over all the reader's queries at once. A dashboard load runs 7 to 10 queries, so 16
+           hold one load and most of a second; 768 MiB is three queries at their 256 MiB limit,
+           leaving over 1 GiB to inserts, merges and caches. Past either, the query fails with
+           code 202 or 241, which the api answers as 503 stats_unavailable -->
       <max_concurrent_queries_for_user>16</max_concurrent_queries_for_user>
       <max_memory_usage_for_user>805306368</max_memory_usage_for_user>
     </mieru_reader>
   </profiles>
   <users>
     <mieru_reader>
-      <!-- From the ClickHouse container's environment: CLICKHOUSE_READER_PASSWORD -->
       <password from_env="CLICKHOUSE_READER_PASSWORD"/>
       <profile>mieru_reader</profile>
       <quota>default</quota>
@@ -30,7 +26,7 @@
       </networks>
       <grants>
         <query>GRANT SELECT ON mieru.*</query>
-        <!-- The test database (docs/conventions.md 6.3); absent on the server -->
+        <!-- The test database; absent on the server -->
         <query>GRANT SELECT ON mieru_test.*</query>
       </grants>
     </mieru_reader>

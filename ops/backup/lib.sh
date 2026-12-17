@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Shared by ops/backup/backup.sh and restore.sh, which source it after setting SCRIPT_NAME.
-# Defines no command of its own: functions and settings only.
-#
-# Secrets stay in the environment. rclone runs in its pinned image with `docker run --rm`;
-# the R2 keys and BACKUP_PASSPHRASE enter it as `-e NAME` with no value, and the crypt
-# password is obscured inside the container from stdin, so none of them reaches an argv,
-# a file or the output.
+# Sourced by backup.sh and restore.sh after they set SCRIPT_NAME.
+# The R2 keys and BACKUP_PASSPHRASE enter rclone's container as `-e NAME` with no value, and the
+# crypt password is obscured inside it from stdin, so none of them reaches an argv, a file or the output.
 # macOS ships bash 3.2: no associative arrays or mapfile, and no "${array[@]}" that may be
 # empty (set -u rejects it there).
 
@@ -20,7 +16,6 @@ COMPOSE_ARGS=(-f compose.prod.yaml)
 LOCAL_REMOTE=
 
 log() { printf '%s: %s\n' "$SCRIPT_NAME" "$*"; }
-# A step failed
 die() { printf '%s: %s\n' "$SCRIPT_NAME" "$*" >&2; exit 1; }
 # A usage error or a missing variable: nothing was done
 die_usage() { printf '%s: %s\n' "$SCRIPT_NAME" "$*" >&2; exit 2; }
@@ -36,9 +31,8 @@ compose_option() {
 
 compose() { docker compose "${COMPOSE_ARGS[@]}" "$@"; }
 
-# Checks the variables the remote needs, by name only. BACKUP_REMOTE, a local folder, takes
-# R2's place under the same crypt layer. ${NAME:+set} tests a variable without expanding its
-# value, so even `bash -x` traces `set`, never a secret
+# ${NAME:+set} tests a variable without expanding its value, so even `bash -x` traces `set`,
+# never a secret. BACKUP_REMOTE, a local folder, takes R2's place under the same crypt layer
 check_remote_env() {
   [[ -f compose.prod.yaml ]] || die_usage "run from the repo root"
   [[ -n ${BACKUP_PASSPHRASE:+set} ]] || die_usage "BACKUP_PASSPHRASE is not set"
@@ -53,9 +47,7 @@ check_remote_env() {
   done
 }
 
-# The script rclone's container runs: the remote "b:" is crypt over R2's bucket, or over the
-# local folder at /remote. File and folder names stay clear, so the stamps can be listed;
-# the content is encrypted
+# File and folder names stay clear, so the stamps can be listed; the content is encrypted
 # shellcheck disable=SC2016
 readonly RCLONE_SH='
 set -e
@@ -75,8 +67,7 @@ fi
 unset BACKUP_PASSPHRASE R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
 exec rclone -q "$@"'
 
-# rclone over the remote "b:", with the script's stdin. --mount <volume>:<path>[:ro] first
-# mounts a Docker volume too, for the files of a ClickHouse backup
+# --mount <volume>:<path>[:ro] first mounts a Docker volume too, for a ClickHouse backup's files
 rclone_b() {
   local docker_args=(--rm -i -e BACKUP_PASSPHRASE -e "LOCAL_REMOTE=$LOCAL_REMOTE")
   if [[ $1 == --mount ]]; then
@@ -91,9 +82,8 @@ rclone_b() {
   docker run "${docker_args[@]}" --entrypoint sh "$RCLONE_IMAGE" -c "$RCLONE_SH" sh "$@"
 }
 
-# The bytes of what the arguments select, decrypted, as `rclone size` counts them. Returns 1
-# when rclone fails or prints no number. Called inside $(...), where bash turns errexit off,
-# so each failure is returned by hand
+# Returns 1 when rclone fails or prints no number: called inside $(...), where bash turns
+# errexit off, so each failure is returned by hand
 rclone_bytes() {
   local json bytes
   json=$(rclone_b size --json "$@" </dev/null) || return 1
@@ -108,12 +98,9 @@ ch_query() {
   compose exec -T clickhouse sh -c 'clickhouse-client --user mieru --password "$CLICKHOUSE_PASSWORD" --query "$1"' sh "$1"
 }
 
-# The rows of each MergeTree-family table of a ClickHouse database, as a manifest holds
-# them: <table>\t<rows>, sorted by table. A materialized view has no rows of its own. A
-# merging engine (AggregatingMergeTree, ReplacingMergeTree...) is counted with FINAL, as its
-# merges would leave it, so a count doesn't depend on when the background merges ran.
-# Returns 1 when ClickHouse doesn't answer: callers run it inside $(...) || ..., where bash
-# turns errexit off, so a failed query must be returned by hand, never read as "no tables"
+# A merging engine is counted with FINAL, so a count doesn't depend on when the background
+# merges ran. Returns 1 when ClickHouse doesn't answer: callers run it inside $(...) || ...,
+# where bash turns errexit off, so a failed query must never read as "no tables"
 ch_counts() {
   local db=$1 tables name engine query=
   tables=$(ch_query "SELECT name, engine FROM system.tables
@@ -128,7 +115,6 @@ ch_counts() {
   ch_query "$query FORMAT TSV" | LC_ALL=C sort
 }
 
-# The Docker volume mounted at a path of a Compose service
 volume_at() {
   local service=$1 path=$2 container volume
   container=$(compose ps -q "$service")
@@ -155,8 +141,6 @@ stamp_age() {
   printf '%dd %dh %dm\n' $((age / 86400)) $((age % 86400 / 3600)) $((age % 3600 / 60))
 }
 
-# The stamps under <kind>/ in the remote, from the names <stamp>.counts, <stamp>.dump and
-# <stamp>/, sorted and unique
 remote_stamps() {
   local listing name
   listing=$(rclone_b lsf "b:$1" </dev/null) || return 1

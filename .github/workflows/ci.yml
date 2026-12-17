@@ -58,10 +58,8 @@ jobs:
         working-directory: .
         run: docker compose up -d --wait clickhouse
       - run: uv run pytest --cov=mieru --cov-report=term-missing
-      # The pipeline test: payload, ingest, stream, writer, ClickHouse
       - run: uv run pytest -m e2e
 
-  # The tracking script: the 1 KB budget, then every behaviour in real Chromium
   tracker:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -88,8 +86,6 @@ jobs:
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm test
 
-  # The dashboard app: its API types match the backend, then types, lint, unit tests, the
-  # build within its size budgets, and the journeys against the real api and ClickHouse
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -168,10 +164,6 @@ jobs:
           path: apps/web/playwright-report/
           retention-days: 7
 
-  # The backups and their restore (ops/backup/): backup.sh, restore.sh and restore-check.sh
-  # against the prod stack's postgres and clickhouse in a Compose project of their own, with
-  # a temporary folder in R2's place. The runner has Docker and Compose; the test pulls the
-  # images and removes its volumes on exit
   backup:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -182,11 +174,8 @@ jobs:
       - name: Backup, restore and the restore check
         run: ops/backup/backup.test.sh
 
-  # The monitoring config (ops/alloy/, ops/grafana/, decision 80): Alloy's own check of
-  # references and arguments, with the pinned image. It builds no component, so a value
-  # that only fails at run time shows in the rehearsal (ops/README.md "Monitoring"), not
-  # here. Then the Terraform: formatted, and valid against the locked provider, with no
-  # backend and no Grafana credentials; a plan against the stack runs on the Mac
+  # Alloy's validate builds no component: a value that only fails at run time shows in the
+  # rehearsal, not here. A Terraform plan against the stack runs on the Mac
   monitoring:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -199,8 +188,7 @@ jobs:
       - name: The Grafana Terraform is formatted and valid
         run: ops/grafana/tf.sh check
 
-  # Every PR builds both images: the app image imports both apps, and the web image
-  # installs into a temporary folder. A broken image fails review
+  # Every PR builds both images, so a broken image fails review
   image:
     needs: backend
     runs-on: ubuntu-24.04
@@ -210,7 +198,7 @@ jobs:
         with:
           persist-credentials: false # no job needs git credentials after checkout
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # The image carries it; DB-IP publishes a new one each month (ops/README.md)
+      # The image carries it; DB-IP publishes a new one each month
       - name: The country database
         run: ops/fetch-geoip.sh
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -261,7 +249,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The image carries it; DB-IP publishes a new one each month (ops/README.md)
+      # The image carries it; DB-IP publishes a new one each month
       - name: The country database
         run: ops/fetch-geoip.sh
       # Mostly cache hits from the image job; still smoke-tested here, so the
