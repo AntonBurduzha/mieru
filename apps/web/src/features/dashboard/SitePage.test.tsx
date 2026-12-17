@@ -3,10 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { choosePreset, findCard, lastQuery, renderDashboard } from '@/test/dashboard'
 
-/** The guide's heading, shown instead of the dashboard on a site without events. */
 const GUIDE = { level: 2, name: 'Install the snippet' } as const
 
-/** The cards show the API's numbers: the dashboard has loaded. */
 async function cardsLoaded(): Promise<void> {
   await within(await findCard('visitors')).findByText('845')
 }
@@ -50,7 +48,6 @@ describe("the site page's choice between the guide and the dashboard", () => {
 
     expect(verifies.length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: /Unique visitors/ })).not.toBeInTheDocument()
-    // No stats are asked for a site that has none
     expect(aggregates).toHaveLength(0)
     expect(timeseries).toHaveLength(0)
     expect(realtimes).toHaveLength(0)
@@ -69,7 +66,6 @@ describe("the site page's choice between the guide and the dashboard", () => {
 
     await vi.waitFor(() => {
       expect(lastQuery(aggregates).get('period')).toBe('7d')
-      // Every request the view change started has been answered
       expect(queryClient.isFetching()).toBe(0)
     })
     expect(verifies).toHaveLength(1)
@@ -95,7 +91,6 @@ describe('"Open the dashboard" after the check turns green', () => {
 
     await vi.advanceTimersByTimeAsync(5_500)
     const open = await screen.findByRole('button', { name: 'Open the dashboard' })
-    // Green alone doesn't swap the page: the user chooses when
     expect(screen.getByRole('heading', GUIDE)).toBeInTheDocument()
 
     await user.click(open)

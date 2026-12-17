@@ -1,9 +1,7 @@
-// Shared helpers for the tracker's browser tests.
 import { fileURLToPath } from "node:url";
 
 export const ORIGIN = "http://127.0.0.1:5180";
 
-// The built script, the file every browser test loads.
 export const DIST_SCRIPT = fileURLToPath(
   new URL("../dist/p.js", import.meta.url),
 );
@@ -40,22 +38,18 @@ export async function track(page, { webdriver = false, fail = false } = {}) {
   );
 }
 
-// Every recorded fetch() call: { url, init: { method, keepalive, headers, body } }.
 export async function calls(page) {
   return page.evaluate(() => window.__sent);
 }
 
-// The parsed body of every recorded fetch() call, in order.
 export async function sent(page) {
   return (await calls(page)).map((call) => JSON.parse(call.init.body));
 }
 
-// The body the script sends for a page view of `url` on example.com, with no referrer.
 export function pageview(url, { d = "example.com", r = null } = {}) {
   return { n: "pageview", d, u: url, r, p: {} };
 }
 
-// The body the script sends for a custom event on example.com, with no referrer.
 export function event(name, url, p = {}) {
   return { n: name, d: "example.com", u: url, r: null, p };
 }

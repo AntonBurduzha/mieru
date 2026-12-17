@@ -14,7 +14,7 @@ Interval = Literal["hour", "day"]
 
 # A custom range: one year at most, a leap year's included
 MAX_DAYS = 366
-# Hourly buckets for a range of up to two days (D2): at most 50 points on the chart
+# Hourly buckets for a range of up to two days: at most 50 points on the chart
 HOURLY_MAX_DAYS = 2
 HOUR = timedelta(hours=1)
 

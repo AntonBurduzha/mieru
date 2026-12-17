@@ -9,7 +9,6 @@ import { problemOf, useStatsProblem } from './useStatsProblem'
 const BUSY = new ApiError({ status: 503, code: 'stats_unavailable', message: 'Stats are busy' })
 const BROKEN = new ApiError({ status: 500, code: 'internal_error', message: 'Internal error' })
 
-/** The parts of a query result problemOf reads. */
 function result(state: Partial<UseQueryResult>): UseQueryResult {
   return {
     data: undefined,

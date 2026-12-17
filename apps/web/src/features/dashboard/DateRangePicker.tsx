@@ -28,10 +28,6 @@ export interface PeriodChoice {
   to?: string
 }
 
-/**
- * The period: a menu of presets, and "Custom range…", which opens a calendar in a popover.
- * The calendar's code loads only then. Its last day is the site's today, from `timezone`.
- */
 export function DateRangePicker({
   value,
   timezone,
@@ -42,8 +38,7 @@ export function DateRangePicker({
   onChange: (choice: PeriodChoice) => void
 }) {
   const [customOpen, setCustomOpen] = useState(false)
-  // Choosing "Custom range…" closes the menu and opens the popover: the menu must not then
-  // take the focus back to its button
+  // "Custom range…" opens the popover: the closing menu must not take focus back to its button
   const openingCustom = useRef(false)
   // The popover has an anchor, not a trigger, so Radix doesn't know where focus goes back to
   const button = useRef<HTMLButtonElement>(null)

@@ -14,14 +14,12 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { meQuery, useLogout } from '@/features/auth'
 
-/** The user's email, their settings, and logging out. */
 export function AccountMenu() {
   const { data: me } = useSuspenseQuery(meQuery)
   const logout = useLogout()
   const { pathname } = useLocation()
-  // Choosing Settings opens another page, whose <h1> takes focus: the menu mustn't then
-  // give focus back to its button as it closes. Escape, or Settings chosen on /settings
-  // (no new page), still give it back
+  // Settings opens another page, whose <h1> takes focus: the menu mustn't give focus back to
+  // its button as it closes. Escape, or Settings chosen on /settings, still give it back
   const navigating = useRef(false)
   return (
     <DropdownMenu>

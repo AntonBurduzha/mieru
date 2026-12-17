@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // Every test loads the built dist/p.js from test/server.mjs, so it checks what ships.
-// No retries: a flaky test is a bug (conventions section 6.6).
+// No retries: a flaky test is a bug.
 export default defineConfig({
   testDir: "test",
   forbidOnly: !!process.env.CI,

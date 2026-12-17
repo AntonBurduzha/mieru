@@ -5,7 +5,6 @@ from urllib.parse import urlsplit
 
 SPAM_LIST_PATH = Path(__file__).parent / "referrer_spam.txt"
 
-# Words that crawlers, headless browsers and HTTP libraries put in their user agents.
 # (?<!cu)bot: a Cubot phone sends "CUBOT" in its user agent, and a person holds it
 BOT_PATTERN = re.compile(
   r"(?<!cu)bot|crawl|spider|slurp|headless|phantomjs|lighthouse|facebookexternalhit"

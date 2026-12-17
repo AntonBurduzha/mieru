@@ -18,9 +18,9 @@ import {
 import { InstallCheck, type Site, siteQuery, verifyQuery } from '@/features/sites'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
-// A site id is 1 to 2^31-1 (api.md); anything else can't be a site, and parses as 0
 function parseSiteId(raw: string): number {
   const id = Number(raw)
+  // sites.id is a Postgres integer; anything else can't be a site, and parses as 0
   return /^\d+$/.test(raw) && id >= 1 && id <= 2 ** 31 - 1 ? id : 0
 }
 
@@ -29,10 +29,9 @@ export const Route = createFileRoute('/_app/sites/$siteId/')({
     parse: ({ siteId }) => ({ siteId: parseSiteId(siteId) }),
     stringify: ({ siteId }) => ({ siteId: String(siteId) }),
   },
-  // The view lives in the URL (frontend.md section 7); defaults stay out of it
   validateSearch: dashboardSearch,
   search: { middlewares: [stripSearchParams(SEARCH_DEFAULTS)] },
-  // The stats' parameters, without the chart metric: a card click doesn't run the loader
+  // Without the chart metric: a card click doesn't run the loader
   loaderDeps: ({ search }) => statsParams(search),
   loader: async ({ context, params, deps }) => {
     if (params.siteId === 0) throw notFound()
@@ -44,9 +43,8 @@ export const Route = createFileRoute('/_app/sites/$siteId/')({
         throw error
       }
     }
-    // The install check, asked alongside the site. An installed site stays installed, so its
-    // answer is never asked again in the session; a failure answers null, and shows the
-    // dashboard at once, without retries: only `false` shows the guide
+    // An installed site stays installed, so it's never asked again; a failure answers null and
+    // shows the dashboard at once, without retries: only `false` shows the guide
     const checkInstalled = () =>
       context.queryClient
         .query({
@@ -56,20 +54,17 @@ export const Route = createFileRoute('/_app/sites/$siteId/')({
         })
         .catch(() => null)
     const [, installed] = await Promise.all([loadSite(), checkInstalled()])
-    // A site without events has no stats to ask for: the guide shows instead
     if (installed === false) return { installed }
-    // Started, not awaited: the stats load alongside the route's code, and a period change
-    // never waits for them, so the old numbers stay on screen while the new ones load. A
-    // failure stays in the cache, where the panel shows it with Retry
+    // Started, not awaited: a period change never waits, so the old numbers stay on screen while
+    // the new ones load. A failure stays in the cache, where the panel shows it with Retry
     const ignore = () => undefined
     void context.queryClient.query(aggregateQuery(params.siteId, deps)).catch(ignore)
     void context.queryClient.query(timeseriesQuery(params.siteId, deps)).catch(ignore)
     // Realtime doesn't depend on the view: asked only when nothing is cached, so a view change
-    // or a link's preload never asks again. The badge's own poll keeps it fresh
+    // or a preload never asks again. The badge's own poll keeps it fresh
     void context.queryClient
       .query({ ...realtimeQuery(params.siteId), staleTime: 'static' })
       .catch(ignore)
-    // Each panel's first tab: a panel left on another tab leaves one of these unused
     for (const { tabs } of PANELS) {
       const query = breakdownQuery(params.siteId, deps, tabs[0].property)
       void context.queryClient.query(query).catch(ignore)
@@ -85,15 +80,11 @@ function SitePage() {
   const { data: site } = useSuspenseQuery(siteQuery(siteId))
   const { installed } = Route.useLoaderData()
   useDocumentTitle(site.domain)
-  // A new site starts afresh: the previous data kept on a view change, and the choice between
-  // the guide and the dashboard, belong to this site only
+  // Keyed by site: the data kept on a view change and the guide-or-dashboard choice are per site
   return <SiteView key={site.id} site={site} showGuide={installed === false} />
 }
 
-/**
- * The guide when the check's first answer was "not installed", the dashboard otherwise. Green
- * alone doesn't swap them: "Open the dashboard" does, when the user chooses.
- */
+// A green check alone doesn't swap the guide for the dashboard: "Open the dashboard" does
 function SiteView({ site, showGuide }: { site: Site; showGuide: boolean }) {
   const [guide, setGuide] = useState(showGuide)
   if (guide) {

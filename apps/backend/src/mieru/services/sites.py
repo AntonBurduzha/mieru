@@ -47,7 +47,7 @@ _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 # Two labels or more, and the last one starts with a letter, so an IP address never matches
 _HOSTNAME = re.compile(rf"(?:{_LABEL}\.)+[a-z](?:[a-z0-9-]{{0,61}}[a-z0-9])?")
 INVALID_DOMAIN = "Enter a domain such as example.com, without a port or a path"
-# The stub queues mieru() calls made before the script loads (tracker.md, "The snippet")
+# The stub queues mieru() calls made before the script loads
 _STUB = (
   "<script>window.mieru=window.mieru||function(){(mieru.q=mieru.q||[]).push(arguments)}</script>"
 )

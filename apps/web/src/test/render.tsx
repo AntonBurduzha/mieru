@@ -6,18 +6,13 @@ import { userEvent } from '@testing-library/user-event'
 import { setUnauthorizedHandler } from '@/api/client'
 import { createAppRouter, sessionExpired } from '@/router'
 
-/** A fresh cache per test, with no retries: a failure shows at once instead of after backoff. */
+// No retries: a failure shows at once instead of after backoff
 export function createTestQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
 }
 
-/**
- * Renders the whole app at `path` (`/login?redirect=%2Fsites`), on the app's own router with a
- * memory history, and wires the 401 handler the way main.tsx does. Returns the router, so a
- * test can read where the app went, the query client, and a user-event instance.
- */
 export function renderApp(path: string) {
   const queryClient = createTestQueryClient()
   const history = createMemoryHistory({ initialEntries: [path] })

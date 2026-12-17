@@ -1,14 +1,11 @@
 import type { FilterParam } from './search'
 
-/** One tab of a panel: the property it breaks down by, its label, and its noun in a sentence. */
 export interface PanelTab {
   property: FilterParam
   label: string
-  /** "No <noun> in the last 30 days" */
   noun: string
 }
 
-/** A breakdown panel: a section named `name`, with tabs when it has more than one. */
 export interface Panel {
   name: string
   tabs: readonly [PanelTab, ...PanelTab[]]
@@ -18,7 +15,6 @@ function tab(property: FilterParam, label: string, noun = label.toLowerCase()): 
   return { property, label, noun }
 }
 
-/** The four panels under the chart, in the order they show (frontend.md section 8). */
 export const PANELS: readonly Panel[] = [
   {
     name: 'Sources',

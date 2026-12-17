@@ -83,7 +83,7 @@ def rate_key(site_id: int, now: datetime) -> str:
 async def count_event(redis: Redis, site_id: int, now: datetime) -> int:
   """Count one event against the site's minute, and return the count so far."""
   key = rate_key(site_id, now)
-  # One round trip and no MULTI: the two needn't be atomic (decision 23).
+  # One round trip and no MULTI: the two needn't be atomic.
   # NX sets the expiry only on the first INCR, so the window never slides
   async with redis.pipeline(transaction=False) as pipe:
     pipe.incr(key)

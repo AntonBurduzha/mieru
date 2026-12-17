@@ -77,7 +77,6 @@ def utm_tags(url: str) -> tuple[str, str, str]:
 def referrer_source(referrer: str, *, page_host: str) -> str:
   """The referrer's name, its host, or Direct when it has no host or is the page's own."""
   host = _host(referrer)
-  # A link inside the site is not where the visit came from
   if not host or host == page_host:
     return DIRECT
   return source_name(host)

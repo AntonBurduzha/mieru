@@ -17,27 +17,22 @@ import {
   statsUnavailable,
 } from '@/test/handlers'
 
-/** The four panels, each with its tabs' labels in order (the spec's `PANELS`). */
 const PANEL_TABS = {
   Sources: ['Sources', 'UTM sources', 'UTM mediums', 'UTM campaigns'],
   Pages: ['Pages', 'Entry pages', 'Exit pages'],
   Devices: ['Devices', 'Browsers', 'OS'],
 } as const
 
-/** The property each panel's first tab breaks down by. */
 const FIRST_TABS = ['source', 'page', 'country', 'device']
 
-/** A panel: a section named by its name. */
 function findPanel(name: string): Promise<HTMLElement> {
   return screen.findByRole('region', { name })
 }
 
-/** The row buttons of a panel, in the order they show. */
 function rowButtons(panel: HTMLElement): HTMLElement[] {
   return within(panel).queryAllByRole('button', { name: /^Add filter: / })
 }
 
-/** The panel shows exactly these rows (`Source is Google`), in this order. */
 function expectRows(panel: HTMLElement, labels: string[]): void {
   const expected = labels.map((label) =>
     within(panel).getByRole('button', { name: `Add filter: ${label}` }),
@@ -47,7 +42,7 @@ function expectRows(panel: HTMLElement, labels: string[]): void {
   )
 }
 
-/** A description that holds `count` as a word of its own: "480", not "4800". */
+// `count` as a word of its own: "480", not "4800"
 function holding(count: string): RegExp {
   const escaped = count.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return new RegExp(`(^|\\s)${escaped}(\\s|$)`)
@@ -57,14 +52,12 @@ function querySkeleton(panel: HTMLElement): Element | null {
   return panel.querySelector('[data-slot="skeleton"]')
 }
 
-/** The panel, or something inside it, says it is busy. */
 function isBusy(panel: HTMLElement): boolean {
   return (
     panel.getAttribute('aria-busy') === 'true' || panel.querySelector('[aria-busy="true"]') !== null
   )
 }
 
-/** The one element inside the row whose width is set inline: the bar, as a percent. */
 function barWidth(button: HTMLElement): number {
   const row = button.closest('li')
   if (!row) throw new Error('the row is not a list item')
@@ -77,7 +70,6 @@ function barWidth(button: HTMLElement): number {
   return Number.parseFloat(width)
 }
 
-/** Each panel's first tab shows its first default row: the page has loaded. */
 async function panelsLoaded(): Promise<void> {
   const firsts: [string, string][] = [
     ['Sources', 'Source is Google'],
@@ -94,7 +86,6 @@ function propertiesOf(requests: StatsRequest[]): string[] {
   return [...new Set(requests.map((request) => request.query.get('property') ?? ''))].sort()
 }
 
-/** A promise the test opens when it chooses: an answer held back until then. */
 function gate() {
   let release: (() => void) | undefined
   const opened = new Promise<void>((resolve) => {
@@ -112,14 +103,12 @@ function gate() {
 const FLAGS = { NL: '\u{1F1F3}\u{1F1F1}', DE: '\u{1F1E9}\u{1F1EA}' } as const
 const ANY_FLAG = /[\u{1F1E6}-\u{1F1FF}]/u
 
-/** The list item a row's button sits in. */
 function rowOf(button: HTMLElement): HTMLElement {
   const row = button.closest('li')
   if (!row) throw new Error('the row is not a list item')
   return row
 }
 
-/** The elements inside `row` whose own text nodes hold `text`. */
 function holdersOf(row: HTMLElement, text: string): Element[] {
   return Array.from(row.querySelectorAll('*')).filter((element) =>
     Array.from(element.childNodes).some(
@@ -128,7 +117,6 @@ function holdersOf(row: HTMLElement, text: string): Element[] {
   )
 }
 
-/** The row's flag sits in one element of its own, hidden from assistive tech, inside the row. */
 function expectHiddenFlag(row: HTMLElement, flag: string): void {
   const holders = holdersOf(row, flag)
   expect(holders).toHaveLength(1)
@@ -323,7 +311,6 @@ describe('requests', () => {
       'aria-selected',
       'true',
     )
-    // While the new tab loads: a skeleton, and no row at all, not even the old tab's
     expect(rowButtons(sources)).toHaveLength(0)
     expect(querySkeleton(sources)).not.toBeNull()
 
@@ -359,7 +346,6 @@ describe('requests', () => {
         ),
       ).toBe(true)
     })
-    // The previous list stays, marked busy, with no skeleton
     await waitFor(() => {
       expect(isBusy(sources)).toBe(true)
     })
@@ -388,7 +374,6 @@ describe('requests', () => {
       vi.useRealTimers()
     })
 
-    /** Renders the dashboard, waits for the four panels, lets a second pass; the count so far. */
     async function panelsShowing(path: string) {
       const view = renderDashboard(path)
       await panelsLoaded()
@@ -521,7 +506,6 @@ describe('states', () => {
 
     const devices = await findPanel('Devices')
     expect(await within(devices).findByText("Couldn't load devices.")).toBeVisible()
-    // One Retry on the page: the failed panel's
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
     const others: [string, string][] = [
       ['Sources', 'Source is Google'],
@@ -599,11 +583,9 @@ describe('countries', () => {
       expect.arrayContaining(['noopener', 'noreferrer']),
     )
     expect(countries).toHaveTextContent(/IP Geolocation by\s*DB-IP/)
-    // Under the list: after its last row
     const last = rowButtons(countries).at(-1)
     if (!last) throw new Error('the panel shows no row')
     expect(last.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // The credit belongs to Countries alone
     expect(screen.getAllByRole('link', { name: /DB-IP/ })).toHaveLength(1)
   })
 })
@@ -689,7 +671,6 @@ describe('filter', () => {
     expect(text.closest('button')).toBeNull()
     expectRows(pages, ['Page is /'])
     expect(text.closest('[title]')).toHaveAttribute('title', expect.stringMatching(/can.t filter/i))
-    // The count, its exact value and the bar stay
     const row = rowOf(text)
     expect(within(row).getByText(formatCompact(130))).toHaveAttribute('title', formatNumber(130))
     expect(barWidth(text)).toBeCloseTo(25, 1)

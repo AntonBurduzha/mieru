@@ -2,10 +2,7 @@ import { Link } from '@tanstack/react-router'
 
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
-/**
- * A page or a site that doesn't exist, or isn't the user's: the API answers 404 to both.
- * A <div>: inside the app it sits in the shell's <main>; the root wraps it in its own.
- */
+// A <div>: the shell or the root wraps it in a <main>
 export function NotFound() {
   useDocumentTitle('Not found')
   return (

@@ -7,8 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest'
 import { stubColorScheme } from './media'
 import { server } from './server'
 
-// Node's Request refuses a relative URL; the browser resolves it against the page. The client's
-// base URL is "" (same origin), so resolve against jsdom's location as a browser would
+// Node's Request refuses a relative URL; resolve it against jsdom's location, as a browser does
 const NodeRequest = globalThis.Request
 globalThis.Request = class extends NodeRequest {
   constructor(input: RequestInfo | URL, init?: RequestInit) {
@@ -16,15 +15,14 @@ globalThis.Request = class extends NodeRequest {
   }
 }
 
-// jsdom has no ResizeObserver, which the chart measures its width with. Nothing resizes here,
-// so a stub that never calls back leaves the chart at width 0: the tests read its table
+// jsdom has no ResizeObserver: a stub that never calls back leaves the chart at width 0, so
+// the tests read its table
 globalThis.ResizeObserver = class {
   observe() {}
   unobserve() {}
   disconnect() {}
 }
 
-// An unexpected request is a failure, not a silent pass-through
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' })
 })

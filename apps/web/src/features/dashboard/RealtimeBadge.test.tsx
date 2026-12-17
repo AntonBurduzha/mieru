@@ -6,14 +6,12 @@ import { choosePreset, findCard, lastQuery, renderDashboard } from '@/test/dashb
 import { internalError } from '@/test/handlers'
 import { server } from '@/test/server'
 
-/** The badge's text for `count`: the number, then "current visitor(s)", maybe after a dot. */
 function badgePattern(count: number): RegExp {
   return new RegExp(`^\\W*${String(count)} current ${count === 1 ? 'visitor' : 'visitors'}$`)
 }
 
 const normalized = (text: string) => text.replace(/\s+/g, ' ').trim()
 
-/** Matches the one element whose whole text reads `pattern`, not its ancestors. */
 function reading(pattern: RegExp) {
   return (_content: string, element: Element | null): boolean => {
     const reads = (el: Element) => pattern.test(normalized(el.textContent))
@@ -21,7 +19,6 @@ function reading(pattern: RegExp) {
   }
 }
 
-/** The dashboard's header, where the badge sits next to the domain. */
 async function findHeader(domain = 'alpha.example'): Promise<HTMLElement> {
   const heading = await screen.findByRole('heading', { level: 1, name: domain })
   const header = heading.closest('header')
@@ -41,7 +38,6 @@ function querySkeleton(header: HTMLElement): Element | null {
   return header.querySelector('[data-slot="skeleton"]')
 }
 
-/** The cards show the API's numbers: the rest of the page has loaded. */
 async function cardsLoaded(): Promise<void> {
   await within(await findCard('visitors')).findByText('845')
 }
@@ -94,7 +90,6 @@ describe('the realtime badge', () => {
     expect(queryAnyBadge(header)).not.toBeInTheDocument()
     expect(within(header).queryByRole('button', { name: /retry/i })).not.toBeInTheDocument()
     expect(within(header).queryByText(/couldn.t/i)).not.toBeInTheDocument()
-    // The rest of the page keeps working
     expect(within(await findCard('visitors')).getByText('845')).toBeInTheDocument()
   })
 
@@ -111,7 +106,6 @@ describe('the realtime badge', () => {
 
     await vi.waitFor(() => {
       expect(lastQuery(aggregates).get('period')).toBe('7d')
-      // Every request the view change started has been answered
       expect(queryClient.isFetching()).toBe(0)
     })
     expect(realtimes).toHaveLength(before)
@@ -129,10 +123,7 @@ describe('the realtime polling', () => {
     vi.useRealTimers()
   })
 
-  /**
-   * Renders the dashboard with a count the test can change, waits for the badge to show it,
-   * lets a second pass (a refetch on mount settles), and returns the requests made so far.
-   */
+  // A second passes after the badge shows, so the refetch on mount settles
   async function badgeShowing(
     path: string,
     answer: () => number | ReturnType<typeof internalError>,
@@ -164,7 +155,6 @@ describe('the realtime polling', () => {
   it('waits 30 s between asks, not less', async () => {
     const { realtimes, before } = await badgeShowing('/sites/1', () => 7)
 
-    // 20 s after the first count showed: still no new request
     await vi.advanceTimersByTimeAsync(19_000)
     expect(realtimes).toHaveLength(before)
 
@@ -185,7 +175,6 @@ describe('the realtime polling', () => {
 
     await vi.waitFor(() => {
       expect(realtimes.length).toBeGreaterThan(before)
-      // The failed poll has landed in the cache
       expect(queryClient.getQueryState(['realtime', 1])?.errorUpdateCount).toBeGreaterThan(0)
     })
     expect(await findBadge(header, 7)).toBeInTheDocument()

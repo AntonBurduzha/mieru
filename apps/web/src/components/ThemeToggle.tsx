@@ -19,7 +19,6 @@ const THEMES: { value: Theme; label: string }[] = [
 
 const ICONS = { light: Sun, dark: Moon, system: Monitor }
 
-/** Light, dark or the system's theme; the choice survives a reload. */
 export function ThemeToggle() {
   const { theme, setTheme } = useTheme()
   const Icon = ICONS[theme]

@@ -22,7 +22,7 @@ RECENT_TTL_S: Final = 30
 PAST_TTL_S: Final = 86_400
 REALTIME_TTL_S: Final = 10
 # A range counts as past this long after its end. Visits that started in it have ended by
-# then (the writer keeps a visit 2 h, decision 55), and a lagging writer has caught up
+# then (the writer keeps a visit 2 h), and a lagging writer has caught up
 SETTLED: Final = timedelta(hours=2)
 
 

@@ -1,4 +1,3 @@
-/** A control character or a space: browsers drop tabs and newlines from a URL. */
 function hasControlCharacter(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i)
@@ -7,11 +6,8 @@ function hasControlCharacter(value: string): boolean {
   return false
 }
 
-/**
- * The page to return to after logging in, kept on this site: a path that starts with `/`,
- * and not `//` or `/\`, which browsers read as another host. A control character is refused
- * too, since `/\t/evil.example` loses its tab and becomes `//evil.example`. Anything else is `/`.
- */
+// Browsers read `//` and `/\` as another host, and drop tabs and newlines from a URL, so
+// `/\t/evil.example` becomes `//evil.example`
 export function safeRedirect(target: unknown): string {
   if (typeof target !== 'string' || !target.startsWith('/')) return '/'
   if (target.startsWith('//') || target.startsWith('/\\')) return '/'

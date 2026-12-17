@@ -4,7 +4,6 @@ import { isApiError } from '@/api/errors'
 
 export const TOO_MANY_ATTEMPTS = 'Too many attempts. Try again in a minute.'
 
-/** The message at the top of a form, for an error no field owns (frontend.md section 9). */
 export function formMessage(error: unknown): string {
   if (!isApiError(error)) return 'Something went wrong. Try again.'
   if (error.status === 429) return TOO_MANY_ATTEMPTS
@@ -12,11 +11,6 @@ export function formMessage(error: unknown): string {
   return error.message
 }
 
-/**
- * Puts an API error where it belongs: FastAPI's field errors under the field the last `loc`
- * item names, a service's `details.reason` under the field `reasons` maps it to, and
- * anything else at the top of the form (`root.server`).
- */
 export function showApiError<T extends FieldValues>(
   error: unknown,
   setError: UseFormSetError<T>,

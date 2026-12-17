@@ -8,7 +8,6 @@ import { server } from '@/test/server'
 const ALPHA = makeSite({ id: 1, domain: 'alpha.example' })
 const BETA = makeSite({ id: 2, domain: 'beta.example' })
 
-/** The list item or table row that holds the site's link. */
 async function rowOf(domain: string): Promise<HTMLElement> {
   const link = await screen.findByRole('link', { name: new RegExp(domain.replace('.', '\\.')) })
   const row = link.closest('li, tr')
@@ -73,7 +72,6 @@ describe('the sites list', () => {
     if (!emptyState) throw new Error('"No sites yet" has no container')
     const link = within(emptyState).getByRole('link', { name: 'Add a site' })
     expect(link).toHaveAttribute('href', '/sites/new')
-    // The header keeps its own link too
     expect(screen.getAllByRole('link', { name: 'Add a site' })).toHaveLength(2)
 
     await user.click(link)

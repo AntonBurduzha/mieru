@@ -16,18 +16,11 @@ import type { FilterParam, StatsParams } from './search'
 import { StatsProblem } from './StatsProblem'
 import { useStatsProblem } from './useStatsProblem'
 
-/** Renders a list of rows; the panel passes its own, so both look the same. */
 export type RenderRows = (
   items: BreakdownItem[] | undefined,
   onFilter: (property: FilterParam, value: string) => void,
 ) => ReactNode
 
-/**
- * "Show more" and the dialog it opens: the tab's every value, 100 a page, with "Load more"
- * while the API has a next page. A row adds its filter and closes the dialog; focus then goes
- * to `focusAfterFilter`'s target, since "Show more" can vanish under the filter. Escape and the
- * close button give focus back to "Show more" (Radix's default).
- */
 export function BreakdownDialog({
   siteId,
   params,
@@ -44,13 +37,12 @@ export function BreakdownDialog({
   tab: PanelTab
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Whether the panel's first page has a next one */
   showMore: boolean
   onFilter: (property: FilterParam, value: string) => void
   focusAfterFilter: () => void
   renderRows: RenderRows
 }) {
-  // Set by a row click, read when the dialog hands focus back
+  // After a row's filter, "Show more" may be gone, so Radix can't hand focus back to it
   const filtered = useRef(false)
 
   return (
@@ -92,10 +84,6 @@ export function BreakdownDialog({
   )
 }
 
-/**
- * The dialog's rows, fetched while it is open: a closing dialog asks for nothing more, and
- * keeps its rows while the filter it set changes the view.
- */
 function DialogRows({
   siteId,
   params,
@@ -113,6 +101,7 @@ function DialogRows({
 }) {
   const query = useInfiniteQuery({
     ...breakdownPagesQuery(siteId, params, tab.property),
+    // A closing dialog asks for nothing more, and keeps its rows while its filter changes the view
     enabled: open,
   })
   const problem = useStatsProblem(query)

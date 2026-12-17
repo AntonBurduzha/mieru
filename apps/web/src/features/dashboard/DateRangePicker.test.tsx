@@ -68,7 +68,6 @@ describe('the date picker', () => {
       vi.useRealTimers()
     })
 
-    /** The dashboard on the 15th (UTC), with the custom range's calendar open. */
     async function openCalendar(path: string) {
       vi.useFakeTimers({ toFake: ['Date'] })
       vi.setSystemTime(new Date('2026-11-15T20:00:00Z'))
@@ -80,7 +79,6 @@ describe('the date picker', () => {
       return view
     }
 
-    /** A day of November 2026 in the calendar, by its full date ("November 3rd, 2026"). */
     function day(date: number): HTMLElement {
       return screen.getByRole('button', {
         name: new RegExp(`November ${date}(st|nd|rd|th)?, 2026`),
@@ -90,7 +88,6 @@ describe('the date picker', () => {
     it("offers days up to the site's today, never after it", async () => {
       await openCalendar('/sites/1?period=today')
 
-      // The browser is still on the 15th; the site is on the 16th
       expect(day(16)).toBeEnabled()
       expect(day(17)).toBeDisabled()
       expect(day(30)).toBeDisabled()

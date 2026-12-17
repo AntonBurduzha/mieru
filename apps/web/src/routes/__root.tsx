@@ -28,11 +28,8 @@ function Root() {
 
 const RELOADED = 'mieru-chunk-reload'
 
-/**
- * A lazy chunk that is gone (a deploy removed it from under an open tab): reload once to get
- * the new build. The flag stops a loop when the new build fails the same way; it is cleared
- * once a page has stayed up for a while.
- */
+// A deploy removed a lazy chunk from under an open tab: reload once for the new build. The flag
+// stops a loop when the new build fails the same way; it clears once a page has stayed up
 function useReloadOnMissingChunk() {
   useEffect(() => {
     const onPreloadError = (event: Event) => {

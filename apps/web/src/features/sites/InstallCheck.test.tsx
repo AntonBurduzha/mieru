@@ -17,14 +17,13 @@ const INSTALLED = 'Installed: Mieru received the first event'
 const NO_EVENT =
   "No event yet. Check that the snippet is on the page, and that an ad blocker isn't blocking it."
 
-/** The page of a site whose install check answers `installed`. */
 function renderGuide(installed: VerifyAnswer = false) {
   return renderDashboard('/sites/1', { sites: [SITE], installed })
 }
 
 const normalized = (text: string) => text.replace(/\s+/g, ' ').trim()
 
-/** Matches the one element whose whole text reads `text`, not its ancestors. */
+// Only the element whose whole text reads `text`, not its ancestors
 function reading(text: string) {
   return (_content: string, element: Element | null): boolean => {
     const reads = (el: Element) => normalized(el.textContent) === text
@@ -32,7 +31,6 @@ function reading(text: string) {
   }
 }
 
-/** The status line saying `text`; fails unless the text sits in a `role="status"` element. */
 async function findStatus(text: string): Promise<HTMLElement> {
   const line = await screen.findByText(text)
   const status = line.closest('[role="status"]')
@@ -71,7 +69,6 @@ describe('the install guide', () => {
     expect(region.tagName).toBe('PRE')
     expect(region.textContent).toBe(SNIPPET)
 
-    // Tab, from the page's start, reaches the snippet before the copy button
     const copy = screen.getByRole('button', { name: 'Copy snippet' })
     for (let i = 0; i < 50 && document.activeElement !== copy; i++) {
       await user.tab()
@@ -120,14 +117,14 @@ describe('the install check', () => {
     vi.useRealTimers()
   })
 
-  /** Moves time on by `ms`, 5 s at a time, so each poll's answer lands before the next. */
+  // 5 s at a time, so each poll's answer lands before the next
   async function advanceBy(ms: number): Promise<void> {
     for (let passed = 0; passed < ms; passed += 5_000) {
       await vi.advanceTimersByTimeAsync(Math.min(5_000, ms - passed))
     }
   }
 
-  /** Waits until no check is in flight, so a count of requests stays put unless one is asked. */
+  // No check in flight, so a count of requests stays put unless one is asked
   async function settled(queryClient: ReturnType<typeof renderGuide>['queryClient']) {
     await vi.waitFor(() => {
       expect(queryClient.isFetching({ queryKey: VERIFY_KEY })).toBe(0)

@@ -9,7 +9,6 @@ Password = Annotated[str, Field(max_length=1024)]
 
 
 class RegisterRequest(BaseModel):
-  # Spaces around the address are dropped before it is checked as an email
   email: Annotated[EmailStr, StringConstraints(strip_whitespace=True)]
   password: Password
 

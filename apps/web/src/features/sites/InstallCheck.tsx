@@ -11,18 +11,11 @@ const INSTALLED = 'Installed: Mieru received the first event'
 const NO_EVENT =
   "No event yet. Check that the snippet is on the page, and that an ad blocker isn't blocking it."
 
-/**
- * The page of a site without events: its snippet, a copy button, and a live check that asks
- * every 5 s whether the first event has arrived. After 10 minutes without one it stops asking
- * and offers "Check again", which asks at once and waits 10 more minutes. Once green,
- * "Open the dashboard" calls `onDone`.
- */
 export function InstallCheck({ site, onDone }: { site: Site; onDone: () => void }) {
   // Each wait gets its own number: "Check again" starts a new one, and with it a new timer
   const [wait, setWait] = useState(0)
   const [timedOut, setTimedOut] = useState(false)
-  // Disabled once timed out: no poll and no refetch on focus. Enabled again, a stale query
-  // asks at once
+  // Disabled once timed out: no poll, no refetch on focus. Enabled again, it asks at once
   const check = useQuery({ ...verifyQuery(site.id), enabled: !timedOut })
   const installed = check.data === true
   const headingId = useId()
@@ -60,9 +53,8 @@ export function InstallCheck({ site, onDone }: { site: Site; onDone: () => void 
           Paste it into the <code className="font-mono">{'<head>'}</code> of every page of{' '}
           <span className="break-all">{site.domain}</span>, then open one in a browser.
         </p>
-        {/* Text, never HTML: React escapes it, so the markup shows and nothing runs. At
-            320 px the lines overflow and the box scrolls sideways: a named region in the
-            tab order, so the keyboard can reach it and scroll it with the arrow keys */}
+        {/* Text, never HTML: React escapes it, so nothing runs. At 320 px it scrolls sideways:
+            a named region in the tab order, so the keyboard can scroll it */}
         <pre
           role="region"
           aria-label="Snippet"

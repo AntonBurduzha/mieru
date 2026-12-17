@@ -119,8 +119,7 @@ describe('the dashboard search schema', () => {
 })
 
 describe('defaults in the URL', () => {
-  // A link built to the dashboard goes through the route's search middlewares. The search is
-  // plain strings here, as a URL holds them, so it skips the route's typed search
+  // Through the route's search middlewares, from plain strings as a URL holds them
   function hrefOf(search: Record<string, string>): URLSearchParams {
     const router = createAppRouter({
       queryClient: createTestQueryClient(),

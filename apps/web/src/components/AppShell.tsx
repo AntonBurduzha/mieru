@@ -6,7 +6,6 @@ import { ThemeToggle } from '@/components/ThemeToggle'
 import { Toaster } from '@/components/Toaster'
 import { UnverifiedBanner } from '@/features/auth'
 
-/** Every logged-in page: the header (home, theme, account), the banner, then the page. */
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-svh flex-col">

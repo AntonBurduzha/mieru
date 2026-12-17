@@ -5,7 +5,6 @@ import { cn } from '@/lib/cn'
 
 import type { Problem } from './useStatsProblem'
 
-/** "Stats are busy. Retrying…", or the error with Retry, in the panel's place. */
 export function StatsProblem({
   query,
   problem,

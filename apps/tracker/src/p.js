@@ -1,10 +1,5 @@
-// Mieru's tracking script: a page view on load and on single-page-app navigation,
-// and custom events through window.mieru(name, {props}). It stores nothing in the
-// browser, and sends nothing from file: pages, automated browsers, or a browser
-// whose owner set localStorage.mieru_ignore to "true".
 (() => {
   const script = document.currentScript;
-  // Events go to the host the script came from, for example https://in.mieru.example/api/event
   const endpoint = new URL("/api/event", script.src);
   const domain = script.getAttribute("data-domain") || location.hostname;
   // Calls made before the script loaded, kept by the stub in the site's snippet

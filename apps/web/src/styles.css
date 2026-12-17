@@ -2,10 +2,8 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 
-/* The class "dark" on <html> (public/theme-init.js, then useTheme) switches the tokens */
 @custom-variant dark (&:is(.dark *));
 
-/* Design tokens: components use these names, never raw colours (frontend.md section 8) */
 @theme inline {
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,

@@ -1,4 +1,4 @@
-// Its own chunk: react-day-picker loads only when the custom range opens (decision 76)
+// Its own chunk: react-day-picker loads only when the custom range opens
 import { useState } from 'react'
 import type { DateRange } from 'react-day-picker'
 
@@ -9,29 +9,23 @@ import { rangeDays } from './search'
 
 const MAX_DAYS = 366
 
-/** `YYYY-MM-DD` as a local Date, the way the calendar counts days. */
+// Local time, not UTC: the calendar counts days in local time
 function toDate(day: string): Date {
   const [year = 1970, month = 1, date = 1] = day.split('-').map(Number)
   return new Date(year, month - 1, date)
 }
 
-/** A calendar's local Date as `YYYY-MM-DD`. */
 function toDay(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-/**
- * The custom range: a calendar that offers no day after the site's `today`, and Apply, which
- * hands over the range once it holds a day and is at most 366 days long.
- */
 export default function CustomRange({
   today,
   from,
   to,
   onApply,
 }: {
-  /** The site's today, `YYYY-MM-DD`. */
   today: string
   from?: string
   to?: string

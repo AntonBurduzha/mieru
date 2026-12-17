@@ -109,7 +109,6 @@ def assign_sessions(events: Sequence[BatchEvent], found: Mapping[str, SessionRec
     if candidate is not None and ts - candidate.last < SESSION_GAP_MS:
       record = candidate.model_copy(update={"last": max(candidate.last, ts)})
       if candidate_key != key:
-        # The session moves to today's id; yesterday's key goes
         del live[candidate_key]
         written.pop(candidate_key, None)
         moved[candidate_key] = None

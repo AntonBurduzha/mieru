@@ -123,7 +123,6 @@ describe('the visitors chart', () => {
 
     const retry = await screen.findByRole('button', { name: 'Retry' })
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
-    // The cards still work
     expect(await within(await findCard('visitors')).findByText('845')).toBeInTheDocument()
 
     server.use(timeseriesHandler(DAY_POINTS))

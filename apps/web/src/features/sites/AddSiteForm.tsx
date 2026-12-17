@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
-// zod/mini: the tree-shakable API (conventions.md section 4)
+// zod/mini, not zod: the full one would push the page over its size budget
 import * as z from 'zod/mini'
 
 import { isApiError } from '@/api/errors'
@@ -27,13 +27,9 @@ const schema = z.object({
 })
 type Values = z.infer<typeof schema>
 const FIELDS = ['domain', 'timezone'] as const
-// The service's refusals of a domain: shown under Domain with the API's own message
 const DOMAIN_CODES = new Set(['invalid_domain', 'conflict'])
 
-/**
- * Every IANA zone the browser knows, plus UTC, and the browser's own zone to start with. Only a
- * preselection: the stats are computed on the server, in the site's timezone.
- */
+// Only a preselection: the stats are computed on the server, in the site's timezone
 function timezones(): { zones: string[]; browserZone: string } {
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const zones = new Set(Intl.supportedValuesOf('timeZone'))
@@ -42,7 +38,6 @@ function timezones(): { zones: string[]; browserZone: string } {
   return { zones: [...zones].sort(), browserZone }
 }
 
-/** A new site: its domain and timezone. `onCreated` gets the site the API answered. */
 export function AddSiteForm({ onCreated }: { onCreated: (site: Site) => void }) {
   const createSite = useCreateSite()
   const [{ zones, browserZone }] = useState(timezones)

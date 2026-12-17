@@ -4,7 +4,6 @@ import { DateRangePicker, type PeriodChoice } from './DateRangePicker'
 import { RealtimeBadge } from './RealtimeBadge'
 import { SiteSwitcher } from './SiteSwitcher'
 
-/** The domain as the page's heading, the site switcher, the current visitors, and the date picker. */
 export function DashboardHeader({
   site,
   period,

@@ -5,7 +5,6 @@ import { meHandler } from '@/test/handlers'
 import { renderApp } from '@/test/render'
 import { server } from '@/test/server'
 
-/** Resolves after the browser's next frame, when a pending focus move would have run. */
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => {
     requestAnimationFrame(() => {

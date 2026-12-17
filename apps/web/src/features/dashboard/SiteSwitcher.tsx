@@ -12,7 +12,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { sitesQuery } from '@/features/sites'
 
-/** A menu of the user's sites, each linked to its dashboard, with the current one marked. */
 export function SiteSwitcher({ siteId }: { siteId: number }) {
   const sites = useQuery(sitesQuery)
   return (

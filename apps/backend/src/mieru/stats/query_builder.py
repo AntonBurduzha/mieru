@@ -66,7 +66,7 @@ VISIT_PAGE_ON_SESSIONS: Final[dict[str, str]] = {
   "entry_page": "entry_path = {entry_page:String}",
   "exit_page": "exit_path = {exit_page:String}",
 }
-# On events: the events of those visits, among the visits started in the range (decision 68)
+# On events: the events of those visits, among the visits started in the range
 VISIT_PAGE_ON_EVENTS: Final[dict[str, str]] = {
   "entry_page": (
     "session_id IN (SELECT session_id FROM sessions WHERE "  # noqa: S608 (constants only)

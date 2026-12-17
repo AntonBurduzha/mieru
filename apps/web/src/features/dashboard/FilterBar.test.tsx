@@ -59,7 +59,6 @@ describe('the filter bar', () => {
   it('shows no chips without filters', async () => {
     renderDashboard('/sites/1')
 
-    // The dashboard is up: the cards show the API's number
     expect(await within(await findCard('visitors')).findByText('845')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Remove filter/ })).not.toBeInTheDocument()
   })

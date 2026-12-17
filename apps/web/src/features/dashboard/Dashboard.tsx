@@ -17,12 +17,6 @@ import { VisitorsChart } from './VisitorsChart'
 // The route file imports this one; getRouteApi reads the route's types without importing it
 const route = getRouteApi('/_app/sites/$siteId/')
 
-/**
- * A site's dashboard: the header (domain, site switcher, date picker), the filters, the cards
- * the chart and the four breakdown panels. The view lives in the URL; changing it keeps the old
- * numbers on screen, dimmed under a thin progress bar, until the new ones arrive. Each panel
- * dims on its own.
- */
 export function Dashboard({ site }: { site: Site }) {
   const search = route.useSearch()
   const navigate = route.useNavigate()
@@ -79,7 +73,6 @@ export function Dashboard({ site }: { site: Site }) {
             timezone={site.timezone}
             panel={panel}
             periodPhrase={periodPhrase(search)}
-            // A row click sets its property's filter, replacing any value it had
             onFilter={(property, value) => {
               void navigate({ search: (prev) => withFilter(prev, property, value) })
             }}
