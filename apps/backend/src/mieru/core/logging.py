@@ -6,6 +6,7 @@ import uuid
 from typing import Literal
 
 import structlog
+from opentelemetry import trace
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from structlog.typing import EventDict, Processor, WrappedLogger
@@ -14,6 +15,16 @@ REQUEST_ID_HEADER = "X-Request-Id"
 REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 log = structlog.get_logger(__name__)
+
+
+def add_trace_context(_logger: WrappedLogger, _method: str, event_dict: EventDict) -> EventDict:
+  """Add the current span's trace_id and span_id, as hex, while a span is current."""
+  context = trace.get_current_span().get_span_context()
+  # An unsampled span is valid too: its ids are logged although no backend stores it
+  if context.is_valid:
+    event_dict["trace_id"] = trace.format_trace_id(context.trace_id)
+    event_dict["span_id"] = trace.format_span_id(context.span_id)
+  return event_dict
 
 
 def configure_logging(*, service: str, env: Literal["local", "test", "prod"]) -> None:
@@ -25,6 +36,7 @@ def configure_logging(*, service: str, env: Literal["local", "test", "prod"]) ->
 
   shared: list[Processor] = [
     structlog.contextvars.merge_contextvars,
+    add_trace_context,
     structlog.stdlib.add_log_level,
     add_service,
     structlog.processors.TimeStamper(fmt="iso", utc=True),

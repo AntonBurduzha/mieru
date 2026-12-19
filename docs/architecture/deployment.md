@@ -24,7 +24,7 @@ Nothing in this design is specific to Hetzner: any EU x86 server of this size un
 | `api` | mieru-app | edge, internal | no | Yes |
 | `writer`, `worker` | mieru-app | internal | no | Yes |
 | `postgres`, `redis`, `clickhouse` | official images | internal | no | No |
-| `alloy` | grafana/alloy, privileged, as root | edge (it sends out to Grafana Cloud) | no | No: by hand after a change to it or `ops/alloy/` (`ops/README.md` section 11). Host metrics, each container's memory and CPU (cAdvisor), the backups' last-success files, and every container's log but its own, over OTLP to Grafana Cloud ([decision 80](decisions.md)) |
+| `alloy` | grafana/alloy, privileged, as root | edge (it sends out to Grafana Cloud), internal (the apps send to it) | no | No: by hand after a change to it or `ops/alloy/` (`ops/README.md` section 11). Host metrics, each container's memory and CPU (cAdvisor), the backups' last-success files, and every container's log but its own, over OTLP to Grafana Cloud ([decision 80](decisions.md)). Since T29 it also receives the apps' traces and `mieru.*` metrics on `alloy:4318`, OTLP over HTTP, published on no host port, and forwards them the same way ([decision 82](decisions.md)) |
 
 **Routing (Caddy)**
 

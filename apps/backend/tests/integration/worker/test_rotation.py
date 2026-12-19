@@ -15,9 +15,11 @@ import time_machine
 from sqlalchemy.ext.asyncio import AsyncSession
 from structlog.testing import capture_logs
 from structlog.typing import EventDict
+from tests.conftest import TelemetryProbe
 from tests.integration.conftest import eventually
 
 from mieru.core import clock
+from mieru.core.logging import add_trace_context
 from mieru.db.session import SessionFactory
 from mieru.repositories.salts import get_salts, insert_salt
 from mieru.worker.rotation import rotate_forever
@@ -140,3 +142,39 @@ async def test_a_failed_run_logs_job_failed_and_the_loop_keeps_running(
   assert events.index("job_failed") < events.index("salts_rotated")
   # The run after the failure waited for 01:00 instead of retrying at once (at 00:59:58)
   assert runs[1] >= datetime(2001, 3, 11, 0, 59, 59, tzinfo=UTC)
+
+
+async def test_failure_counted_and_logged_with_trace_id(telemetry: TelemetryProbe) -> None:
+  stop = asyncio.Event()
+  failures = telemetry.total("mieru.worker.job.failures", {"task": "rotate_salts"})
+
+  @asynccontextmanager
+  async def down_sessions() -> AsyncIterator[AsyncSession]:
+    """Postgres is down for every run"""
+    raise ConnectionRefusedError("postgres is down")
+    yield  # pragma: no cover
+
+  # Only add_trace_context runs before the capture, so a line shows the ids it adds
+  with (
+    capture_logs(processors=[add_trace_context]) as logs,
+    time_machine.travel(BEFORE_MIDNIGHT, tick=True),
+  ):
+    async with running(down_sessions, stop) as task:
+
+      async def failed() -> bool:
+        return task.done() or bool(logged(logs, "job_failed"))
+
+      await eventually(failed, timeout_s=10)
+      stop.set()
+      async with asyncio.timeout(1):
+        await task
+
+  assert telemetry.total("mieru.worker.job.failures", {"task": "rotate_salts"}) - failures == 1
+  jobs = [span for span in telemetry.spans() if span.name == "worker.rotate_salts"]
+  assert len(jobs) == 1
+  context = jobs[0].get_span_context()
+  assert context is not None
+  [line] = logged(logs, "job_failed")
+  # The line is logged inside the job's span: its ids are that span's
+  assert line.get("trace_id") == f"{context.trace_id:032x}"
+  assert line.get("span_id") == f"{context.span_id:016x}"

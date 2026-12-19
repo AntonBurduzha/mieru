@@ -11,6 +11,9 @@ x-app: &app
     CLICKHOUSE_READER_URL: http://mieru_reader:${CLICKHOUSE_READER_PASSWORD:?}@clickhouse:8123/mieru
     APP_BASE_URL: https://${MIERU_DOMAIN:?}
     INGEST_BASE_URL: https://in.${MIERU_DOMAIN:?}
+    # Traces and metrics to alloy; 1 in the rehearsal keeps every trace
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+    OTEL_TRACES_SAMPLER_RATIO: ${OTEL_TRACES_SAMPLER_RATIO:-0.1}
   networks: [edge, internal]
   restart: unless-stopped
 
@@ -50,6 +53,8 @@ services:
 
   ingest-1: &ingest
     <<: *app
+    # The telemetry's service.instance.id: one series per replica, the same after a recreate
+    hostname: ingest-1
     # --no-proxy-headers: the client IP comes only from X-Real-IP, which Caddy sets
     command: ["uvicorn", "--factory", "mieru.ingest.app:create_app",
               "--host", "0.0.0.0", "--port", "8001", "--no-proxy-headers"]
@@ -65,9 +70,11 @@ services:
 
   ingest-2:
     <<: *ingest
+    hostname: ingest-2
 
   api:
     <<: *app
+    hostname: api
     command: ["uvicorn", "--factory", "mieru.api.app:create_app",
               "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
     healthcheck:
@@ -83,6 +90,7 @@ services:
   # No port, so no healthcheck: deploy.sh waits for startup_complete in the log instead
   writer:
     <<: *app
+    hostname: writer
     command: ["python", "-m", "mieru.writer"]
     # Nothing outside reaches it, and it reaches nothing outside
     networks: [internal]
@@ -96,6 +104,7 @@ services:
 
   worker:
     <<: *app
+    hostname: worker
     command: ["python", "-m", "mieru.worker"]
     networks: [internal]
     depends_on:
@@ -199,7 +208,9 @@ services:
       - ${MIERU_METRICS_DIR:-/var/lib/mieru/metrics}:/var/lib/mieru/metrics:ro
       # Where each container's log was read up to: a recreate doesn't send them again
       - alloy-data:/var/lib/alloy/data
-    networks: [edge]
+    # edge for its way out; internal so the writer and the worker reach its OTLP receiver
+    # on alloy:4318, which no port publishes on the host
+    networks: [edge, internal]
     mem_limit: 320m
     restart: unless-stopped
 

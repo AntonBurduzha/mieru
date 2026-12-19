@@ -30,7 +30,7 @@ A task runs through `/task` in two runs. Run 1 writes the spec in `docs/tasks/T<
 - Edit only the files the spec allows. Tests come first.
 - The spec is committed when it's approved. Nothing else is committed until run 2.
 - Markdown docs are Claude's job. The developer never edits docs or commits by hand.
-- Work outside a task stays uncommitted. The developer reviews it in Cursor and runs `/commit`, which makes one commit, and amends it until the push.
+- Work outside a task stays uncommitted. The developer reviews it in Zed and runs `/commit`, which makes one commit, and amends it until the push.
 - Never push. The developer pushes and opens the PR.
 - The developer is the only author: commits and PR descriptions carry no `Co-Authored-By` trailer and no "Generated with Claude Code" line.
 

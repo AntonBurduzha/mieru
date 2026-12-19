@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Request, Response
+from opentelemetry import metrics
 
 from mieru.core import clock, health, redis
 from mieru.core.errors import NotFound
@@ -11,6 +12,19 @@ router = APIRouter()
 
 DROPPED_HEADER = "X-Mieru-Dropped"
 SCRIPT_TYPE = "text/javascript; charset=utf-8"
+
+meter = metrics.get_meter(__name__)
+# Beside Counters, which keeps the logged events_counted line as it was
+dropped_counter = meter.create_counter(
+  "mieru.ingest.dropped", description="Events dropped, by reason"
+)
+accepted_counter = meter.create_counter("mieru.ingest.accepted", description="Events accepted")
+
+
+def start_counters() -> None:
+  """Export the accepted count from startup. With nothing accepted, the drops alert then
+  divides by a zero rate, which fires, instead of by a missing series, which reads as OK."""
+  accepted_counter.add(0)
 
 
 @router.get("/health")
@@ -58,8 +72,10 @@ async def event(request: Request) -> Response:
     reason = await delivery.send(result, now=now)
   if reason is not None:
     counters.dropped[reason] += 1
+    dropped_counter.add(1, {"reason": reason})
     return dropped(reason)
   counters.accepted += 1
+  accepted_counter.add(1)
   return Response(status_code=202)
 
 

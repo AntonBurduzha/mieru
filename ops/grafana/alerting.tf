@@ -82,6 +82,56 @@ locals {
       summary   = "No metric from the server's Alloy: the container, the server or the token is down"
     }
   }
+
+  # The apps' own metrics, sent every 60 s. No data is OK: a histogram has no series
+  # until its first request, and "Alloy silent" and the checks cover a stack that is down
+  pipeline_rules = {
+    "Ingest p99 over 100 ms" = {
+      expr      = "histogram_quantile(0.99, sum by (le) (rate(mieru_ingest_duration_seconds_bucket{env=\"prod\", http_route=\"/api/event\"}[5m])))"
+      op        = "gt"
+      threshold = 0.1
+      pending   = "5m"
+      no_data   = "OK"
+      summary   = "Ingest answers /api/event in {{ humanizeDuration $values.A.Value }} at p99"
+    }
+    # Ingest exports accepted from startup at 0, and a missing rate counts as 0 too, so drops
+    # with nothing accepted divide by zero: +Inf, which fires. NaN when nothing came in
+    "Drops over 1% of accepted" = {
+      expr      = "sum(rate(mieru_ingest_dropped_total{env=\"prod\", reason!=\"bot\"}[5m])) / (sum(rate(mieru_ingest_accepted_total{env=\"prod\"}[5m])) or vector(0))"
+      op        = "gt"
+      threshold = 0.01
+      pending   = "10m"
+      no_data   = "OK"
+      summary   = "Ingest drops {{ humanizePercentage $values.A.Value }} of what it accepts, bots aside; the reasons are on the Pipeline dashboard"
+    }
+    # Each failed cycle counts, a Redis outage too. Points 60 s apart: the window sees one
+    # export interval's increase, and the pending minute asks for the next one too
+    "Writer failing" = {
+      expr      = "sum(increase(mieru_writer_insert_failures_total{env=\"prod\"}[2m]))"
+      op        = "gt"
+      threshold = 0
+      pending   = "1m"
+      no_data   = "OK"
+      summary   = "The writer failed {{ humanize $values.A.Value }} cycles in 2 min: its batch_failed lines name the error"
+    }
+    "Stats p95 over 1 s" = {
+      expr      = "histogram_quantile(0.95, sum by (le, kind) (rate(mieru_stats_query_duration_seconds_bucket{env=\"prod\"}[10m])))"
+      op        = "gt"
+      threshold = 1
+      pending   = "10m"
+      no_data   = "OK"
+      summary   = "The {{ $labels.kind }} stats query takes {{ humanizeDuration $values.A.Value }} at p95"
+    }
+    # The worker adds a zero at startup, so its first failure is an increase too
+    "Worker job failed" = {
+      expr      = "sum by (task) (increase(mieru_worker_job_failures_total{env=\"prod\"}[1h]))"
+      op        = "gt"
+      threshold = 0
+      pending   = "0s"
+      no_data   = "OK"
+      summary   = "{{ $labels.task }} failed in the last hour: the worker's job_failed line has the error type"
+    }
+  }
 }
 
 resource "grafana_rule_group" "server" {
@@ -119,6 +169,62 @@ resource "grafana_rule_group" "server" {
       }
 
       # C: the threshold on A, a server-side expression
+      data {
+        ref_id         = "C"
+        datasource_uid = "-100"
+        relative_time_range {
+          from = 0
+          to   = 0
+        }
+        model = jsonencode({
+          refId      = "C"
+          type       = "threshold"
+          expression = "A"
+          datasource = { type = "__expr__", uid = "-100" }
+          conditions = [{
+            evaluator = { type = rule.value.op, params = [rule.value.threshold] }
+          }]
+        })
+      }
+    }
+  }
+}
+
+# The same rule shape as Server's, on the apps' metrics
+resource "grafana_rule_group" "pipeline" {
+  name             = "Pipeline"
+  folder_uid       = grafana_folder.mieru.uid
+  interval_seconds = 60
+
+  dynamic "rule" {
+    for_each = local.pipeline_rules
+    content {
+      name           = rule.key
+      condition      = "C"
+      for            = rule.value.pending
+      no_data_state  = rule.value.no_data
+      exec_err_state = "Alerting"
+      annotations = {
+        summary = rule.value.summary
+      }
+
+      data {
+        ref_id         = "A"
+        datasource_uid = data.grafana_data_source.prom.uid
+        relative_time_range {
+          from = 600
+          to   = 0
+        }
+        model = jsonencode({
+          refId         = "A"
+          expr          = rule.value.expr
+          instant       = true
+          range         = false
+          intervalMs    = 1000
+          maxDataPoints = 43200
+        })
+      }
+
       data {
         ref_id         = "C"
         datasource_uid = "-100"

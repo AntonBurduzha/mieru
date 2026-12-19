@@ -8,7 +8,8 @@ from mieru.core import redis
 from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings, get_settings
 from mieru.core.logging import configure_logging
-from mieru.writer.consumer import ensure_group, run_forever
+from mieru.core.telemetry import setup_telemetry
+from mieru.writer.consumer import ensure_group, run_forever, watch_stream
 
 log = structlog.get_logger(__name__)
 
@@ -35,15 +36,20 @@ async def run(settings: Settings) -> None:
       batch_max=settings.writer_batch_max,
       flush_ms=settings.writer_flush_ms,
     )
-    await run_forever(
-      client,
-      clickhouse,
-      batch_max=settings.writer_batch_max,
-      flush_ms=settings.writer_flush_ms,
-      stop=stop,
-      # The crash test only; Settings refuses it when ENV=prod
-      crash_after_insert=settings.writer_test_crash_after_insert,
-    )
+    # The stream's gauges, beside the batches; the same stop ends both
+    async with asyncio.TaskGroup() as tasks:
+      tasks.create_task(watch_stream(client, stop=stop))
+      tasks.create_task(
+        run_forever(
+          client,
+          clickhouse,
+          batch_max=settings.writer_batch_max,
+          flush_ms=settings.writer_flush_ms,
+          stop=stop,
+          # The crash test only; Settings refuses it when ENV=prod
+          crash_after_insert=settings.writer_test_crash_after_insert,
+        )
+      )
   log.info("shutdown_complete")
 
 
@@ -51,7 +57,12 @@ def main() -> None:
   """The writer's entry point: python -m mieru.writer."""
   settings = get_settings()
   configure_logging(service="writer", env=settings.env)
-  asyncio.run(run(settings))
+  telemetry = setup_telemetry(settings, service="writer")
+  try:
+    asyncio.run(run(settings))
+  finally:
+    # Export what is queued; the SDK's atexit hook then shuts the providers down
+    telemetry.flush()
 
 
 if __name__ == "__main__":

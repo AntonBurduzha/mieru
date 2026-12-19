@@ -34,7 +34,7 @@ Two callers use this:
 3. On a task branch (`t<nn>-<slug>`), also read the spec `docs/tasks/T<NN>-*.md`.
 4. For the message style, read `git log --format=%s -20`.
 
-Never print a diff or a code excerpt in your reply. The developer reads diffs in Cursor.
+Never print a diff or a code excerpt in your reply. The developer reads diffs in Zed.
 
 ## 3. One commit
 

@@ -51,8 +51,8 @@ class Settings(BaseSettings):
   # Relative to the working directory: apps/backend/.outbox for the local commands
   email_outbox_dir: Path = Path(".outbox")
 
-  otel_exporter_otlp_endpoint: AnyHttpUrl = AnyHttpUrl("http://localhost:4317")
-  otel_service_name: str | None = None
+  # A base URL: the exporters post to <base>/v1/traces and /v1/metrics. Unset, nothing is sent
+  otel_exporter_otlp_endpoint: AnyHttpUrl | None = None
   otel_traces_sampler_ratio: float = Field(default=0.1, ge=0.0, le=1.0)
   git_sha: str = "dev"
   mieru_version: str | None = None

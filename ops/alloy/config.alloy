@@ -157,16 +157,70 @@ otelcol.processor.transform "logs" {
   }
 }
 
+// The apps' own traces and metrics, from the internal network only: nothing publishes
+// 4318 on the host. Their spans carry no IP, user agent, referrer, query string or body
+otelcol.receiver.otlp "apps" {
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+
+  output {
+    metrics = [otelcol.processor.filter.apps.input]
+    traces  = [otelcol.processor.batch.default.input]
+  }
+}
+
+// Only the mieru.* names count toward the 10k series: anything else an SDK adds stays here
+otelcol.processor.filter "apps" {
+  error_mode = "ignore"
+
+  metric_conditions {
+    context    = "metric"
+    conditions = [`not HasPrefix(name, "mieru.")`]
+  }
+
+  output {
+    metrics = [otelcol.processor.transform.apps.input]
+  }
+}
+
+// The same env label as the host metrics, so one dashboard variable selects both. The apps'
+// own deployment.environment says prod in the rehearsal too
+otelcol.processor.transform "apps" {
+  error_mode = "ignore"
+
+  // As a label, the commit would start new series for every metric at each deploy. Only the
+  // metrics lose it: the traces keep it
+  metric_statements {
+    context    = "resource"
+    statements = [
+      `delete_key(resource.attributes, "service.version")`,
+    ]
+  }
+
+  metric_statements {
+    context    = "datapoint"
+    statements = [
+      string.format("set(datapoint.attributes[\"env\"], %q)", sys.env("MIERU_ENV")),
+    ]
+  }
+
+  output {
+    metrics = [otelcol.processor.batch.default.input]
+  }
+}
+
 otelcol.processor.batch "default" {
   timeout = "5s"
 
   output {
     metrics = [otelcol.exporter.otlphttp.grafana_cloud.input]
     logs    = [otelcol.exporter.otlphttp.grafana_cloud.input]
+    traces  = [otelcol.exporter.otlphttp.grafana_cloud.input]
   }
 }
 
-// Appends /v1/metrics and /v1/logs to the endpoint. At most 100 requests wait in memory
+// Appends /v1/metrics, /v1/logs and /v1/traces to the endpoint. At most 100 requests wait in memory
 // (a few minutes of an outage, under the 320 MB limit); past that the sources wait too,
 // rather than dropping: on a first start, the containers' whole Docker logs come at once
 otelcol.exporter.otlphttp "grafana_cloud" {

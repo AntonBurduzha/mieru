@@ -57,7 +57,7 @@ A new decision gets the next number: a row here and the full row at the end of i
 | 47 | Bot detection in ingest | A hand-written token regex, and empty is a bot | [write-path](decisions/write-path.md) |
 | 48 | Referrer spam list | Matomo's `spammers.txt`, vendored at a pinned commit | [write-path](decisions/write-path.md) |
 | 49 | Ingest while Redis is down | A bounded in-process FIFO queue, drained every second | [write-path](decisions/write-path.md) |
-| 50 | Drop counts | In memory per process, logged every 60 s | [write-path](decisions/write-path.md) |
+| 50 | Drop counts | In memory per process, logged every 60 s; since T29 also OpenTelemetry counters, beside the log line | [write-path](decisions/write-path.md) |
 | 51 | Country database | DB-IP's Country Lite MMDB, memory-mapped | [write-path](decisions/write-path.md) |
 | 52 | User agent to browser, OS and device | Ordered token rules, a closed list of names | [write-path](decisions/write-path.md) |
 | 53 | Traffic source | `utm_source`, else the referrer's host or a known name, else `Direct` | [write-path](decisions/write-path.md) |
@@ -89,3 +89,4 @@ A new decision gets the next number: a row here and the full row at the end of i
 | 79 | Server size | Hetzner CX23, 2 vCPU / 4 GB: limits from a measurement, 2 GB of swap, log caps, old images pruned at each deploy | [deployment](decisions/deployment.md) |
 | 80 | Monitoring stack | Grafana Cloud's free tier, fed by one privileged Alloy container over OTLP, configured with Terraform | [deployment](decisions/deployment.md) |
 | 81 | Where the stream's health is read | `/health/pipeline` on the api, beside `/health/ready`: 503 past 30 s or with Redis down, so a writer that is behind never fails a deploy | [deployment](decisions/deployment.md) |
+| 82 | App telemetry | The apps' own spans and metrics, no instrumentation package and FastAPI's off, over OTLP/HTTP to Alloy (unset by default), one provider per process, no commit label on metrics | [deployment](decisions/deployment.md) |

@@ -509,6 +509,19 @@ One Grafana Alloy container (`alloy` in `compose.prod.yaml`, its config in `ops/
 
 Only these names leave, so the stack holds about 100 series of the free tier's 10k. Each series also has `env` (`prod`, or `rehearsal` on the Mac), `job` (`integrations/unix` or `integrations/cadvisor`) and `instance` (the domain). Every `mieru-prod` container's log goes too, except Alloy's own and Postgres's `DETAIL:` and `CONTEXT:` lines, which can hold row values (deployment.md "Privacy in logs"). In Loki a line's stream labels are `service_name` (the Compose service) and `deployment_environment`, and `container` and `env` are its structured metadata, so `{service_name="api"}` selects the api's lines.
 
+**The apps' telemetry (T29).** `ingest-1`, `ingest-2`, `api`, `writer` and `worker` send their own traces and metrics over OTLP/HTTP to `alloy:4318` (`OTEL_EXPORTER_OTLP_ENDPOINT` in `compose.prod.yaml`; [decision 82](../docs/architecture/decisions.md)). Alloy joins `internal` for that, and no port publishes 4318 on the host. Its receiver `apps` passes only the `mieru.*` metrics, takes `service.version` off them (the traces keep it), adds the same `env` label as the host's, and sends them and the traces through the batch processor to Grafana Cloud. The metrics leave every 60 s; one trace in ten is kept (`OTEL_TRACES_SAMPLER_RATIO`, 0.1 by default). In Prometheus, as checked on the rehearsal:
+
+| Metric | Labels besides `env`, `job`, `instance` |
+|---|---|
+| `mieru_ingest_requests_total`, `mieru_ingest_duration_seconds_bucket` (`_sum`, `_count`) | `http_route` (empty for a path no route matched), `http_response_status_code` (the counter only) |
+| `mieru_ingest_dropped_total`, `mieru_ingest_accepted_total` | `reason` (the dropped counter only) |
+| `mieru_stream_length`, `mieru_stream_oldest_age_seconds` | |
+| `mieru_writer_batch_size_bucket`, `mieru_writer_insert_duration_seconds_bucket`, `mieru_writer_insert_failures_total` | |
+| `mieru_stats_query_duration_seconds_bucket`, `mieru_stats_cache_total` | `kind` / `result` |
+| `mieru_worker_job_failures_total` | `task` |
+
+`job` is the service (`ingest`, `api` ...) and `instance` the container's host name, which `compose.prod.yaml` sets to the Compose service, so the two ingest replicas keep separate series. The commit is no label, so a deploy keeps the same series rather than starting new ones. The ingest histogram is the biggest family (9 buckets × a few routes × 2 replicas); all of them add a few hundred series. A span holds only the method, the route template, the status and the attributes decision 82 lists, never an IP, a user agent, a referrer, a query string or a body. An app log line written inside a request or a job carries `trace_id` and `span_id`, and so does an unhandled error's `unhandled_error` line, though the request's span has closed by then; at 0.1, most of those traces were never kept. `mieru_ingest_accepted_total` and both results of `mieru_stats_cache_total` start at 0 when their app starts, as the two failure counters do, so their first increase counts.
+
 **The Grafana Cloud stack.** Once: sign up for Grafana Cloud's free tier at grafana.com and create a stack in an EU region. Its name, `<stack>`, is the part before `.grafana.net` in its URL, and its Prometheus data source is named `grafanacloud-<stack>-prom` (Connections -> Data sources). The free tier holds 10k active series and runs 100k Synthetic Monitoring checks a month (check both on grafana.com/pricing: the checks' frequency in `ops/grafana/synthetic.tf` is set to stay under the second). Alerts email only the stack's own users, so they go to the developer's Grafana login.
 
 **Alloy on the server.** It needs three values from the Grafana Cloud stack: the OTLP endpoint and instance id, from the stack's OpenTelemetry tile -> Configure, and an access policy token with `metrics:write`, `logs:write` and `traces:write`, generated on the same page. As `deploy`, in `/srv/mieru`, in bash:
@@ -526,6 +539,8 @@ unset token
 docker compose -f compose.prod.yaml up -d alloy
 docker compose -f compose.prod.yaml logs --since 2m alloy | grep -c 'level=error'   # 0
 ```
+
+With T29, Alloy's new config and its `internal` network come before the apps' first deploy: `docker compose -f compose.prod.yaml up -d alloy` recreates it (section 11). An app that can't reach `alloy:4318` goes on serving, and the OpenTelemetry exporter logs its failed sends.
 
 The token is a file, mounted as the Compose secret `grafana_cloud_token`, never a `.env` line: the `.env` is read by systemd, Compose and bash (section 16). `secrets/` is gitignored. Alloy reads the file again when it changes, so a new token needs no restart. Without the two `.env` lines, or with the empty token `bootstrap.sh` leaves, only Alloy fails: the lines are optional to Compose, so the deploys and the backup timers, which read the same `.env`, go on. The file itself must exist: with it missing, a full `up -d` stops at `alloy`'s secret and leaves the services after it `Created`. Alloy has no healthcheck, so `docker compose ps` shows it `Up`. Its own log stays on the server (`logs alloy`), since a failure to send would otherwise be one more line to send. `401` in it means a wrong instance id or token, or a newline in the token file.
 
@@ -548,17 +563,25 @@ Within a minute, in Grafana at `localhost:3001`, Explore:
 - Loki: `{service_name="api"}` shows the api's JSON lines, with `env="rehearsal"` among their fields.
 - Loki: Postgres's lines with row values stay on the server. A taken domain, `prod run --rm --no-deps api python -m mieru.tools.create_site --org-name Me --domain example.com` (`conflict`), puts an `ERROR:`, a `DETAIL:  Key (domain)=(example.com) already exists.` and a `STATEMENT:` line in `prod logs postgres`; `{service_name="postgres"}` shows the `ERROR:` and `STATEMENT:` lines only.
 
+The apps' telemetry, with every trace kept: start the stack with `OTEL_TRACES_SAMPLER_RATIO=1 prod up -d --wait` (the shell's value wins over the env file), send an event to a site of the stack (section 12) and load its dashboard once. A minute later (the metrics leave every 60 s):
+
+- Tempo: `{resource.service.name="ingest"}` has a `POST /api/event` trace whose span holds only `http.request.method`, `http.route` and `http.response.status_code`; `{resource.service.name="writer"}` a `writer.batch` with `rows` and `invalid`.
+- Prometheus: `count by (__name__) ({__name__=~"mieru_.+", env="rehearsal"})` lists the names of the table above (the stats ones after the dashboard's load, the worker's at its start), and no other app name.
+- Loki: `{service_name="api"} | json | event="request_finished"` shows the dashboard load's stats requests with a `trace_id`; in `otel-lgtm` its Trace link opens the trace in Tempo. On the stack, paste it into Tempo's search. Ingest logs no line for a normal event; its trouble lines, `redis_unavailable` and `fallback_full`, carry the id too.
+- `prod stats --no-stream alloy`: its memory, now with the traces, stays well under the 320 MB limit.
+
 `docker compose rm -sf lgtm` stops it and deletes what it received; `prod down` stops the stack. Before a change to `ops/alloy/` goes to the server, `docker run --rm -v "$PWD/ops/alloy:/etc/alloy:ro" grafana/alloy:v1.23.0 validate /etc/alloy/config.alloy` checks references and arguments, as CI's `monitoring` job does. It builds no component, so a value that fails only at run time shows in the rehearsal (`prod restart alloy`, then its log).
 
-The Server dashboard (`ops/grafana/dashboards/server.json`) works here too: Dashboards -> New -> Import, paste the file, then Environment `rehearsal`. Its data sources are picked by name, `grafanacloud-<stack>-prom` and `-logs` on the stack, `Prometheus` and `Loki` in `otel-lgtm`.
+The Server and Pipeline dashboards (`ops/grafana/dashboards/server.json`, `pipeline.json`) work here too: Dashboards -> New -> Import, paste the file, then Environment `rehearsal`. Its data sources are picked by name, `grafanacloud-<stack>-prom` and `-logs` on the stack, `Prometheus` and `Loki` in `otel-lgtm`.
 
 **Grafana as code.** `ops/grafana/` holds the stack's side in Terraform ([decision 80](../docs/architecture/decisions.md)), applied from the Mac:
 
 | File | What it makes |
 |---|---|
-| `alerting.tf` | The email contact point, the one notification policy (everything to that email, again every 4 h while it fires), the folder `Mieru` and its rule group `Server` |
+| `alerting.tf` | The email contact point, the one notification policy (everything to that email, again every 4 h while it fires), the folder `Mieru` and its rule groups `Server` and `Pipeline` |
 | `synthetic.tf` | Three checks every 5 min from three EU probes: `mieru-dashboard` (`https://<domain>/`), `mieru-ingest` (`https://in.<domain>/health`), `mieru-pipeline` (`https://<domain>/health/pipeline`, 503 when the stream is behind; a body without `"status":"ok"`, such as the web app's page when Caddy doesn't route the path to the api, fails too); each alerts on more than one failed run in 15 min, and the two domains when their certificate has under 14 days left |
 | `dashboards.tf`, `dashboards/server.json` | The Server dashboard: root disk, host memory, each container's memory against its limit and its peak, the time since each backup, the containers' logs |
+| `dashboards.tf`, `dashboards/pipeline.json` | The Pipeline dashboard (uid `mieru-pipeline`, the same variables): ingest requests by route and status, its p50/p95/p99, events accepted and dropped by reason, the stream's length and oldest age, batch size, insert duration, writer failures, stats p95 by kind, the cache hit ratio, job failures, the apps' logs |
 | `versions.tf`, `variables.tf` | Terraform 1.17, provider `grafana/grafana` `~> 5.3` (exact versions and checksums in `.terraform.lock.hcl`), the state in R2; `domain`, `alert_email`, `stack_name` |
 
 The rules of `Server`, each on `env="prod"`:
@@ -570,6 +593,16 @@ The rules of `Server`, each on `env="prod"`:
 | Container near its memory limit | A container's working set > 90% of its `mem_limit` for 10 min |
 | Postgres backup stale, ClickHouse backup stale | The last success is over 26 h (Postgres) or 8 days (ClickHouse) old, or no metric came in the last hour: a shorter gap in Alloy's sends doesn't fire them |
 | Alloy silent | No host metric for 10 min: Alloy, the server or the token is down |
+
+The rules of `Pipeline`, on the apps' metrics and `env="prod"`. No data is `OK` in each: a histogram has no series until its first request, and the two rules above and the checks cover a stack that sends nothing:
+
+| Rule | Fires when |
+|---|---|
+| Ingest p99 over 100 ms | `/api/event`'s p99, over both replicas, is above 100 ms for 5 min |
+| Drops over 1% of accepted | Drops other than `bot` are over 1% of the accepted events for 10 min (5-min rates); drops with nothing accepted fire too, since ingest exports `accepted` at 0 from its start and a missing rate counts as 0 |
+| Writer failing | Failed writer cycles in two 60-s sends in a row: a failing insert, Redis or ClickHouse down |
+| Stats p95 over 1 s | One kind's query p95 is above 1 s for 10 min (cache misses only) |
+| Worker job failed | Any job failure in the last hour; the worker adds a zero at its start, so the first one counts |
 
 `ops/grafana/tf.sh <args>` runs `terraform <args>` in the pinned `hashicorp/terraform:1.17.3` image over `ops/grafana/`, passing only the environment's `GRAFANA_*`, `AWS_*` and `TF_VAR_*` variables, by name. `ops/grafana/tf.sh check` is CI's step: `fmt -check`, then `init -backend=false` with the lock file read-only, then `validate`; no credentials needed.
 
@@ -632,7 +665,7 @@ ops/grafana/tf.sh init -backend-config=backend.hcl   # once; "Terraform has been
   ```
 
   and in `grafana_notification_policy` `"root"` set `contact_point = grafana_apps_notifications_receiver_v1beta1.email.spec.title`. `tf.sh check` then passes without the warning, and the plan replaces the contact point and changes the policy.
-- Alloy sends from the server (above): in the stack's Explore, `node_memory_MemTotal_bytes{env="prod"}` and `container_memory_working_set_bytes{env="prod"}` have series, and the names are exactly these. Grafana Cloud's OTLP path could rename a metric; then the rules and the dashboard need the new name.
+- Alloy sends from the server (above): in the stack's Explore, `node_memory_MemTotal_bytes{env="prod"}` and `container_memory_working_set_bytes{env="prod"}` have series, and the names are exactly these. Grafana Cloud's OTLP path could rename a metric; then the rules and the dashboard need the new name. The same for the apps' names (the table above, checked on `otel-lgtm` only): `count by (__name__) ({__name__=~"mieru_.+", env="prod"})`.
 - Each backup has run once since the unit sets `BACKUP_METRICS_DIR` (section 16, `sudo systemctl start mieru-backup@postgres`, then `@clickhouse`), and `mieru_backup_last_success_timestamp_seconds{env="prod"}` has both kinds. A stale-backup rule alerts on no data, so without them both fire on the first evaluation.
 - The probes. `synthetic.tf` names three, `Frankfurt`, `London` and `Paris`. List the real names:
 
@@ -645,7 +678,7 @@ ops/grafana/tf.sh init -backend-config=backend.hcl   # once; "Terraform has been
 **Plan and apply.**
 
 ```bash
-ops/grafana/tf.sh plan    # the first time: "Plan: 11 to add, 0 to change, 0 to destroy."
+ops/grafana/tf.sh plan    # the first time: "Plan: 11 to add, 0 to change, 0 to destroy."; with T29, 2 to add
 ops/grafana/tf.sh apply   # shows the same plan, then asks; type yes
 ```
 
@@ -659,6 +692,7 @@ A plan lists each change: `+` creates, `~` changes in place, `-/+` replaces, `-`
 - Dashboards -> Mieru -> Server: the root disk and host memory gauges, a line per container in both memory panels, both backups' age, and log lines with Service `All`.
 - Explore, the `grafanacloud-<stack>-logs` source: `{deployment_environment="prod"}` has lines from every `mieru-prod` service but `alloy`.
 - Alerting -> Alert rules: folder `Mieru`, group `Server`, six rules `Normal`; and the checks' rules under the Synthetic Monitoring namespace.
+- With T29: Dashboards -> Mieru -> Pipeline shows the last hour (ingest requests, the stream, the writer's batches), and group `Pipeline` has five rules `Normal`.
 
 **The alerts reach the email (criterion 9).**
 

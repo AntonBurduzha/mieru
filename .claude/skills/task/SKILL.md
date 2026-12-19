@@ -107,7 +107,7 @@ This session is the orchestrator. Subagents read the docs and the code, write th
    - the verdict, one line per criterion;
    - the nits, numbered;
    - the lab's path, and its scenarios, one line each;
-   - "Your turn: follow `docs/learn/<ID>-<slug>.md` against the running app, and review the diff in Cursor. Works: `/task <ID>`. A problem: `/task <ID> <what's wrong>`. To apply a nit: `/task <ID> apply nit 2`."
+   - "Your turn: follow `docs/learn/<ID>-<slug>.md` against the running app, and review the diff in Zed. Works: `/task <ID>`. A problem: `/task <ID> <what's wrong>`. To apply a nit: `/task <ID> apply nit 2`."
 
    If a `human:` criterion needs evidence only the developer can produce (server output, say), list its commands and ask for their output with `/task <ID>`.
 
@@ -138,7 +138,7 @@ Running `/task <ID>` now means "I tested it and it works". It also confirms the 
 5. **Commit:** follow `.claude/skills/commit/SKILL.md`. It makes one commit of everything since the spec commit, and writes the PR description to `.git/pr-<ID>.md`.
 6. **Delete the QA notes** `docs/learn/<ID>-qa.md` (the developer's choice at T22): the lab is passed, and nothing reads them after Finish. Keep the lab.
 7. **End the run with:**
-   - `git log --oneline -1`, then "Look it over in Cursor. Anything to change before the push: tell me, and I'll amend it.";
+   - `git log --oneline -1`, then "Look it over in Zed. Anything to change before the push: tell me, and I'll amend it.";
    - `! git push -u origin <branch> && gh pr create --draft --title "<commit subject>" --body-file .git/pr-<ID>.md`;
    - "Mark it ready when CI is green, then merge.";
    - "Next: `/task <next ID>`. It starts from an up-to-date `main`."
