@@ -7,6 +7,7 @@ import httpx
 import pytest
 import structlog
 from fastapi import FastAPI
+from opentelemetry.sdk.trace import TracerProvider
 
 from mieru.core.logging import RequestContextMiddleware, configure_logging
 
@@ -120,3 +121,52 @@ def test_local_tracebacks_hide_locals(capsys: pytest.CaptureFixture[str]) -> Non
   output = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().err)  # drop colour codes
   assert "ValueError" in output
   assert "198.51.100.23" not in output
+
+
+# Trace ids (T29): a tracer of its own, so the test needs no global provider
+
+
+def emit(kind: str, event: str) -> None:
+  if kind == "structlog":
+    structlog.get_logger().info(event)
+  else:
+    # uvicorn's and the libraries' lines go through the stdlib and the same shared processors
+    logging.getLogger("uvicorn.error").info(event)
+
+
+def records(output: str) -> dict[str, dict[str, object]]:
+  return {record["event"]: record for record in map(json.loads, output.splitlines())}
+
+
+@pytest.mark.usefixtures("restore_logging")
+@pytest.mark.parametrize("kind", ["structlog", "stdlib"])
+def test_trace_ids_in_lines_inside_a_span(kind: str, capsys: pytest.CaptureFixture[str]) -> None:
+  configure_logging(service="api", env="test")
+  tracer = TracerProvider().get_tracer("test")
+
+  with tracer.start_as_current_span("work") as span:
+    emit(kind, "inside_span")
+  context = span.get_span_context()
+
+  inside = records(capsys.readouterr().err)["inside_span"]
+  assert context.is_valid
+  assert inside["trace_id"] == f"{context.trace_id:032x}"
+  assert inside["span_id"] == f"{context.span_id:016x}"
+
+
+@pytest.mark.usefixtures("restore_logging")
+@pytest.mark.parametrize("kind", ["structlog", "stdlib"])
+def test_no_trace_ids_outside_a_span(kind: str, capsys: pytest.CaptureFixture[str]) -> None:
+  configure_logging(service="api", env="test")
+  tracer = TracerProvider().get_tracer("test")
+
+  emit(kind, "before_span")
+  with tracer.start_as_current_span("work"):
+    emit(kind, "inside_span")
+  emit(kind, "after_span")
+
+  lines = records(capsys.readouterr().err)
+  assert "trace_id" in lines["inside_span"]  # the ids are there while a span is current
+  for event in ("before_span", "after_span"):
+    assert "trace_id" not in lines[event]
+    assert "span_id" not in lines[event]

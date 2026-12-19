@@ -210,3 +210,26 @@ def test_clickhouse_reader_url_password_is_not_printed() -> None:
     repr(settings.clickhouse_reader_url),
   ):
     assert PASSWORD not in shown
+
+
+# Telemetry (T29)
+
+
+@pytest.mark.parametrize("ratio", [-0.1, 1.1])
+def test_sampler_ratio_bounds(ratio: float) -> None:
+  with pytest.raises(ValidationError) as exc_info:
+    required(otel_traces_sampler_ratio=ratio)
+
+  assert [e["loc"] for e in exc_info.value.errors()] == [("otel_traces_sampler_ratio",)]
+  assert required(otel_traces_sampler_ratio=0.0).otel_traces_sampler_ratio == 0.0
+  assert required(otel_traces_sampler_ratio=1.0).otel_traces_sampler_ratio == 1.0
+  assert required().otel_traces_sampler_ratio == 0.1
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_endpoint_unset_by_default(value: str | None, monkeypatch: pytest.MonkeyPatch) -> None:
+  # an empty OTEL_EXPORTER_OTLP_ENDPOINT= line means unset too
+  if value is not None:
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", value)
+
+  assert required().otel_exporter_otlp_endpoint is None

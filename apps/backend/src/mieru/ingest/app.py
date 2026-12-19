@@ -6,23 +6,33 @@ from pathlib import Path
 import maxminddb
 import structlog
 from fastapi import FastAPI
+from opentelemetry import metrics
 
 from mieru.core import clock, redis
 from mieru.core.config import Settings, get_settings
 from mieru.core.errors import register_exception_handlers
 from mieru.core.logging import RequestContextMiddleware, configure_logging
+from mieru.core.telemetry import FASTAPI_TELEMETRY_OFF, TelemetryMiddleware, setup_telemetry
 from mieru.db.session import make_engine, make_sessionmaker
 from mieru.ingest.bots import spam_domains
 from mieru.ingest.counters import Counters, report, report_forever
 from mieru.ingest.delivery import Delivery
 from mieru.ingest.geo import Geo, open_geo
 from mieru.ingest.refresh import REFRESH_TIMEOUT_S, refresh_forever, refresh_once
-from mieru.ingest.routes import router
+from mieru.ingest.routes import router, start_counters
 from mieru.ingest.salts import SaltCache
 from mieru.ingest.site_cache import SiteCache
 from mieru.ingest.tracker import TRACKER_PATH, load_tracker
 
 log = structlog.get_logger(__name__)
+meter = metrics.get_meter(__name__)
+
+request_counter = meter.create_counter(
+  "mieru.ingest.requests", description="Ingest requests, by route and status"
+)
+request_duration = meter.create_histogram(
+  "mieru.ingest.duration", unit="s", description="Ingest request duration, by route"
+)
 
 
 async def stop(task: asyncio.Task[None]) -> None:
@@ -37,6 +47,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
   """Open Redis and Postgres, and load the caches and the script before the first request."""
   settings: Settings = app.state.settings
   async with AsyncExitStack() as stack:
+    # Runs last on the way out, so spans and metrics of the shutdown are exported too
+    stack.push_async_callback(asyncio.to_thread, app.state.telemetry.flush)
     # the same shape as the api, so clients added later close on a failed startup too
     app.state.redis = redis.connect(settings)
     stack.push_async_callback(app.state.redis.aclose)
@@ -60,8 +72,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
       fallback_size=settings.ingest_fallback_queue,
     )
     app.state.counters = Counters()
+    start_counters()
     # The stack runs its callbacks in reverse. On the way out the two tasks stop first,
-    # then the held events are written, then the last counts are logged, and Redis closes last
+    # then the held events are written, then the last counts are logged, then Redis closes
     stack.callback(report, app.state.counters)
     stack.push_async_callback(app.state.delivery.flush)
     stack.push_async_callback(stop, asyncio.create_task(app.state.delivery.run()))
@@ -107,6 +120,7 @@ def create_app(settings: Settings | None = None, *, tracker_path: Path = TRACKER
   if settings is None:
     settings = get_settings()
   configure_logging(service="ingest", env=settings.env)
+  telemetry = setup_telemetry(settings, service="ingest")
   app = FastAPI(
     title="Mieru ingest",
     version=settings.git_sha,
@@ -114,10 +128,14 @@ def create_app(settings: Settings | None = None, *, tracker_path: Path = TRACKER
     openapi_url=None,
     docs_url=None,
     redoc_url=None,
+    telemetry=FASTAPI_TELEMETRY_OFF,
   )
   app.state.settings = settings
+  app.state.telemetry = telemetry
   app.state.tracker_path = tracker_path
   app.add_middleware(RequestContextMiddleware, access_log=False)
+  # Added last, so it runs first: the request's logs carry its trace_id
+  app.add_middleware(TelemetryMiddleware, requests=request_counter, duration=request_duration)
   register_exception_handlers(app, hide_internal_errors=settings.env != "local")
   app.include_router(router)
   return app

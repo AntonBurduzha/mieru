@@ -6,6 +6,7 @@ import structlog
 
 from mieru.core.config import Settings, get_settings
 from mieru.core.logging import configure_logging
+from mieru.core.telemetry import setup_telemetry
 from mieru.db.session import make_engine, make_sessionmaker
 from mieru.worker.rotation import rotate_forever, rotate_once
 
@@ -35,7 +36,12 @@ def main() -> None:
   """The worker's entry point: python -m mieru.worker."""
   settings = get_settings()
   configure_logging(service="worker", env=settings.env)
-  asyncio.run(run(settings))
+  telemetry = setup_telemetry(settings, service="worker")
+  try:
+    asyncio.run(run(settings))
+  finally:
+    # Export what is queued; the SDK's atexit hook then shuts the providers down
+    telemetry.flush()
 
 
 if __name__ == "__main__":

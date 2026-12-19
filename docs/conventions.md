@@ -359,7 +359,7 @@ A task in an area merges only when its rows hold.
 | *(after MVP)* Shared links | Slugs from `secrets`; a rate limit; `no-referrer` and `noindex` |
 | *(after MVP)* Billing | Signature checked on the raw body; idempotent webhook handling; live keys refused unless `ENV=prod` |
 | *(after MVP)* Alerts and email | Verified addresses; hashed one-time tokens; templates autoescaped |
-| *(after MVP)* Telemetry | No IP or user agent in spans or logs; `client.address` scrubbed |
+| Telemetry (T29) | The apps' own spans, no instrumentation package and FastAPI's telemetry off: an HTTP span carries only the method, the route template and the status, so no `client.address` is ever set; no IP, user agent, referrer, query string or body in any span or log line |
 
 ---
 

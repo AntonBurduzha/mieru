@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -11,7 +12,9 @@ from mieru.core.config import Settings, get_settings
 from mieru.core.email import OutboxMailer
 from mieru.core.errors import register_exception_handlers
 from mieru.core.logging import RequestContextMiddleware, configure_logging
+from mieru.core.telemetry import FASTAPI_TELEMETRY_OFF, TelemetryMiddleware, setup_telemetry
 from mieru.db.session import make_engine, make_sessionmaker
+from mieru.stats.cache import start_cache_counter
 
 log = structlog.get_logger(__name__)
 
@@ -25,6 +28,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
   """
   settings: Settings = app.state.settings
   async with AsyncExitStack() as stack:
+    # Runs last on the way out, so spans and metrics of the shutdown are exported too
+    stack.push_async_callback(asyncio.to_thread, app.state.telemetry.flush)
     # Lazy: the api starts while ClickHouse is down and /health/ready reports it.
     # The read-only user: the api never writes to ClickHouse
     app.state.clickhouse = clickhouse.ClickHouse(settings, reader=True)
@@ -35,6 +40,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     stack.push_async_callback(app.state.engine.dispose)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
     app.state.mailer = OutboxMailer(settings.email_outbox_dir)
+    start_cache_counter()
     log.info("startup_complete", env=settings.env, version=settings.git_sha)
     yield
   log.info("shutdown_complete")
@@ -45,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
   if settings is None:
     settings = get_settings()
   configure_logging(service="api", env=settings.env)
+  telemetry = setup_telemetry(settings, service="api")
   show_docs = settings.env != "prod"
   app = FastAPI(
     title="Mieru API",
@@ -53,11 +60,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     openapi_url="/api/v1/openapi.json" if show_docs else None,
     docs_url="/api/v1/docs" if show_docs else None,
     redoc_url=None,
+    telemetry=FASTAPI_TELEMETRY_OFF,
   )
   app.state.settings = settings
-  # The last one added runs first: the request id is set before the Origin check answers
+  app.state.telemetry = telemetry
+  # The last one added runs first: the span is current for the request's logs, and the
+  # request id is set before the Origin check answers
   app.add_middleware(OriginCheckMiddleware, allowed_origin=str(settings.app_base_url).rstrip("/"))
   app.add_middleware(RequestContextMiddleware)
+  app.add_middleware(TelemetryMiddleware)
   register_exception_handlers(app, hide_internal_errors=settings.env != "local")
   app.include_router(health.router)
   app.include_router(auth.router)

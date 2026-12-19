@@ -62,7 +62,7 @@ async def get_aggregate(
     return AggregateOut(results={metric: MetricValue(value=v) for metric, v in values.items()})
 
   key, ttl_s = range_entry("aggregate", site, dates, metrics=asked, filters=parsed)
-  return await cached(redis, key, ttl_s, AggregateOut, compute)
+  return await cached(redis, key, ttl_s, AggregateOut, compute, kind="aggregate")
 
 
 async def get_timeseries(
@@ -101,7 +101,7 @@ async def get_timeseries(
   key, ttl_s = range_entry(
     "timeseries", site, dates, metrics=asked, filters=parsed, interval=chosen
   )
-  return await cached(redis, key, ttl_s, TimeseriesOut, compute)
+  return await cached(redis, key, ttl_s, TimeseriesOut, compute, kind="timeseries")
 
 
 async def get_breakdown(
@@ -145,7 +145,7 @@ async def get_breakdown(
   key, ttl_s = range_entry(
     "breakdown", site, dates, metrics=asked, filters=parsed, by=by, limit=limit, page=page
   )
-  return await cached(redis, key, ttl_s, BreakdownOut, compute)
+  return await cached(redis, key, ttl_s, BreakdownOut, compute, kind="breakdown")
 
 
 async def get_realtime(
@@ -158,7 +158,7 @@ async def get_realtime(
     return RealtimeOut(visitors=await queries.current_visitors(ch, site.id, now=clock.now()))
 
   key = stats_key("realtime", site.id, {})
-  return await cached(redis, key, REALTIME_TTL_S, RealtimeOut, compute)
+  return await cached(redis, key, REALTIME_TTL_S, RealtimeOut, compute, kind="realtime")
 
 
 def range_entry(
