@@ -95,7 +95,7 @@ flowchart TD
     G1 -- "approve" --> BR["Branch t07-slug, spec committed<br/>status: build; the session stops"]
     BR --> CLR["/clear, then /task T07<br/>(run 1, a fresh session)"]
     CLR --> BUILD["Slice by slice, in fresh agents: failing tests, then code;<br/>a stand, review and fixes, verify, private lab"]
-    BUILD --> TEST["status: test<br/>you follow the lab and review the diff in Cursor"]
+    BUILD --> TEST["status: test<br/>you follow the lab and review the diff in Zed"]
     TEST -- "a problem:<br/>/task T07 what's wrong" --> FIXP["Claude fixes it"]
     FIXP --> TEST
     TEST -- "it works" --> R2["/task T07 (run 2)"]
@@ -105,7 +105,7 @@ flowchart TD
 ```
 
 **You run `/task` twice per task.**
-- **Run 1** writes the spec and asks you to approve it in the same session. While the question waits, you can edit the spec in Cursor. Once approved, the spec is committed and the session stops: run `/clear`, then `/task <ID>` again. Splitting there keeps each context small, so the build doesn't carry the spec's research along. The fresh session orchestrates the build: each of the spec's slices gets its tests from `test-writer` and its code from a `builder`, each in a fresh context, and the session keeps only their reports. Then the app is proven on a stand, reviewed and verified, your lab is written, and the session stops for your test.
+- **Run 1** writes the spec and asks you to approve it in the same session. While the question waits, you can edit the spec in Zed. Once approved, the spec is committed and the session stops: run `/clear`, then `/task <ID>` again. Splitting there keeps each context small, so the build doesn't carry the spec's research along. The fresh session orchestrates the build: each of the spec's slices gets its tests from `test-writer` and its code from a `builder`, each in a fresh context, and the session keeps only their reports. Then the app is proven on a stand, reviewed and verified, your lab is written, and the session stops for your test.
 - **Run 2** means "I tested it and it works". It finishes the checks, fixes what matters, makes the task's one commit, and gives you the push line.
 - **A third run** happens only when you report a problem.
 
@@ -180,7 +180,7 @@ Approve only when every line holds:
 - [ ] **Slices:** one to four vertical pieces, each about 400 changed lines or fewer with its tests, each leaving the checks green, each with its criteria and files.
 - [ ] **Size:** the scope is one thing you can test in one sitting. Otherwise, split it into tasks.
 
-While the approval question waits, edit the spec file in Cursor, or type your changes through "Other". Then approve.
+While the approval question waits, edit the spec file in Zed, or type your changes through "Other". Then approve.
 
 ---
 
@@ -222,7 +222,7 @@ The rules that never bend are in [CLAUDE.md](../CLAUDE.md) and in conventions se
 
 - **Branch:** `t<nn>-<slug>`, made from an up-to-date `main` when you approve the spec.
 - **Two commits per task.** The spec is committed when you approve it. The build becomes one commit in run 2: tests, code, docs and status. Nothing is committed in between.
-  - You review the build as uncommitted changes in Cursor before you test it, and look over the commit before you push.
+  - You review the build as uncommitted changes in Zed before you test it, and look over the commit before you push.
 - **Undoing:**
   - Before the push, a change is amended into the task commit; just ask Claude.
   - To throw the build away before the push: `git reset --hard HEAD~1` (`--soft` keeps the files).
