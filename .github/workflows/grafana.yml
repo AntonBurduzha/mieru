@@ -1,0 +1,104 @@
+name: Grafana
+
+on:
+  pull_request:
+    paths:
+      - ops/grafana/**
+      - .github/workflows/grafana.yml
+  push:
+    branches: [main]
+    paths:
+      - ops/grafana/**
+      - .github/workflows/grafana.yml
+
+permissions: {}
+
+# bash -eo pipefail: a failing terraform fails its step, whatever its output is piped into
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The plan of a pull request, in its summary. A fork's pull request gets no OIDC token
+  plan:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # OIDC: Infisical trusts this job's token, whose subject names the pull_request event
+    permissions:
+      contents: read
+      id-token: write
+    # A plan writes no state, so it never waits for an apply, and in grafana-state it could
+    # cancel a waiting one. A newer push to the same pull request replaces its running plan
+    concurrency:
+      group: grafana-plan-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no job needs git credentials after checkout
+
+      # Terraform's GRAFANA_*, AWS_* and TF_VAR_* names into the steps below, masked in the log
+      - name: Terraform's names from Infisical
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with:
+          method: oidc
+          identity-id: ${{ vars.INFISICAL_GRAFANA_PLAN_IDENTITY_ID }}
+          project-id: ${{ vars.INFISICAL_GRAFANA_PROJECT_ID }}
+          domain: https://eu.infisical.com
+          env-slug: prod
+          secret-path: /
+          export-type: env
+
+      - name: Init
+        run: ops/grafana/tf.sh init -input=false -lockfile=readonly
+
+      - name: Plan
+        run: |
+          ops/grafana/tf.sh plan -input=false -no-color | tee "$RUNNER_TEMP/plan.txt"
+          grep -E '^(Plan: |No changes\.)' "$RUNNER_TEMP/plan.txt" >>"$GITHUB_STEP_SUMMARY"
+
+  # The merge's change, applied once the developer approves the grafana environment
+  apply:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # OIDC: Infisical trusts this job's token, whose subject names the grafana environment
+    permissions:
+      contents: read
+      id-token: write
+    # Its required reviewer approves each apply. Only main may use it
+    environment: grafana
+    # R2 keeps no lock on the state: one apply at a time, and a running one is never cancelled.
+    # A newer waiting apply cancels an older one, harmlessly: it applies a later main
+    concurrency:
+      group: grafana-state
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no job needs git credentials after checkout
+
+      - name: Terraform's names from Infisical
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with:
+          method: oidc
+          identity-id: ${{ vars.INFISICAL_GRAFANA_APPLY_IDENTITY_ID }}
+          project-id: ${{ vars.INFISICAL_GRAFANA_PROJECT_ID }}
+          domain: https://eu.infisical.com
+          env-slug: prod
+          secret-path: /
+          export-type: env
+
+      - name: Init
+        run: ops/grafana/tf.sh init -input=false -lockfile=readonly
+
+      # The plan file holds the variables' values in clear, so it never leaves this job: an
+      # artifact of a public repository is public
+      - name: Plan
+        run: |
+          ops/grafana/tf.sh plan -input=false -no-color -out=tfplan | tee "$RUNNER_TEMP/plan.txt"
+          grep -E '^(Plan: |No changes\.)' "$RUNNER_TEMP/plan.txt" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Apply
+        run: ops/grafana/tf.sh apply -input=false -no-color tfplan

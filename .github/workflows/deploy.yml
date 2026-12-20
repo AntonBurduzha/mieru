@@ -7,10 +7,6 @@ on:
         description: Full commit sha on main
         type: string
         required: true
-
-    secrets:
-      DEPLOY_SSH_KEY:
-        required: false
   workflow_dispatch:
     inputs:
       sha:
@@ -24,7 +20,10 @@ jobs:
   deploy:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # Holds DEPLOY_SSH_KEY and the variables below. Only main may deploy to it
+    # OIDC: Infisical trusts this job's token, whose subject names the production environment
+    permissions:
+      id-token: write
+    # Holds the variables below. Only main may deploy to it
     environment:
       name: production
       url: https://${{ vars.MIERU_DOMAIN }}
@@ -45,25 +44,59 @@ jobs:
             exit 1
           fi
 
+      # DEPLOY_SSH_KEY into the environment of the steps below, masked in the log
+      - name: The deploy key from Infisical
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with:
+          method: oidc
+          identity-id: ${{ vars.INFISICAL_DEPLOY_IDENTITY_ID }}
+          project-id: ${{ vars.INFISICAL_PROD_PROJECT_ID }}
+          domain: https://eu.infisical.com
+          env-slug: prod
+          secret-path: /deploy
+
+      # The action writes its file under the workspace, which only a checkout is sure to create.
+      # No checkout: no code of the repository lands on this runner
+      - name: The workspace folder
+        run: mkdir -p "$GITHUB_WORKSPACE"
+
+      # The server's NAME='value' lines into $GITHUB_WORKSPACE/server.env, for the deploy's stdin
+      - name: The server's env from Infisical
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with:
+          method: oidc
+          identity-id: ${{ vars.INFISICAL_DEPLOY_IDENTITY_ID }}
+          project-id: ${{ vars.INFISICAL_PROD_PROJECT_ID }}
+          domain: https://eu.infisical.com
+          env-slug: prod
+          secret-path: /server
+          export-type: file
+          file-output-path: /server.env
+
       - name: Deploy over SSH
         env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
         run: |
-          if [[ -z $DEPLOY_SSH_KEY ]]; then
-            echo "::error::DEPLOY_SSH_KEY is empty: set it in the production environment, and pass it by name from the caller"
-            exit 1
-          fi
           key="$RUNNER_TEMP/deploy_key"
           hosts="$RUNNER_TEMP/known_hosts"
-          trap 'rm -f "$key"' EXIT
+          server_env="$GITHUB_WORKSPACE/server.env"
+          trap 'rm -f "$key" "$server_env"' EXIT
+          if [[ -z ${DEPLOY_SSH_KEY-} ]]; then
+            echo "::error::DEPLOY_SSH_KEY is empty: is it in Infisical's /deploy folder?"
+            exit 1
+          fi
+          if [[ ! -s $server_env ]]; then
+            echo "::error::no server env from Infisical's /server folder"
+            exit 1
+          fi
           (umask 077 && printf '%s\n' "$DEPLOY_SSH_KEY" >"$key" && printf '%s\n' "$DEPLOY_KNOWN_HOSTS" >"$hosts")
-          # The key's forced command runs ops/deploy.sh on the server; the sha is all it gets.
-          # StrictHostKeyChecking with the pinned host key: no trust on first use
+          # The key's forced command runs ops/deploy.sh on the server: the sha is all it gets as a
+          # command, and the server's env comes on stdin. StrictHostKeyChecking with the pinned
+          # host key: no trust on first use
           ssh -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" \
             -o ConnectTimeout=10 -o ServerAliveInterval=15 \
-            "deploy@$DEPLOY_HOST" "$SHA"
+            "deploy@$DEPLOY_HOST" "$SHA" <"$server_env"
 
       - name: Check from outside
         run: |

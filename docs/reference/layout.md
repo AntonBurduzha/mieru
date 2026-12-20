@@ -11,8 +11,9 @@ mieru/
 ├── compose.prod.yaml         # the server: caddy, apps, databases, alloy
 ├── .env.example              # every backend setting, with a comment
 ├── .github/
-│   ├── workflows/ci.yml      # lint, types, tests, backups, the monitoring config; image push and deploy on main
-│   ├── workflows/deploy.yml  # SSH to the server and run ops/deploy.sh; by hand for a rollback
+│   ├── workflows/ci.yml      # lint, types, tests, backups, the monitoring config, the ops scripts; image push and deploy on main
+│   ├── workflows/deploy.yml  # the key and the server's env from Infisical by OIDC, then ops/deploy.sh over SSH; by hand for a rollback
+│   ├── workflows/grafana.yml # the Grafana Terraform from Infisical by OIDC: a plan on each PR that changes ops/grafana/, the apply on main after approval
 │   └── pull_request_template.md
 ├── .claude/                  # shared Claude Code setup (public, except the private files of conventions section 1)
 │   ├── settings.json         # permissions and hooks
@@ -38,11 +39,16 @@ mieru/
 │   ├── clickhouse/           # low-memory.xml, users.xml, backups.xml (the local disk `backups` at /backups)
 │   ├── caddy/                # Caddyfile: both sites, TLS, routing, headers, log filters
 │   ├── alloy/                # config.alloy: host and container metrics and logs to Grafana Cloud over OTLP; rehearsal.token, a dummy for the Mac
-│   ├── grafana/              # Terraform for the Grafana Cloud stack: contact point, policy, checks, rules, the Server dashboard; tf.sh runs the pinned image
+│   ├── grafana/              # Terraform for the Grafana Cloud stack: contact point, policy, checks, rules, the Server and Pipeline dashboards; tf.sh runs the pinned image with the store's values
 │   ├── rehearsal.env         # dummy values for running compose.prod.yaml on a Mac
-│   ├── server.env.example    # names of the variables in the server's .env
+│   ├── server.env.example    # names of the variables in the server's .env: the one list, server-env.sh reads it
+│   ├── server-env.sh         # NAME=value lines on stdin (the store's /server) into the server's .env and token file; --names
+│   ├── server-env.test.sh    # server-env.sh on temporary folders: the files written, every refusal, no value in the output
+│   ├── secrets.sh            # the Infisical store from the Mac: <folder> -- <cmd>, check, generate, import-server, deploy-key
+│   ├── secrets.test.sh       # secrets.sh with fake infisical, gh and ssh: folders, check, generate, import, deploy-key, no value in an argv
 │   ├── bootstrap.sh          # fresh Ubuntu server, ready for deploys: Docker with log caps, swap, deploy user, backup timers
-│   ├── deploy.sh             # one commit of main: pull, migrate, rolling restart, prune old images
+│   ├── deploy.sh             # one commit of main: pull, .env from CI's stdin, the rest of the stack and the backup units, migrate, rolling restart, prune old images
+│   ├── deploy.test.sh        # deploy.sh over a temporary checkout with fake docker and sudo, forced and by hand; Linux only
 │   ├── fetch-geoip.sh        # the DB-IP country file into apps/backend/data/, before an image build or a local run
 │   ├── backup/               # backups to R2, encrypted with rclone crypt
 │   │   ├── backup.sh         # postgres|clickhouse: upload, manifest <stamp>.counts, retention

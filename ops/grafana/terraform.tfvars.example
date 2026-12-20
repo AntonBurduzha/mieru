@@ -1,4 +1,0 @@
-# The values of variables.tf, on the Mac only: cp terraform.tfvars.example terraform.tfvars
-domain      = "<your domain>"
-alert_email = "<your Grafana Cloud login>"
-stack_name  = "<stack>"

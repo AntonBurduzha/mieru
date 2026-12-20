@@ -63,6 +63,9 @@ From the repo root:
 - `docker compose --profile observability up -d lgtm`: Grafana with Prometheus and Loki on `localhost:3001` (admin/admin) and OTLP on :4318, where the rehearsed prod stack's `alloy` sends (`ops/README.md` section 18)
 - `docker run --rm -v "$PWD/ops/alloy:/etc/alloy:ro" grafana/alloy:v1.23.0 validate /etc/alloy/config.alloy`: checks the Alloy config, as CI's `monitoring` job does
 - `ops/fetch-geoip.sh`: the country database into `apps/backend/data/` (gitignored), for local runs and image builds; without it every country is `ZZ`
+- `ops/secrets.sh <server|deploy|restore|grafana> [-- <cmd>...]`: the command, or a `bash`, with one Infisical folder's secrets in its environment; `ops/secrets.sh check|generate|import-server` checks and fills the store, and `MIERU_HOST=<ip> ops/secrets.sh deploy-key` rotates CI's deploy key (`ops/README.md` sections 8 and 19). Needs `infisical login --domain https://eu.infisical.com` and `gh`
+- `bash ops/server-env.test.sh`, `bash ops/secrets.test.sh`: `server-env.sh` and `secrets.sh` against temporary folders and fake `infisical`, `gh` and `ssh`; no services needed, macOS's bash 3.2 or Linux
+- `docker run --rm -v "$PWD:/repo:ro" -w /repo buildpack-deps:noble-scm ops/deploy.test.sh`: `deploy.sh` over a temporary checkout with fake `docker` and `sudo`; Linux only, hence the container
 - `pnpm --dir apps/tracker test`: builds the tracker within its 1 KB budget, then the Playwright tests (once: `pnpm --dir apps/tracker install && pnpm --dir apps/tracker exec playwright install chromium`)
 - `pnpm --dir apps/tracker dev`: the tracker's fixture pages on port 5179, printing each event
 - `pnpm --dir apps/web dev`: the dashboard on port 3000, proxying `/api` to the api on :8000 (once: `pnpm --dir apps/web install`)
