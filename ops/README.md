@@ -21,7 +21,7 @@ ssh deploy@<ip> sudo true        # from a second terminal, before closing the ro
 ssh deploy@<ip> sudo reboot      # only if the script says a reboot is needed
 ```
 
-The script upgrades packages, turns on security updates, and installs Docker from Docker's repository. It caps every container's log at 5 files of 10 MB (Docker's `local` driver, `/etc/docker/daemon.json`) and adds 2 GB of swap (`/swapfile`, swappiness 10) as a cushion for a memory peak. It creates the `deploy` user (SSH key, `docker` group, passwordless sudo) and turns off root and password logins. Then it clones this repository into `/srv/mieru`, creates the web app's folder, the backups' metrics folder and `secrets/` with an empty Grafana Cloud token (section 18 writes the real one), and installs the backup timers (section 16). Later runs use `ssh deploy@<ip> 'sudo bash -s' < ops/bootstrap.sh`. A later run upgrades packages as well: when a new Docker Engine is out, the upgrade restarts Docker and every container, so run it when a short outage is fine. A change to the log cap restarts Docker too, and applies to each container from its next recreate.
+The script upgrades packages, turns on security updates, and installs Docker from Docker's repository. It caps every container's log at 5 files of 10 MB (Docker's `local` driver, `/etc/docker/daemon.json`) and adds 2 GB of swap (`/swapfile`, swappiness 10) as a cushion for a memory peak. It creates the `deploy` user (SSH key, `docker` group, passwordless sudo) and turns off root and password logins. Then it clones this repository into `/srv/mieru`, creates the web app's folder, the backups' metrics folder and `secrets/` with an empty Grafana Cloud token (`server-env.sh` writes the real one, section 5), and installs the backup timers (section 16). Later runs use `ssh deploy@<ip> 'sudo bash -s' < ops/bootstrap.sh`. A later run upgrades packages as well: when a new Docker Engine is out, the upgrade restarts Docker and every container, so run it when a short outage is fine. A change to the log cap restarts Docker too, and applies to each container from its next recreate.
 
 ## 4. DNS
 
@@ -30,43 +30,33 @@ Check: `dig +short A in.<domain> @1.1.1.1` prints the server's IPv4.
 
 ## 5. The server's `.env`
 
-As `deploy`, in `/srv/mieru`, with the names from [server.env.example](server.env.example):
+`/srv/mieru/.env` (mode 600, owner `deploy`) holds what `compose.prod.yaml` and the backup timers read, with the names of [server.env.example](server.env.example). Nobody types it. Its values live in the store's `/server` folder (section 19), and `ops/server-env.sh` writes them on the server: it reads `NAME=value` or `NAME='value'` lines on stdin, as a deploy sends them, and writes `.env` with one `mv` and the Grafana Cloud token into `secrets/grafana-cloud-token`. So before a new server's first start, `/server` holds every name: `ops/secrets.sh check` prints `secrets: server complete`.
+
+- **What it keeps.** `MIERU_TAG`, `MIERU_CLICKHOUSE_CONFIG` and `MIERU_ALLOY_CONFIG`, the lines `deploy.sh` writes (section 6), stay as the current `.env` has them. Any other line not in the store is dropped.
+- **The token** is rewritten in place (the same inode, mode 600, no newline), so the file bind-mounted into `alloy` changes too, and Alloy reads it again with no restart.
+- **What it refuses**, exiting 2 with `server-env: <NAME> ...` and writing nothing: a missing, unknown, repeated or empty name; a value with a character outside `A-Z a-z 0-9 . _ : / @ + = , -` (the token: `A-Z a-z 0-9 + / = _ -`); a `POSTGRES_PASSWORD` or `BACKUP_PASSPHRASE` unlike the current `.env`'s. Postgres keeps the password it was first started with, so a new one would lock the apps out, and the backups made before need the old passphrase.
+- **What it prints**: `server-env: .env written: <n> names; changed: <names|none>`, names only. `<n>` counts every line of the new `.env`, and `changed` names each value that differs from the current one, the token's included: every name on a new server.
+
+A new server's first Deploy run writes it (section 6). By hand, to write it on a new server without a deploy, from the repo root on the Mac:
 
 ```bash
-git pull --ff-only
-read -rp 'Domain: ' domain && read -rp 'ACME email: ' email
-( set -o noclobber; umask 077; cat > .env <<EOF
-MIERU_TAG=$(git rev-parse HEAD)
-MIERU_DOMAIN=$domain
-POSTGRES_PASSWORD=$(openssl rand -hex 32)
-CLICKHOUSE_PASSWORD=$(openssl rand -hex 32)
-CLICKHOUSE_READER_PASSWORD=$(openssl rand -hex 32)
-ACME_EMAIL=$email
-EOF
-)
+ssh deploy@<ip> 'cd /srv/mieru && git pull --ff-only && (set -o noclobber; umask 077; echo "MIERU_TAG=$(git rev-parse HEAD)" > .env)'
+ops/secrets.sh server -- bash -c 'for n in $(ops/server-env.sh --names); do printf "%s=%s\n" "$n" "${!n}"; done' |
+  ssh deploy@<ip> /srv/mieru/ops/server-env.sh    # server-env: .env written: 13 names; changed: <every name>
 ```
 
-Write it once. Postgres keeps the password it was first started with, so a new `POSTGRES_PASSWORD` locks the apps out. `noclobber` makes a second paste fail with "cannot overwrite existing file" instead of writing new passwords.
-
-Before the first start, add the backup lines (section 16) and Alloy's two lines and token file (section 18). Until then only `alloy` fails, restarting in a loop: `bootstrap.sh` leaves an empty token file, because with no file at all Compose stops the whole `up` at `alloy`'s secret and leaves the services after it `Created`.
+The first line writes the one line the store doesn't hold; `noclobber` makes it fail on a server that has a `.env`. The values go from Infisical into the environment of one `bash`, which prints them into the pipe to `ssh`: never into an argv or a file on the Mac.
 
 ## 6. First start
 
-The first time only, the whole stack starts by hand:
+A fresh server comes up from one Deploy run, with no `.env` and no container yet. Before it: the server is bootstrapped (section 3), its DNS records resolve (section 4), `ops/secrets.sh check` prints `secrets: server complete` (section 5), and the CI key and the `production` environment are set (sections 8 and 9). Then Actions -> Deploy -> Run workflow, branch `main`, with `main`'s full sha (`git rev-parse origin/main`).
+
+The deploy writes `.env` from the store, starts `postgres` and `redis`, brings `clickhouse`, `alloy` and `caddy` up, installs the backup units that differ from the installed ones (on a server bootstrapped after T24 they match: `deploy: backup units installed: ...` doesn't show), migrates both databases, starts the app services and installs the web app. Its outside check retries for about 30 s; Caddy asks Let's Encrypt for both certificates when it starts, which can take a minute. If that check fails on the first run, see on the server whether the certificates came, then re-run the job (Actions -> Deploy -> Re-run jobs):
 
 ```bash
 cd /srv/mieru
-docker manifest inspect ghcr.io/antonburduzha/mieru-app:$(git rev-parse HEAD) > /dev/null   # CI has published this commit
-ls -ld /opt/mieru/web                            # owned by deploy (bootstrap.sh)
-ls -l secrets/grafana-cloud-token                # -rw------- deploy: the token, or bootstrap.sh's empty one
-docker run --rm --network none --read-only --user "$(id -u):$(id -g)" -v /opt/mieru/web:/target \
-  ghcr.io/antonburduzha/mieru-web:$(git rev-parse HEAD) $(git rev-parse HEAD)   # the web app's files
-docker compose -f compose.prod.yaml up -d --wait postgres redis clickhouse
-docker compose -f compose.prod.yaml run --rm --no-deps api alembic upgrade head   # the Postgres tables
-docker compose -f compose.prod.yaml run --rm --no-deps api python -m mieru.tools.ch_migrate   # the ClickHouse tables
-docker compose -f compose.prod.yaml up -d --wait   # the rest; the worker needs the salts table, the writer the events table
-timeout 120 docker compose -f compose.prod.yaml logs -f caddy | grep -m1 'certificate obtained successfully'   # the first issuance can take a minute
-curl -s https://<domain>/api/v1/version          # the sha from step 5
+timeout 120 docker compose -f compose.prod.yaml logs -f caddy | grep -m1 'certificate obtained successfully'
+curl -s https://<domain>/api/v1/version          # the deployed sha
 curl -s https://<domain>/ | grep -c '<div id="root">'   # 1: the dashboard app
 ```
 
@@ -76,7 +66,13 @@ After that, every merge to `main` deploys itself (step 9). To deploy a commit by
 ssh deploy@<ip> /srv/mieru/ops/deploy.sh <full sha on main>
 ```
 
-`deploy.sh` refuses a commit that isn't on `main`, a checkout with local changes, and a second deploy while one runs. It pulls the image, detaches the checkout at the commit, migrates Postgres and then ClickHouse, sets `MIERU_TAG` in `.env`, and restarts `writer`, `worker`, `ingest-1`, `ingest-2` and `api` one at a time, each ready before the next. `writer` and `worker` go first, so the stream's reader is new before any new ingest writes to it. They have no port, so they count as ready once their log shows `startup_complete`. Then a one-off container of the `mieru-web` image installs the web app's files into `/opt/mieru/web` and switches its `current` link to the commit's release (its last line: `web: <sha> is current; <n> new assets, <m> kept, <k> pruned`). The databases and `caddy` keep running; Caddy only reloads its config, and serves the new files without one. Last, it removes the local images of every other commit, which would otherwise fill the disk, one tag per deploy (`deploy: <n> old image tags removed`); a rollback pulls its image again. The checkout stays detached at the deployed commit, so `git -C /srv/mieru rev-parse HEAD` names what runs.
+`deploy.sh` refuses a commit that isn't on `main`, a checkout with local changes, and a second deploy while one runs. It pulls the image, detaches the checkout at the commit, writes `.env` from the store when CI runs it (section 8), brings the services that run no app image and the backup units to the commit (below), migrates Postgres and then ClickHouse, sets `MIERU_TAG` in `.env`, and restarts `writer`, `worker`, `ingest-1`, `ingest-2` and `api` one at a time, each ready before the next. `writer` and `worker` go first, so the stream's reader is new before any new ingest writes to it. They have no port, so they count as ready once their log shows `startup_complete`. Then a one-off container of the `mieru-web` image installs the web app's files into `/opt/mieru/web` and switches its `current` link to the commit's release (its last line: `web: <sha> is current; <n> new assets, <m> kept, <k> pruned`). Caddy only reloads its config, and serves the new files without one. Last, it removes the local images of every other commit, which would otherwise fill the disk, one tag per deploy (`deploy: <n> old image tags removed`); a rollback pulls its image again. The checkout stays detached at the deployed commit, so `git -C /srv/mieru rev-parse HEAD` names what runs.
+
+**The rest of the stack**, before the migrations ([decision 85](../docs/architecture/decisions.md)):
+
+- `postgres` and `redis` start when they aren't running (`up -d --no-recreate`) and are never recreated. When a commit changes either service in `compose.prod.yaml`, the deploy prints `deploy: warning: <svc>'s definition changed; apply it by hand (ops/README.md section 11)` and goes on with the running one.
+- `.env`'s `MIERU_CLICKHOUSE_CONFIG` and `MIERU_ALLOY_CONFIG` are set to the tree hashes of `ops/clickhouse` and `ops/alloy` (`git rev-parse HEAD:ops/alloy`), which `compose.prod.yaml` puts in each service's `mieru.config` label. Then `up -d --no-deps --wait` brings `clickhouse`, `alloy` and `caddy` to the commit: Compose recreates the one whose service or folder changed and leaves the others running. A recreate of `clickhouse` takes it down for seconds; the writer holds the events in the stream. A recreated `alloy` reads its config again and goes on with each container's log where it stopped (the `alloy-data` volume).
+- Each unit of `ops/backup/systemd/` unlike the one in `/etc/systemd/system/` is installed with `sudo install -m 0644`, then `sudo systemctl daemon-reload`, and the timers among them `sudo systemctl enable --now`: `deploy: backup units installed: <names>`. With every unit as installed, the step makes no `sudo` call. `deploy`'s passwordless sudo comes from `ops/bootstrap.sh`.
 
 **Migrations.** `alembic upgrade head` runs in a one-off `api` container of the new image (`run --rm --no-deps`), while the old containers keep serving. A migration waits at most 10 s for a lock (`lock_timeout` in `migrations/env.py`). A failed migration stops the deploy before `.env` changes and before any restart; the log ends with `deploy: Postgres migrations failed; nothing was restarted`. Then `python -m mieru.tools.ch_migrate` runs the same way and applies the pending files in `/app/clickhouse`. Its failure stops the deploy too, with `deploy: ClickHouse migrations failed; nothing was restarted`, and the line above it names the file. That is why every migration must work with the code already running (expand, migrate, contract: [deployment.md](../docs/architecture/deployment.md)). `docker compose -f compose.prod.yaml exec api alembic current` names the Postgres revision the database is at. This lists the ClickHouse files applied:
 
@@ -91,17 +87,22 @@ Docker starts on boot and every service has `restart: unless-stopped`, so the st
 
 ## 8. The CI deploy key
 
-CI connects with its own key, which can run `ops/deploy.sh` and nothing else. On the Mac:
+CI connects with its own key, which can run `ops/deploy.sh` and nothing else. Its private half lives only in the store's `/deploy` folder (section 19); nobody copies it. On the Mac, from the repo root:
 
 ```bash
-ssh-keygen -t ed25519 -N '' -C mieru-ci-deploy -f ~/.ssh/mieru_ci_deploy
-pub=$(cat ~/.ssh/mieru_ci_deploy.pub)
-ssh deploy@<ip> "echo 'restrict,command=\"/srv/mieru/ops/deploy.sh\" $pub' >> ~/.ssh/authorized_keys"
+MIERU_HOST=<ip> ops/secrets.sh deploy-key
+# secrets: /deploy holds a new DEPLOY_SSH_KEY
+# secrets: the server's mieru-ci-deploy line now holds the new key
+# secrets: DEPLOY_SSH_KEY deleted from GitHub's production environment
 ```
 
+It makes a new ed25519 key in a temporary folder, removed when it exits, then, in this order: sets `/deploy`'s `DEPLOY_SSH_KEY` to it; replaces the line ending in `mieru-ci-deploy` in the server's `~/.ssh/authorized_keys` with `restrict,command="/srv/mieru/ops/deploy.sh" <public key> mieru-ci-deploy`, or adds it when there is none, keeping every other line; deletes the GitHub secret of the same name left from before T32 (`... holds no DEPLOY_SSH_KEY` when it's gone). The private key goes into no argv and no output. A failure stops it where it is; running it again finishes the job.
+
 - `command=` makes sshd run the script whatever the client asks for; the client's text reaches it as `SSH_ORIGINAL_COMMAND` and must be a single sha. `restrict` turns off forwarding and the terminal.
+- **What CI sends:** the sha as the command, and the store's `/server` folder on stdin, as `NAME='value'` lines. Under the forced command, the deploy's stage 2 first pipes them into `ops/server-env.sh` (section 5), so `.env` and the token file come from the store on every deploy. An empty stdin stops the deploy with `deploy: CI sent no server env; nothing was changed`; a stream `server-env.sh` refuses stops it too. Either way before any migration or restart.
+- **A deploy by hand**, with your own key and so no forced command, prints `deploy: a deploy by hand keeps .env` and reads nothing from stdin.
 - Your own key stays unrestricted, on its own line.
-- To replace the key: delete its line in `~/.ssh/authorized_keys` on the server, then repeat this step and step 9's secret.
+- To replace the key: run `deploy-key` again. The old key stops working the moment the server's line changes.
 
 ## 9. The GitHub `production` environment
 
@@ -109,7 +110,7 @@ Settings -> Environments -> New environment `production`:
 
 - Deployment branches and tags: "Selected branches and tags", rule `main`.
 - No required reviewers: a merge deploys by itself.
-- Secret `DEPLOY_SSH_KEY`: `gh secret set DEPLOY_SSH_KEY --env production < ~/.ssh/mieru_ci_deploy`
+- No secrets: the deploy job reads its own from Infisical (section 19).
 - Variables:
   - `DEPLOY_HOST`: the server's IPv4.
   - `MIERU_DOMAIN`: the dashboard's host name.
@@ -121,9 +122,7 @@ gh variable set MIERU_DOMAIN --env production --body <domain>
 gh variable set DEPLOY_KNOWN_HOSTS --env production --body "$(ssh-keyscan -t ed25519 <ip> 2>/dev/null)"
 ```
 
-From then on, CI's `deploy` job runs after `publish` on every push to `main`. It ends by checking from outside that `https://<domain>/api/v1/version` and `https://in.<domain>/version` report the commit.
-
-Once T04's checks of the key are done (criteria 4 and 8), delete the local private key with `rm ~/.ssh/mieru_ci_deploy`. The secret is the only copy CI needs, and a new key is cheap.
+From then on, CI's `deploy` job runs after `publish` and `ops` (the three tests of section 19) on every push to `main`. It asks GitHub for an OIDC token (`id-token: write`, its only permission), which the Infisical action trades twice as the deploy identity (section 19): `/deploy` into the job's environment, masked in the log, and `/server` into `$GITHUB_WORKSPACE/server.env`, which the SSH step sends as the deploy's stdin and removes when it ends. The job ends by checking from outside that `https://<domain>/api/v1/version` and `https://in.<domain>/version` report the commit.
 
 ## 10. Roll back
 
@@ -146,13 +145,18 @@ A failed deploy stops where it failed: the services it hadn't reached keep the o
 
 ## 11. Changes that deploy.sh doesn't apply
 
-`deploy.sh` restarts only the app services. When a commit changes the `caddy`, `postgres`, `redis`, `clickhouse` or `alloy` service in `compose.prod.yaml` (an image version, a volume, a limit), apply it by hand after the deploy, when a short outage of that service is fine:
+Since T32 a deploy brings `clickhouse`, `alloy`, `caddy` and the backup units to its commit (section 6). What stays manual:
 
-```bash
-cd /srv/mieru && docker compose -f compose.prod.yaml up -d --wait <service>
-```
+- **A change to the `postgres` or `redis` service** in `compose.prod.yaml` (an image version, a volume, a limit, a command). The deploy only warns, `deploy: warning: <svc>'s definition changed; apply it by hand (ops/README.md section 11)`. Apply it after the deploy, when a short outage is fine; every app reconnects by itself. A new major version of Postgres can't start on the old data folder: it needs a dump and a restore, which this runbook doesn't cover yet. Anything else:
 
-Alloy reads `ops/alloy/config.alloy` only when it starts, so after a deploy that changes it: `docker compose -f compose.prod.yaml restart alloy`. Each container's log goes on from where Alloy stopped reading it (the `alloy-data` volume), so a restart doesn't send the logs again.
+  ```bash
+  cd /srv/mieru && docker compose -f compose.prod.yaml up -d --no-deps --wait postgres
+  ```
+
+- **A step a commit needs before its own deploy** can run, such as a folder on the host or a value the store must hold first: the "Once, before" blocks below are such steps, written for their tasks.
+- **`ops/bootstrap.sh`'s own changes** (packages, Docker's settings, sudoers, swap): run it again (section 3).
+
+A deploy by hand of a commit from before T32 runs its own older steps, which leave all of this as it is.
 
 **Once, before T18's merge: the read-only ClickHouse user.** T18 gives `clickhouse` a users file (`ops/clickhouse/users.xml`) and a second password, and the api reads as `mieru_reader` from then on. If the merge deploys first, the new api connects as a user ClickHouse doesn't know, and the deploy stops at its `/health/ready`. So, after the branch is pushed and before the merge, as `deploy`:
 
@@ -181,7 +185,7 @@ Recreating `caddy` takes both sites down for a few seconds. Until the merge's de
 
 **The first push of `mieru-web`.** GHCR may create a new package as private, and the server pulls without a token. If the first deploy after the merge stops with `no web image for <sha>`, nothing is migrated or restarted yet (stage 1 checks it, and stage 2 again before migrating): in GitHub, Packages -> `mieru-web` -> Package settings -> Change visibility -> Public, then re-run the Deploy workflow (Actions -> Deploy -> Re-run jobs).
 
-**After a change to `users.xml` or `low-memory.xml`.** Compose mounts each as a single file, and a checkout replaces the file rather than rewriting it, so the running container keeps reading the old copy (or none at all) and `up -d` sees no change to apply. After the deploy, recreate it:
+**After a change to `users.xml` or `low-memory.xml`.** Compose mounts each as a single file, and a checkout replaces the file rather than rewriting it, so the running container keeps reading the old copy (or none at all), and on its own `up -d` sees no change to apply. Since T32 the folder's tree hash in the `mieru.config` label is that change, and the deploy recreates `clickhouse` (section 6). Before T32 it was recreated by hand after the deploy:
 
 ```bash
 cd /srv/mieru && docker compose -f compose.prod.yaml up -d --force-recreate --wait clickhouse
@@ -367,32 +371,14 @@ Postgres is dumped every night at 02:30 UTC and ClickHouse is backed up every Su
 **The bucket and its token.** In Cloudflare, R2 Object Storage:
 
 1. Create bucket `mieru-backups`, location automatic. Its settings show the S3 API URL; the endpoint is that URL without the bucket, `https://<account id>.r2.cloudflarestorage.com`.
-2. Manage API tokens -> Create API token: permission "Object Read & Write", "Apply to specific buckets only" with `mieru-backups`, no expiry. The page shows the Access Key ID and the Secret Access Key once. Keep the page open for the next step and close it after: the server's `.env` is the only copy.
-3. For the restore drill on the Mac (section 17), a second token, "Object Read only", on the same bucket only. Keep it in the password manager.
+2. Manage API tokens -> Create API token: permission "Object Read & Write", "Apply to specific buckets only" with `mieru-backups`, no expiry. The page shows the Access Key ID and the Secret Access Key once: paste them into the store's `/server` (section 19) before closing it.
+3. For the restore drill on the Mac (section 17), a second token, "Object Read only", on the same bucket only. Its two keys go into the store's `/restore`.
 
 A token scoped to one bucket can't list the account's buckets, so rclone runs with `no_check_bucket`.
 
-**The passphrase.** `BACKUP_PASSPHRASE` encrypts every backup. Without it no backup can be read, and a lost server takes its `.env` with it. So generate it with letters and digits only: `openssl rand -hex 32` on the Mac, or the password manager's generator with symbols off, 64 characters. The same `.env` line is read three ways: by systemd for the timers, by Compose, and by bash in the recovery below (`. ./.env`). They treat `$`, `\`, quotes, backticks, `#` and spaces differently, so a passphrase with any of them could make the backups with one key and the recovery read them with another, and every backup would read as a wrong passphrase on the day it's needed. Save it in the password manager first, and only then type it on the server. Never change it: the backups made before would still need the old one.
+**The passphrase.** `BACKUP_PASSPHRASE` encrypts every backup. Without it no backup can be read. `ops/secrets.sh generate` sets it in `/server`, with `openssl rand -hex 32`, if it's unset. The same `.env` line is read three ways: by systemd for the timers, by Compose, and by bash in the recovery below (`. ./.env`). They treat `$`, `\`, quotes, backticks, `#` and spaces differently, so a passphrase with any of them could make the backups with one key and the recovery read them with another, and every backup would read as a wrong passphrase on the day it's needed; `server-env.sh` refuses such a value (section 5). Copy it from Infisical into the password manager too, so that losing the store doesn't lose the backups. Never change it: the backups made before would still need the old one, so `server-env.sh` refuses a new one.
 
-**The `.env` lines.** As `deploy`, in `/srv/mieru`, in bash. `read -rs` keeps each secret off the screen, out of the shell history and out of any argv:
-
-```bash
-cd /srv/mieru
-grep -c '^R2_\|^BACKUP_' .env    # 0: not typed yet; otherwise edit those lines rather than adding them twice
-read -rp 'R2 account id: ' account && read -rp 'R2 bucket: ' bucket
-read -rsp 'R2 Access Key ID: ' key_id && echo
-read -rsp 'R2 Secret Access Key: ' secret && echo
-read -rsp 'Backup passphrase: ' passphrase && echo
-( umask 077; cat >> .env <<EOF
-R2_ENDPOINT=https://$account.r2.cloudflarestorage.com
-R2_BUCKET=$bucket
-R2_ACCESS_KEY_ID=$key_id
-R2_SECRET_ACCESS_KEY=$secret
-BACKUP_PASSPHRASE=$passphrase
-EOF
-)
-unset key_id secret passphrase
-```
+**The values.** `R2_ENDPOINT` (`https://<account id>.r2.cloudflarestorage.com`), `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `BACKUP_PASSPHRASE` live in the store's `/server` (section 19) and reach `.env` with the rest (section 5). Nothing is typed on the server.
 
 **The timers.** `ops/bootstrap.sh` installs `mieru-backup@.service` and its two timers and enables them. Each run is `ops/backup/backup.sh postgres|clickhouse` as `deploy` in `/srv/mieru`, with `.env` as its environment, and logs to journald. `Persistent=true` starts a run missed while the server was off at the next boot.
 
@@ -406,7 +392,7 @@ journalctl -u mieru-backup@clickhouse -n 20 --no-pager
 
 A success ends with `backup: <kind> <stamp> uploaded: <n> tables, <rows> rows, <bytes> bytes; pruned <k>`. `<stamp>` is the run's UTC time, `YYYYMMDDTHHMMSSZ`; `pruned` counts the backups past their retention that the run deleted. A failure ends with `backup: <kind> <stamp> failed: <step>; removing its partial objects, pruning nothing`, and `systemctl status mieru-backup@<kind>` shows `failed`. Nothing alerts on a failure yet, so read the journal after a night (an alert is an open question for T25).
 
-- **A missing variable** exits 2 with `backup: R2_ENDPOINT is not set` (or another name): the `.env` lines are missing.
+- **A missing variable** exits 2 with `backup: R2_ENDPOINT is not set` (or another name): `.env` lacks that line, which a `.env` written by `server-env.sh` never does (section 5).
 - **`Code: 318 ... 'backups.allowed_disk' configuration parameter is not set ... (INVALID_CONFIG_PARAMETER)`**, then `failed: BACKUP DATABASE mieru to /backups/...`: `clickhouse` wasn't recreated after T24, so it has neither `backups.xml` nor the volume at `/backups` (section 11).
 - **The bucket** holds `postgres/<stamp>.dump`, `clickhouse/<stamp>/...` and a manifest `<kind>/<stamp>.counts` for each, every file with the suffix `.bin`. The names are clear and the content is encrypted. A backup without its manifest is incomplete: a restore never takes it, and the retention deletes it with its stamp.
 
@@ -414,17 +400,11 @@ A success ends with `backup: <kind> <stamp> uploaded: <n> tables, <rows> rows, <
 
 `ops/backup/restore.sh` restores the latest complete backups into empty databases, and `ops/backup/restore-check.sh` proves that every table holds the rows its backup's manifest counted. The drill runs on the Mac against R2, into the Compose project `mieru-restore`, whose volumes are its own ([decision 78](../docs/architecture/decisions.md)). Target: under an hour from the start to `PASS`. Run it before launch, and after a change to `ops/backup/`.
 
-From the repo root, in bash (zsh's `read` takes other flags), with Docker running. The drill's databases hold production data, accounts and password hashes included, so the last steps remove them.
+From the repo root, with Docker running. `ops/secrets.sh restore` opens a `bash` with the store's `/restore` in its environment (section 19): the read-only token's keys, and the endpoint, bucket and passphrase of `/server`. The drill's databases hold production data, accounts and password hashes included, so the last steps remove them.
 
 ```bash
-bash
+ops/secrets.sh restore
 SECONDS=0
-read -rp 'R2 account id: ' account && read -rp 'R2 bucket: ' R2_BUCKET
-R2_ENDPOINT=https://$account.r2.cloudflarestorage.com
-read -rsp 'R2 Access Key ID (read-only token): ' R2_ACCESS_KEY_ID && echo
-read -rsp 'R2 Secret Access Key: ' R2_SECRET_ACCESS_KEY && echo
-read -rsp 'Backup passphrase: ' BACKUP_PASSPHRASE && echo
-export R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY BACKUP_PASSPHRASE
 drill() { docker compose -p mieru-restore -f compose.prod.yaml --env-file ops/rehearsal.env "$@"; }
 drill down -v                                   # an earlier drill's volumes, if any
 drill up -d --wait postgres clickhouse          # empty databases
@@ -470,14 +450,21 @@ exit                                            # the secrets leave with the she
 **Recovery on a new server.** Written, not run ([decision 78](../docs/architecture/decisions.md)). Losing the server loses the analytics since the last Sunday's backup and the accounts since last night's.
 
 1. Order a server and its firewall, and bootstrap it (sections 1 to 3).
-2. Write its `.env` (section 5) with `MIERU_TAG` set to the commit the old server ran: normally the newest on `main`, `git log --first-parent -1 --format=%H origin/main`. Then the backup lines (section 16), with the same `BACKUP_PASSPHRASE` from the password manager, and Alloy's two lines and token file (section 18).
+2. Write its `.env` and token file from the store by hand (section 5). Its `MIERU_TAG` is then the newest commit on `main`, normally the one the old server ran. `/server` holds every value, the same `BACKUP_PASSPHRASE` included; if the store is lost too, the passphrase is in the password manager.
 3. Stop the timers until the restore is checked, so that no backup of the empty databases becomes the latest:
 
    ```bash
    sudo systemctl stop mieru-backup-postgres.timer mieru-backup-clickhouse.timer
    ```
 
-4. Install the web app's files and start the databases, as section 6 does up to `up -d --wait postgres redis clickhouse`. Don't migrate yet: a database with tables makes the restore refuse.
+4. Start only the databases, from the checkout step 2 left at that commit. No Deploy run yet: a deploy migrates (section 6), and a database with tables makes the restore refuse.
+
+   ```bash
+   cd /srv/mieru
+   docker compose -f compose.prod.yaml up -d --wait postgres redis clickhouse
+   ```
+
+   `clickhouse` starts with an empty `mieru.config` label, so the first deploy recreates it once; its volume keeps the restored data.
 5. Restore and check, with `.env` as the environment:
 
    ```bash
@@ -486,9 +473,13 @@ exit                                            # the secrets leave with the she
    ( set -a && . ./.env && set +a && ops/backup/restore-check.sh --postgres <stamp> --clickhouse <stamp> )
    ```
 
-6. Go on with section 6 from its migrations: they find the restored schema and have nothing to do. Then start every service but `caddy`: `docker compose -f compose.prod.yaml up -d --wait writer worker ingest-1 ingest-2 api`. Until DNS names the new server, Let's Encrypt's HTTP challenge would reach the old address and fail, and five failures in an hour block the name for an hour.
-7. Switch DNS: the two A records of section 4 to the new IPv4. Set their TTL to 1 min a few minutes before, so the switch takes a minute. Once `dig +short A <domain> @1.1.1.1` and `@8.8.8.8` print the new IPv4 for both names, start `caddy` (`up -d --wait caddy`), wait for its two `certificate obtained successfully` lines, and run the checks of section 6.
-8. CI: the deploy key (section 8), and the `production` environment's `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` (section 9).
+6. Switch DNS: the two A records of section 4 to the new IPv4. Set their TTL to 1 min a few minutes before, so the switch takes a minute. Wait until `dig +short A <domain> @1.1.1.1` and `@8.8.8.8` print the new IPv4 for both names. Nothing on the new server starts `caddy` before this: until DNS names the new server, Let's Encrypt's HTTP challenge would reach the old address and fail, and five failures in an hour block the name for an hour.
+7. CI: a deploy key on the new server, `MIERU_HOST=<new ip> ops/secrets.sh deploy-key` (section 8), and the `production` environment's `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` set to the new server (section 9). With them, step 8 can be a Deploy run from CI.
+8. One deploy brings up the rest of the stack, as on a fresh server (section 6): the migrations find the restored schema and have nothing to do, then `clickhouse`, `alloy` and `caddy`, the app services and the web app's files. Nothing is started by hand. Either:
+   - Actions -> Deploy -> Run workflow, branch `main`, with `main`'s full sha (`git rev-parse origin/main`). It needs step 7, and writes `.env` from the store again.
+   - Or by hand, from the Mac, which works before step 7 too: `ssh deploy@<new ip> /srv/mieru/ops/deploy.sh <main's full sha>`. A deploy by hand keeps `.env`, so it runs on the one step 2 wrote from the store through section 5's pipe.
+
+   Caddy asks Let's Encrypt for both certificates when it starts: wait for its two `certificate obtained successfully` lines, then run the checks of section 6.
 9. Start the timers again, and one backup of each kind (section 16):
 
    ```bash
@@ -524,25 +515,16 @@ Only these names leave, so the stack holds about 100 series of the free tier's 1
 
 **The Grafana Cloud stack.** Once: sign up for Grafana Cloud's free tier at grafana.com and create a stack in an EU region. Its name, `<stack>`, is the part before `.grafana.net` in its URL, and its Prometheus data source is named `grafanacloud-<stack>-prom` (Connections -> Data sources). The free tier holds 10k active series and runs 100k Synthetic Monitoring checks a month (check both on grafana.com/pricing: the checks' frequency in `ops/grafana/synthetic.tf` is set to stay under the second). Alerts email only the stack's own users, so they go to the developer's Grafana login.
 
-**Alloy on the server.** It needs three values from the Grafana Cloud stack: the OTLP endpoint and instance id, from the stack's OpenTelemetry tile -> Configure, and an access policy token with `metrics:write`, `logs:write` and `traces:write`, generated on the same page. As `deploy`, in `/srv/mieru`, in bash:
+**Alloy on the server.** It needs three values from the Grafana Cloud stack: the OTLP endpoint and instance id, from the stack's OpenTelemetry tile -> Configure, and an access policy token with `metrics:write`, `logs:write` and `traces:write`, generated on the same page. They are pasted into the store's `/server` folder as `GRAFANA_OTLP_ENDPOINT` (`https://otlp-gateway-<region>.grafana.net/otlp`), `GRAFANA_OTLP_INSTANCE_ID` and `GRAFANA_CLOUD_TOKEN` (section 19), and nobody types them on the server. Each deploy writes the first two into `.env` and the token into `secrets/grafana-cloud-token` through `ops/server-env.sh` (section 5), then brings `alloy` to the commit (section 6): a changed endpoint or instance id recreates it, and a new token reaches it with no restart (below). To apply a value changed in the store with no new commit, run the Deploy workflow with `main`'s full sha (section 6). Then, as `deploy` on the server:
 
 ```bash
 cd /srv/mieru
-grep -c '^GRAFANA_' .env    # 0: not typed yet; otherwise edit those lines rather than adding them twice
-read -rp 'OTLP endpoint (https://otlp-gateway-<region>.grafana.net/otlp): ' endpoint
-read -rp 'OTLP instance id: ' instance
-( umask 077; printf 'GRAFANA_OTLP_ENDPOINT=%s\nGRAFANA_OTLP_INSTANCE_ID=%s\n' "$endpoint" "$instance" >> .env )
-install -d -m 700 secrets
-read -rsp 'Grafana Cloud token: ' token && echo
-( umask 077; printf '%s' "$token" > secrets/grafana-cloud-token )   # no newline: it would be part of the password
-unset token
-docker compose -f compose.prod.yaml up -d alloy
 docker compose -f compose.prod.yaml logs --since 2m alloy | grep -c 'level=error'   # 0
 ```
 
-With T29, Alloy's new config and its `internal` network come before the apps' first deploy: `docker compose -f compose.prod.yaml up -d alloy` recreates it (section 11). An app that can't reach `alloy:4318` goes on serving, and the OpenTelemetry exporter logs its failed sends.
+The deploy brings `alloy` up before it restarts the apps, so Alloy's config and its `internal` network are in place before an app sends to `alloy:4318`. An app that can't reach `alloy:4318` goes on serving, and the OpenTelemetry exporter logs its failed sends.
 
-The token is a file, mounted as the Compose secret `grafana_cloud_token`, never a `.env` line: the `.env` is read by systemd, Compose and bash (section 16). `secrets/` is gitignored. Alloy reads the file again when it changes, so a new token needs no restart. Without the two `.env` lines, or with the empty token `bootstrap.sh` leaves, only Alloy fails: the lines are optional to Compose, so the deploys and the backup timers, which read the same `.env`, go on. The file itself must exist: with it missing, a full `up -d` stops at `alloy`'s secret and leaves the services after it `Created`. Alloy has no healthcheck, so `docker compose ps` shows it `Up`. Its own log stays on the server (`logs alloy`), since a failure to send would otherwise be one more line to send. `401` in it means a wrong instance id or token, or a newline in the token file.
+The token is a file, mounted as the Compose secret `grafana_cloud_token`, never a `.env` line: the `.env` is read by systemd, Compose and bash (section 16). `secrets/` is gitignored. Alloy reads the file again when it changes, so a new token needs no restart. Without the two `.env` lines, or with the empty token `bootstrap.sh` leaves, Alloy fails. The lines are optional to Compose, so the backup timers, which read the same `.env`, go on, but a deploy stops at `alloy`: it waits for each infra service (section 6) and, with Alloy crash-looping, stops before the migrations. `server-env.sh` refuses a stream missing those names, so this mostly matters for a deploy by hand. The file itself must exist: with it missing, a full `up -d` stops at `alloy`'s secret and leaves the services after it `Created`. Alloy has no healthcheck, so `docker compose ps` shows it `Up`. Its own log stays on the server (`logs alloy`), since a failure to send would otherwise be one more line to send. `401` in it means a wrong instance id or token, or a newline in the token file.
 
 **The rehearsal on the Mac.** The prod stack of the [README](../README.md) "Production stack, rehearsed locally" sends to `grafana/otel-lgtm` (Grafana, Prometheus, Loki and an OTLP receiver in one container), which the `observability` profile of `compose.yaml` starts. `ops/rehearsal.env` points Alloy at it (`http://host.docker.internal:4318`), with `env="rehearsal"`, the dummy token `ops/alloy/rehearsal.token`, and `./.rehearsal/metrics` for the backups' files:
 
@@ -574,7 +556,7 @@ The apps' telemetry, with every trace kept: start the stack with `OTEL_TRACES_SA
 
 The Server and Pipeline dashboards (`ops/grafana/dashboards/server.json`, `pipeline.json`) work here too: Dashboards -> New -> Import, paste the file, then Environment `rehearsal`. Its data sources are picked by name, `grafanacloud-<stack>-prom` and `-logs` on the stack, `Prometheus` and `Loki` in `otel-lgtm`.
 
-**Grafana as code.** `ops/grafana/` holds the stack's side in Terraform ([decision 80](../docs/architecture/decisions.md)), applied from the Mac:
+**Grafana as code.** `ops/grafana/` holds the stack's side in Terraform ([decision 80](../docs/architecture/decisions.md)), planned on each pull request that changes it and applied after its merge, behind the developer's approval, by `.github/workflows/grafana.yml` ([decision 86](../docs/architecture/decisions.md)):
 
 | File | What it makes |
 |---|---|
@@ -582,7 +564,7 @@ The Server and Pipeline dashboards (`ops/grafana/dashboards/server.json`, `pipel
 | `synthetic.tf` | Three checks every 5 min from three EU probes: `mieru-dashboard` (`https://<domain>/`), `mieru-ingest` (`https://in.<domain>/health`), `mieru-pipeline` (`https://<domain>/health/pipeline`, 503 when the stream is behind; a body without `"status":"ok"`, such as the web app's page when Caddy doesn't route the path to the api, fails too); each alerts on more than one failed run in 15 min, and the two domains when their certificate has under 14 days left |
 | `dashboards.tf`, `dashboards/server.json` | The Server dashboard: root disk, host memory, each container's memory against its limit and its peak, the time since each backup, the containers' logs |
 | `dashboards.tf`, `dashboards/pipeline.json` | The Pipeline dashboard (uid `mieru-pipeline`, the same variables): ingest requests by route and status, its p50/p95/p99, events accepted and dropped by reason, the stream's length and oldest age, batch size, insert duration, writer failures, stats p95 by kind, the cache hit ratio, job failures, the apps' logs |
-| `versions.tf`, `variables.tf` | Terraform 1.17, provider `grafana/grafana` `~> 5.3` (exact versions and checksums in `.terraform.lock.hcl`), the state in R2; `domain`, `alert_email`, `stack_name` |
+| `versions.tf`, `variables.tf` | Terraform 1.17, provider `grafana/grafana` `~> 5.3` (exact versions and checksums in `.terraform.lock.hcl`), the state in the R2 bucket `mieru-tfstate` at the endpoint of `AWS_ENDPOINT_URL_S3`; `domain`, `alert_email` (sensitive: a plan shows `(sensitive value)`), `stack_name` |
 
 The rules of `Server`, each on `env="prod"`:
 
@@ -604,37 +586,32 @@ The rules of `Pipeline`, on the apps' metrics and `env="prod"`. No data is `OK` 
 | Stats p95 over 1 s | One kind's query p95 is above 1 s for 10 min (cache misses only) |
 | Worker job failed | Any job failure in the last hour; the worker adds a zero at its start, so the first one counts |
 
-`ops/grafana/tf.sh <args>` runs `terraform <args>` in the pinned `hashicorp/terraform:1.17.3` image over `ops/grafana/`, passing only the environment's `GRAFANA_*`, `AWS_*` and `TF_VAR_*` variables, by name. `ops/grafana/tf.sh check` is CI's step: `fmt -check`, then `init -backend=false` with the lock file read-only, then `validate`; no credentials needed.
+`ops/grafana/tf.sh <args>` runs `terraform <args>` in the pinned `hashicorp/terraform:1.17.3` image over `ops/grafana/`, passing only the environment's `GRAFANA_*`, `AWS_*` and `TF_VAR_*` variables, by name. `ops/grafana/tf.sh check` is CI's step: `fmt -check`, then `init -backend=false` with the lock file read-only, then `validate`; no credentials needed. It initialises in a temporary data dir of its own (`TF_DATA_DIR`, removed when it exits), so it never reads the backend that `init` cached in `ops/grafana/.terraform/`, and passes on a Mac whose `.terraform/` points at R2.
 
-**The secrets, on the Mac only.** Four, kept in the password manager, typed into the shell that runs Terraform:
+**Terraform's values.** They live in the Infisical project `mieru-grafana` (section 19), whose ten names `tf.sh` passes on. Each is pasted into Infisical from the page that shows it:
 
 1. A service account token of the stack: Administration -> Users and access -> Service accounts -> Add, role Admin, then Add service account token, no expiry. It is `GRAFANA_AUTH`, and `GRAFANA_URL` is `https://<stack>.grafana.net`.
-2. Synthetic Monitoring: Testing & synthetics -> Synthetics -> Config. The first visit initialises it. The page shows the API URL (`GRAFANA_SM_URL`, for an EU stack like `https://synthetic-monitoring-api-eu-west-2.grafana.net`) and generates an access token (`GRAFANA_SM_ACCESS_TOKEN`).
-3. The state's bucket, in Cloudflare R2 as in section 16: bucket `mieru-tfstate`, and a token with "Object Read & Write" on that bucket only. Its keys are `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Never the server's backup token: one token per bucket, so a leaked one reaches only its own bucket, and the server never reaches the state.
-4. The two gitignored files, from their examples:
+2. Synthetic Monitoring: Testing & synthetics -> Synthetics -> Config. The first visit initialises it. The page shows the API host (`GRAFANA_SM_URL`, with `https://` added in front: the page leaves it out, and without it the provider fails with "unsupported protocol scheme"; for example `https://synthetic-monitoring-api-eu-west-8.aws-eu-west-3-0.grafana.net`) and generates an access token (`GRAFANA_SM_ACCESS_TOKEN`).
+3. The state's bucket, in Cloudflare R2 as in section 16: bucket `mieru-tfstate`, and a token with "Object Read & Write" on that bucket only. Its keys are `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, and `AWS_ENDPOINT_URL_S3` is `https://<account id>.r2.cloudflarestorage.com`. Never the server's backup token: one token per bucket, so a leaked one reaches only its own bucket, and the server never reaches the state.
+4. The variables of `variables.tf`: `TF_VAR_domain` (the dashboard's domain, `MIERU_DOMAIN` on the server), `TF_VAR_alert_email` (the developer's Grafana login) and `TF_VAR_stack_name` (`<stack>`).
 
-   ```bash
-   cp ops/grafana/backend.hcl.example ops/grafana/backend.hcl             # the R2 account id
-   cp ops/grafana/terraform.tfvars.example ops/grafana/terraform.tfvars   # domain, your Grafana login, the stack's name
-   ```
-
-In bash, from the repo root, for each session:
+On the Mac, from the repo root, a command runs with them in its environment only:
 
 ```bash
-bash
-read -rp 'Stack name: ' stack && export GRAFANA_URL=https://$stack.grafana.net
-read -rsp 'Grafana service account token: ' GRAFANA_AUTH && echo
-read -rp 'Synthetic Monitoring API URL: ' GRAFANA_SM_URL
-read -rsp 'Synthetic Monitoring token: ' GRAFANA_SM_ACCESS_TOKEN && echo
-read -rsp 'R2 state Access Key ID: ' AWS_ACCESS_KEY_ID && echo
-read -rsp 'R2 state Secret Access Key: ' AWS_SECRET_ACCESS_KEY && echo
-export GRAFANA_AUTH GRAFANA_SM_URL GRAFANA_SM_ACCESS_TOKEN AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-ops/grafana/tf.sh init -backend-config=backend.hcl   # once; "Terraform has been successfully initialized!"
+ops/secrets.sh grafana -- ops/grafana/tf.sh plan
+ops/secrets.sh grafana    # a bash with the ten names, for several commands; exit drops them
 ```
 
-`exit` ends the session and drops the secrets.
+Once, on a Mac that ran Terraform before T32: the two local files go, and Terraform reads the backend again, now with its bucket in `versions.tf` and its endpoint from the store. Until then, `plan` and the other commands that read the state fail at the backend; `ops/grafana/tf.sh check` passes either way, in its own data dir.
+
+```bash
+rm ops/grafana/backend.hcl ops/grafana/terraform.tfvars    # a terraform.tfvars beats the store's TF_VAR_*
+ops/secrets.sh grafana -- ops/grafana/tf.sh init -reconfigure   # "Terraform has been successfully initialized!"
+```
 
 **Before the first apply.**
+
+These run in the shell of `ops/secrets.sh grafana`.
 
 - The stack's Grafana version, first. The contact point in `alerting.tf` is `grafana_contact_point`, deprecated in provider 5.3 (`tf.sh check` warns `Deprecated Resource`), because the stack ran a Grafana below 13.4 at the first apply. Its replacement, `grafana_apps_notifications_receiver_v1beta1`, needs 13.4 or later: on 13.3 the apply fails at it with `HTTP 400` `object's metadata.name should be empty`, and the notification policy after it isn't created.
 
@@ -675,16 +652,17 @@ ops/grafana/tf.sh init -backend-config=backend.hcl   # once; "Terraform has been
 
   If one of the three isn't there, change `probe_names` to three EU probes from the list. A plan with a wrong name still runs: it warns `A name in local.probe_names is not a probe` with the list, and that check has fewer probes.
 
-**Plan and apply.**
+**Plan and apply.** In CI, never typed:
 
-```bash
-ops/grafana/tf.sh plan    # the first time: "Plan: 11 to add, 0 to change, 0 to destroy."; with T29, 2 to add
-ops/grafana/tf.sh apply   # shows the same plan, then asks; type yes
-```
+- A pull request that changes `ops/grafana/` or `grafana.yml` runs `Grafana / plan`: the plan identity reads `mieru-grafana` (section 19), then `tf.sh init` and `tf.sh plan`. The run's Summary page shows its `Plan:` or `No changes` line, and the job's log the whole plan, each value from the store masked as `***`. A pull request from a fork runs no plan: it gets no OIDC token.
+- The merge runs `Grafana / apply`, which waits for the `grafana` environment's approval (section 19): Actions -> the run -> Review deployments -> `grafana` -> Approve and deploy. It plans again into `ops/grafana/tfplan`, against the state as it is then, and applies that file in the same job. The file holds the variables' values in clear, so it never becomes an artifact, which on this public repository would be public.
+- The applies share the concurrency group `grafana-state`: one runs at a time, and a running apply is never cancelled. GitHub keeps one waiting job per group, so a newer apply cancels an older one that waits, which is harmless: the newer one applies a later `main`. A plan writes no state, so it has its own group per pull request, `grafana-plan-<number>`, and never waits for an apply; a newer push cancels the pull request's running plan. A plan may read the state while an apply writes it; if its plan looks odd, rerun it once the apply is done.
+
+The plan of the first change after T29: `Plan: 2 to add, 0 to change, 0 to destroy.`, its rule group and dashboard, if nobody applied them from the Mac. A plan from the Mac, `ops/secrets.sh grafana -- ops/grafana/tf.sh plan`, changes nothing. An apply from the Mac, `ops/secrets.sh grafana -- ops/grafana/tf.sh apply` (it shows the plan, then asks; type yes), is for when CI can't, and never while a Grafana run is in progress.
 
 A plan lists each change: `+` creates, `~` changes in place, `-/+` replaces, `-` destroys. Later, after a change to `ops/grafana/`, the plan should list only that change; anything else was changed by hand in Grafana, and apply sets it back. The policy replaces the stack's default notification tree: the default contact point stays, and nothing goes to it. The contact point and the rules can't be edited in the UI. The dashboard can, but the next apply sets it back: to change it, edit it in Grafana, export it (Share -> Export, without "Export for sharing externally") and replace `server.json` with the export, keeping `uid` `mieru-server` and no `id`.
 
-**The state lock.** There is none. `use_lockfile = true` writes a lock file beside the state, which R2 doesn't document, so it was tested after the first apply: while `ops/grafana/tf.sh console` held the lock, a second `ops/grafana/tf.sh plan -lock-timeout=0` ran without `Error acquiring the state lock`. R2 didn't keep the lock, so `versions.tf` has no `use_lockfile`. One developer applies, so no lock is acceptable: never run two `apply` at once. To try again, after R2 documents conditional writes: add `use_lockfile = true` to the backend, run `ops/grafana/tf.sh init -reconfigure -backend-config=backend.hcl`, and repeat the test; the second plan must fail.
+**The state lock.** There is none. `use_lockfile = true` writes a lock file beside the state, which R2 doesn't document, so it was tested after the first apply: while `ops/grafana/tf.sh console` held the lock, a second `ops/grafana/tf.sh plan -lock-timeout=0` ran without `Error acquiring the state lock`. R2 didn't keep the lock, so `versions.tf` has no `use_lockfile`. CI's concurrency group keeps its applies apart, a plan writes no state, and a run from the Mac never overlaps one of them, so no lock is acceptable. To try again, after R2 documents conditional writes: add `use_lockfile = true` to the backend, run `ops/secrets.sh grafana -- ops/grafana/tf.sh init -reconfigure`, and repeat the test; the second plan must fail.
 
 **After the apply (criterion 8).** Within 15 min:
 
@@ -706,3 +684,93 @@ A plan lists each change: `+` creates, `~` changes in place, `-/+` replaces, `-`
 2. While it runs, and for a few minutes after, load the dashboard of a site with data a few times, changing the period: today, 30 days, 12 months.
 3. In the Server dashboard, set the time range from just before the drill to now. The "Container memory" panel's legend has a `Max` column: each container's peak (sampled every 30 s).
 4. Each limit is the peak × 1.3, rounded up to a multiple of 32 MB: `python3 -c 'import math, sys; print(math.ceil(float(sys.argv[1]) * 1.3 / 32) * 32)' <peak in MiB>` prints the `mem_limit` in `m`. The peaks and limits go to the task's run 2, which writes them into `compose.prod.yaml` and decision 79.
+
+## 19. Secrets
+
+Every secret Mieru runs on lives in Infisical's EU cloud (`https://eu.infisical.com`), in the `prod` environment of two projects, and nobody types one on the server or into a shell. `ops/server-env.sh` writes the server's `.env` and token file from it (section 5). On the Mac, `ops/secrets.sh` reads and fills it; it needs `infisical` logged in, and `gh` for the project ids, which are repository variables.
+
+| Project | Folder | Names | Read by |
+|---|---|---|---|
+| `mieru-prod` | `/server` | `ops/server-env.sh --names`: those of [server.env.example](server.env.example) but `MIERU_TAG`, `MIERU_CLICKHOUSE_CONFIG` and `MIERU_ALLOY_CONFIG` (`deploy.sh` sets them), plus `GRAFANA_CLOUD_TOKEN` | the server's `.env` (section 5) |
+| `mieru-prod` | `/deploy` | `DEPLOY_SSH_KEY` | CI's deploy (section 8) |
+| `mieru-prod` | `/restore` | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`: the read-only token (section 16). `R2_ENDPOINT`, `R2_BUCKET`, `BACKUP_PASSPHRASE`: references to `/server`'s | the restore drill (section 17) |
+| `mieru-grafana` | `/` | `GRAFANA_URL`, `GRAFANA_AUTH`, `GRAFANA_SM_URL`, `GRAFANA_SM_ACCESS_TOKEN`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `TF_VAR_domain`, `TF_VAR_alert_email`, `TF_VAR_stack_name` | Terraform (section 18) |
+
+Two projects, because a role on Infisical's free tier covers a whole project (roles per folder may need a paid plan): whatever reads Terraform's names, such as a pull request's plan, can't read the server's.
+
+**The identities.** CI keeps no secret: each job that reads the store asks GitHub for an OIDC token, and Infisical trades it for one project's read access when the token's subject is the one its machine identity names.
+
+| Identity | Subject | Viewer of | Its id, as the repository variable |
+|---|---|---|---|
+| `github-deploy` | `repo:AntonBurduzha@11467361/mieru@1422418307:environment:production` | `mieru-prod` | `INFISICAL_DEPLOY_IDENTITY_ID` |
+| `github-grafana-plan` | `repo:AntonBurduzha@11467361/mieru@1422418307:pull_request` | `mieru-grafana` | `INFISICAL_GRAFANA_PLAN_IDENTITY_ID` |
+| `github-grafana-apply` | `repo:AntonBurduzha@11467361/mieru@1422418307:environment:grafana` | `mieru-grafana` | `INFISICAL_GRAFANA_APPLY_IDENTITY_ID` |
+
+- The subject is exact: Infisical reads `*` as `**`, which would match any repository's prefix too. A pull request from a fork gets no OIDC token, so it reads nothing.
+- Three identities and the developer fit the free tier's five.
+- The workflows set no `oidc-audience`, so the audience is GitHub's default, the owner's URL: `https://github.com/AntonBurduzha`.
+- The repository uses GitHub's immutable subjects, with the owner's and the repository's numeric ids, so a subject in the `repo:AntonBurduzha/mieru:...` form would get a 403. To confirm the prefix: `gh api repos/AntonBurduzha/mieru/actions/oidc/customization/sub` prints `"sub_claim_prefix":"repo:AntonBurduzha@11467361/mieru@1422418307"`.
+
+**The GitHub `grafana` environment.** The Grafana apply job runs in it, so the apply identity's subject names a job that only `main` starts and only the developer lets through. Settings -> Environments -> New environment `grafana`:
+
+- Required reviewers: the developer. "Prevent self-review" stays off: the developer both merges and approves.
+- Deployment branches and tags: "Selected branches and tags", rule `main`.
+- No secrets and no variables: the job reads `mieru-grafana` with the repository variables above.
+
+`gh api repos/AntonBurduzha/mieru/environments/grafana --jq '.protection_rules | map(.type)'` prints `["required_reviewers","branch_policy"]`.
+
+**Once, on the Mac.**
+
+1. `brew install infisical/get-cli/infisical`, then `infisical login --domain https://eu.infisical.com`, which opens the browser.
+2. In Infisical, create the project `mieru-prod` (secrets management) and, in its `prod` environment, the folders `server`, `deploy` and `restore`; then the project `mieru-grafana`. Each project's settings show its id.
+3. The two ids, as repository variables. They aren't secrets: an id opens nothing without a login.
+
+   ```bash
+   gh variable set INFISICAL_PROD_PROJECT_ID --body <mieru-prod's id>
+   gh variable set INFISICAL_GRAFANA_PROJECT_ID --body <mieru-grafana's id>
+   ```
+
+   Then the three identities of the table: Organization -> Access Control -> Machine Identities -> Create identity (organization role: no access), then Authentication -> Add Auth Method -> OIDC Auth, with `https://token.actions.githubusercontent.com` as both the OIDC Discovery URL and the Issuer, the table's subject and the audience above; then, in its project, Access Control -> Machine Identities -> Add, role Viewer. Their ids, again as repository variables:
+
+   ```bash
+   gh variable set INFISICAL_DEPLOY_IDENTITY_ID --body <github-deploy's id>
+   gh variable set INFISICAL_GRAFANA_PLAN_IDENTITY_ID --body <github-grafana-plan's id>
+   gh variable set INFISICAL_GRAFANA_APPLY_IDENTITY_ID --body <github-grafana-apply's id>
+   ```
+
+4. `/server`, from the running server, into the empty folder:
+
+   ```bash
+   MIERU_HOST=<ip> ops/secrets.sh import-server    # secrets: imported 13 names from the server into /server
+   ```
+
+   It reads the server's `.env` lines of the `--names` set and its token file over SSH as `deploy`, and pipes them into Infisical. It refuses a `/server` that holds any of the names, a name that is missing, empty or twice on the server, and a value `server-env.sh` would refuse. For a new server instead, `ops/secrets.sh generate` sets each unset one of `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_READER_PASSWORD` and `BACKUP_PASSPHRASE` to an `openssl rand -hex 32` of its own (`secrets: generated in /server: <names>`), never over a set one, and the other names go in by hand.
+5. By hand, in Infisical, each value pasted from the page that shows it: in `/restore`, the read-only token's two keys (section 16), and `R2_ENDPOINT`, `R2_BUCKET` and `BACKUP_PASSPHRASE` as references, `${prod.server.R2_ENDPOINT}` and so on, so they follow `/server`'s; in `mieru-grafana`, the values section 18 lists. `/deploy` gets the CI deploy key from `ops/secrets.sh deploy-key` (section 8), never by hand.
+6. The check:
+
+   ```bash
+   ops/secrets.sh check
+   # secrets: server complete
+   # secrets: deploy complete
+   # secrets: restore complete
+   # secrets: grafana complete
+   ```
+
+   A folder that misses a name prints `secrets: <folder> missing <names>` instead, and the exit status is 1. An empty value counts as missing.
+
+**Once, before T32's merge.** Until the merge, `main`'s `deploy.yml` deploys with the GitHub secret `DEPLOY_SSH_KEY`; from the merge on, it reads the store. After "Once, on the Mac", in this order:
+
+1. `ops/secrets.sh check` prints `complete` for `server`, `restore` and `grafana`, and `secrets: deploy missing DEPLOY_SSH_KEY`.
+2. `MIERU_HOST=<ip> ops/secrets.sh deploy-key` (section 8). From here until the merge, `main` can't deploy: the server takes only the new key, and GitHub holds none. A deploy by hand still works.
+3. `ops/secrets.sh check` prints four `complete` lines; `gh secret list --env production` prints nothing.
+4. The `grafana` environment exists, as above.
+5. Push and open the pull request. It changes `ops/grafana/`, so `Grafana / plan` runs from the store, and its summary shows the `Plan:` or `No changes` line.
+6. Merge. `Grafana / apply` waits for the approval, then applies (section 18). The merge's Deploy run passes both Infisical steps, and its log shows `server-env: .env written: <n> names; changed: none` when the store matches the server's `.env`.
+
+**Rotating the CI key.** `MIERU_HOST=<ip> ops/secrets.sh deploy-key`, at any time no deploy runs: the store, the server's line and GitHub change in that order (section 8).
+
+**A command with a folder's secrets.** `ops/secrets.sh <server|deploy|restore|grafana> -- <cmd>` runs `<cmd>` under `infisical run`, with the folder's values in its environment only, and exits with its status. With no command it opens a `bash`, and `exit` drops the values. `ops/secrets.sh grafana -- ops/grafana/tf.sh plan` plans with no typed secret, and `ops/secrets.sh restore` is the drill's shell (section 17). The script first unsets every name of the four folders in its own environment, so the command sees the store's values and nothing a shell left behind.
+
+**Changing a value.** In Infisical. The server's `.env` gets it the next time `server-env.sh` writes it (section 5). Never `POSTGRES_PASSWORD` or `BACKUP_PASSPHRASE`: `server-env.sh` refuses a new one and writes nothing.
+
+**No value in sight.** The scripts print names only. A value moves on a pipe or in a process's environment, never in an argv, a log line or a file on the Mac, and Infisical's own tables, which show values, go to `/dev/null`. The tests, `bash ops/server-env.test.sh` and `bash ops/secrets.test.sh`, run on macOS's bash 3.2 and on Linux: they run the scripts with fakes of `infisical`, `gh` and `ssh`, and grep every argv and output for their dummy values. `ops/deploy.test.sh` runs `deploy.sh` over a temporary checkout with fakes of `docker` and `sudo`, forced and by hand; it needs Linux (`flock`, GNU `timeout`): `docker run --rm -v "$PWD:/repo:ro" -w /repo buildpack-deps:noble-scm ops/deploy.test.sh`. CI's `ops` job runs all three, and a deploy waits for it.

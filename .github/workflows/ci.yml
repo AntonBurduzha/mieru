@@ -175,7 +175,7 @@ jobs:
         run: ops/backup/backup.test.sh
 
   # Alloy's validate builds no component: a value that only fails at run time shows in the
-  # rehearsal, not here. A Terraform plan against the stack runs on the Mac
+  # rehearsal, not here. The Terraform plan against the stack is grafana.yml's
   monitoring:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -187,6 +187,22 @@ jobs:
         run: docker run --rm -v "$PWD/ops/alloy:/etc/alloy:ro" grafana/alloy:v1.23.0 validate /etc/alloy/config.alloy
       - name: The Grafana Terraform is formatted and valid
         run: ops/grafana/tf.sh check
+
+  # The ops scripts against fakes of docker, infisical, gh and ssh: nothing reaches a server or
+  # the store. The runner has the flock and GNU timeout deploy.test.sh needs
+  ops:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no job needs git credentials after checkout
+      - name: server-env.sh writes the server's env from the store's
+        run: ops/server-env.test.sh
+      - name: secrets.sh maps the store's folders and rotates the CI key
+        run: ops/secrets.test.sh
+      - name: deploy.sh writes the env from stdin before it migrates
+        run: ops/deploy.test.sh
 
   # Every PR builds both images, so a broken image fails review
   image:
@@ -294,10 +310,12 @@ jobs:
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: publish
-    permissions: {}
+    # ops: a red test of deploy.sh or server-env.sh must not reach the server
+    needs: [publish, ops]
+    # The most deploy.yml's job may ask: an OIDC token for Infisical, which holds the deploy's
+    # secrets. GitHub holds none
+    permissions:
+      id-token: write
     uses: ./.github/workflows/deploy.yml
     with:
       sha: ${{ github.sha }}
-    secrets:
-      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

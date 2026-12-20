@@ -41,7 +41,7 @@ A new decision gets the next number: a row here and the full row at the end of i
 | 31 | Server OS | Ubuntu 26.04 LTS | [deployment](decisions/deployment.md) |
 | 32 | Server access | One `deploy` user: SSH key, `docker` group, sudo | [deployment](decisions/deployment.md) |
 | 33 | Code on the server | A git checkout of `main` in `/srv/mieru` | [deployment](decisions/deployment.md) |
-| 34 | CI access to the server | A key forced to `ops/deploy.sh` with `restrict`; only a sha sent | [deployment](decisions/deployment.md) |
+| 34 | CI access to the server | A key forced to `ops/deploy.sh` with `restrict`; only a sha sent (the server's env on stdin since 84) | [deployment](decisions/deployment.md) |
 | 35 | Deploy trigger | `deploy.yml`, called by CI after `publish`, runnable by hand | [deployment](decisions/deployment.md) |
 | 36 | Failed deploy | Stop, keep the rest on the old version; roll back by hand | [deployment](decisions/deployment.md) |
 | 37 | ClickHouse migrations | Plain SQL files, our own runner `mieru.tools.ch_migrate` | [data-model](decisions/data-model.md) |
@@ -90,3 +90,7 @@ A new decision gets the next number: a row here and the full row at the end of i
 | 80 | Monitoring stack | Grafana Cloud's free tier, fed by one privileged Alloy container over OTLP, configured with Terraform | [deployment](decisions/deployment.md) |
 | 81 | Where the stream's health is read | `/health/pipeline` on the api, beside `/health/ready`: 503 past 30 s or with Redis down, so a writer that is behind never fails a deploy | [deployment](decisions/deployment.md) |
 | 82 | App telemetry | The apps' own spans and metrics, no instrumentation package and FastAPI's off, over OTLP/HTTP to Alloy (unset by default), one provider per process, no commit label on metrics | [deployment](decisions/deployment.md) |
+| 83 | Where the secrets live | Infisical's EU free tier, one project per trust boundary, read by CI over OIDC; GitHub holds no secret | [deployment](decisions/deployment.md) |
+| 84 | How the server's env reaches it | CI sends the store's `/server` folder on the deploy's stdin; `server-env.sh` writes `.env` or refuses it; amends 34 | [deployment](decisions/deployment.md) |
+| 85 | What a deploy brings to its commit | Every service and the backup units, before the migrations: `postgres` and `redis` started when missing, never recreated, a warning on drift; `clickhouse`, `alloy` and `caddy` recreated when their definition changed, folder tree hashes in a label; changed units installed with `sudo` | [deployment](decisions/deployment.md) |
+| 86 | How the Grafana Terraform is applied | `grafana.yml`: a plan on each pull request that changes `ops/grafana/`, the apply after the merge in the `grafana` environment behind the developer's approval, plan and apply in one job, the values from `mieru-grafana` by OIDC | [deployment](decisions/deployment.md) |

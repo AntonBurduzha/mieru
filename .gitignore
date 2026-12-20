@@ -4,10 +4,12 @@
 !.env.example
 # the server's secret files beside its .env, such as the Grafana Cloud token (ops/README.md "Monitoring")
 /secrets/
-# terraform (ops/grafana/): its providers, any local state, and the Mac's backend and variable files
+# terraform (ops/grafana/): its providers, any local state, the plan file of CI's apply, and
+# the backend and variable files the Mac kept before T32
 .terraform/
 *.tfstate
 *.tfstate.*
+ops/grafana/tfplan
 ops/grafana/backend.hcl
 ops/grafana/terraform.tfvars
 

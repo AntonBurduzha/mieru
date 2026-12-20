@@ -1,18 +1,31 @@
 #!/usr/bin/env bash
 # Stage 1 checks the commit, pulls its image and moves the checkout; a failure there changes
 # nothing. Then the target commit's own copy of this script runs stage 2, so a commit that
-# changes the deploy steps is deployed by those steps. A failure in stage 2 stops the deploy,
-# and the services not reached yet keep the old version.
+# changes the deploy steps is deployed by those steps. Stage 2 first writes .env from what CI
+# sent on stdin, then brings the services that run no app image and the backup units to the
+# commit, so a fresh server comes up from one deploy. A failure in stage 2 stops the deploy, and
+# the services not reached yet keep the old version.
 # Everything is inside main(), called on the last line, so bash has read the whole script
 # before anything runs, even when the checkout replaces this file
 set -euo pipefail
 
-readonly APP_DIR=/srv/mieru
+# Set only by ops/deploy.test.sh, which deploys into a folder of its own and its own systemd folder
+readonly APP_DIR=${MIERU_APP_DIR:-/srv/mieru}
+readonly SYSTEMD_DIR=${MIERU_SYSTEMD_DIR:-/etc/systemd/system}
+readonly UNITS_DIR=$APP_DIR/ops/backup/systemd
+# Started when missing, never recreated: a recreate would drop their connections, and a new
+# definition can need steps of its own, such as a dump before a major version
+readonly DATABASES=(postgres redis)
+# Brought to the commit, in this order: Compose recreates each whose definition changed, and
+# compose.prod.yaml's mieru.config labels make a change to ops/clickhouse or ops/alloy one
+readonly INFRA_SERVICES=(clickhouse alloy caddy)
+# A first start of ClickHouse can take its healthcheck's 20 retries
+readonly INFRA_SECONDS=180
 # A commit without apps/web/Dockerfile has no web image: its deploy skips them
 readonly WEB_DIR=/opt/mieru/web
 readonly WEB_IMAGE=ghcr.io/antonburduzha/mieru-web
-# The app services' image, named here only to prune its old tags: compose.prod.yaml
-# names it for everything else
+# The app services' image, named here to pull and prune it: compose.prod.yaml names it for
+# everything else
 readonly APP_IMAGE=ghcr.io/antonburduzha/mieru-app
 # Restarted first, in this order: the stream's reader is new before any new ingest
 # writes to it. No port, so ready means startup_complete in the log
@@ -76,9 +89,9 @@ sync_checkout() {
   fi
 
   log "Pulling the image"
-  # One image serves every app service; a commit CI hasn't published fails here
-  # timeout can't run a shell function, so this spells out compose()
-  MIERU_TAG=$SHA timeout "$PULL_SECONDS" docker compose -f compose.prod.yaml pull --quiet api \
+  # One image serves every app service; a commit CI hasn't published fails here. docker pull,
+  # not compose's: compose reads .env, which a fresh server has only after stage 2's first step
+  timeout "$PULL_SECONDS" docker pull --quiet "$APP_IMAGE:$SHA" >/dev/null \
     || die "no image for $SHA within ${PULL_SECONDS}s: has CI published it?"
   if has_web; then
     check_web
@@ -96,7 +109,7 @@ sync_checkout() {
 
 migrate() {
   # One-off containers of the new image migrate Postgres, then ClickHouse. A failure
-  # stops the deploy here, before .env names the new tag and before any restart.
+  # stops the deploy here, before .env names the new tag and before any app restart.
   # --no-deps: the databases are already up. -T: CI's ssh session has no terminal.
   log "Migrating Postgres"
   local output
@@ -160,17 +173,30 @@ prune_images() {
   printf 'deploy: %d old image tags removed\n' "$removed"
 }
 
-# Points MIERU_TAG in .env at the commit, so compose and later manual runs use its image
-set_tag() {
-  grep -q '^MIERU_TAG=' .env || die ".env has no MIERU_TAG= line"
+# <NAME=value>...: deploy.sh's own lines of .env, each replaced, or added when .env has none,
+# the rest kept. The values are hashes: no space, no quote
+set_env() {
+  [[ -f .env ]] || die "$APP_DIR has no .env"
   local tmp
   # mktemp creates the file with mode 600. Inside .git, so it never shows up in
   # git status, and on the same file system, so mv replaces .env in one step
   tmp=$(mktemp "$APP_DIR/.git/mieru-env.XXXXXX")
-  awk -v tag="$SHA" '/^MIERU_TAG=/ { print "MIERU_TAG=" tag; next } { print }' .env >"$tmp" \
+  awk -v lines="$*" '
+    BEGIN {
+      n = split(lines, l, " ")
+      for (i = 1; i <= n; i++) { k = substr(l[i], 1, index(l[i], "=") - 1); want[k] = l[i]; order[i] = k }
+    }
+    { k = substr($0, 1, index($0, "=") - 1) }
+    k in want { if (!(k in done)) print want[k]; done[k] = 1; next }
+    { print }
+    END { for (i = 1; i <= n; i++) if (!(order[i] in done)) print want[order[i]] }' .env >"$tmp" \
     || { rm -f "$tmp"; die "could not rewrite .env"; }
   mv "$tmp" .env
 }
+
+# Points MIERU_TAG in .env at the commit, so compose and later manual runs use its image.
+# A fresh server's .env, written from the store, has no MIERU_TAG line yet: it gets one
+set_tag() { set_env "MIERU_TAG=$SHA"; }
 
 wait_ready() {
   local svc=$1 port=$2
@@ -218,12 +244,100 @@ restart() {
   wait_ready "$svc" "$port"
 }
 
+# Under the forced command, stdin holds the store's /server folder as CI's action wrote it:
+# server-env.sh writes .env and the token file from it, or refuses it and writes nothing.
+# A person's deploy reads nothing from stdin and keeps the .env there is
+write_env() {
+  if ! forced; then
+    printf 'deploy: a deploy by hand keeps .env\n'
+    return
+  fi
+  log "Writing .env from the store"
+  local stream=
+  # Into a variable, never a file: a value is on disk only in .env and the token file
+  IFS= read -r -d '' stream || true
+  [[ -n $stream ]] || die "CI sent no server env; nothing was changed"
+  printf '%s' "$stream" | "$APP_DIR/ops/server-env.sh" --dir "$APP_DIR" \
+    || die "server-env.sh refused what CI sent; nothing was changed"
+}
+
+# None of these services runs the app image, so the tag doesn't matter to them; but Compose reads
+# the whole file, and a fresh server's .env has no MIERU_TAG before set_tag
+infra_compose() { MIERU_TAG=$SHA compose "$@"; }
+
+# A database whose definition in compose.prod.yaml differs from its container's is left as it
+# is: the warning says so, and section 11 says how to apply it
+warn_drift() {
+  local hashes svc want id have
+  hashes=$(infra_compose config --hash "$(IFS=,; printf '%s' "${DATABASES[*]}")") \
+    || die "compose config --hash failed"
+  while read -r svc want; do
+    id=$(infra_compose ps -q "$svc")
+    [[ -n $id ]] || continue
+    have=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$id") \
+      || continue
+    if [[ $have != "$want" ]]; then
+      printf "deploy: warning: %s's definition changed; apply it by hand (ops/README.md section 11)\n" "$svc" >&2
+    fi
+  done <<<"$hashes"
+}
+
+# Each backup unit unlike the installed one is installed, systemd reloads, and the timers among
+# them are enabled and started. With every unit as installed, no sudo at all
+install_units() {
+  local path unit
+  local -a installed=() timers=()
+  for path in "$UNITS_DIR"/*; do
+    [[ -f $path ]] || continue
+    unit=${path##*/}
+    if cmp -s "$path" "$SYSTEMD_DIR/$unit"; then
+      continue
+    fi
+    sudo install -m 0644 "$path" "$SYSTEMD_DIR/$unit" || die "could not install $unit"
+    installed+=("$unit")
+    if [[ $unit == *.timer ]]; then
+      timers+=("$unit")
+    fi
+  done
+  if [[ ${#installed[@]} -eq 0 ]]; then
+    return 0
+  fi
+  sudo systemctl daemon-reload || die "systemctl daemon-reload failed"
+  if [[ ${#timers[@]} -gt 0 ]]; then
+    sudo systemctl enable --now "${timers[@]}" || die "could not enable ${timers[*]}"
+  fi
+  printf 'deploy: backup units installed: %s\n' "${installed[*]}"
+}
+
+# Before the migrations, which need the databases. Only Compose's own comparison decides a
+# recreate: a service whose definition hasn't changed keeps running
+apply_infra() {
+  log "Starting ${DATABASES[*]} if they are not running"
+  infra_compose up -d --no-recreate --wait --wait-timeout "$INFRA_SECONDS" "${DATABASES[@]}" \
+    || die "${DATABASES[*]} did not become healthy"
+  warn_drift
+
+  local svc
+  set_env "MIERU_CLICKHOUSE_CONFIG=$(git rev-parse HEAD:ops/clickhouse)" \
+    "MIERU_ALLOY_CONFIG=$(git rev-parse HEAD:ops/alloy)"
+  for svc in "${INFRA_SERVICES[@]}"; do
+    log "Bringing $svc to $SHA"
+    infra_compose up -d --no-deps --wait --wait-timeout "$INFRA_SECONDS" "$svc" \
+      || die "$svc did not become healthy; see: docker compose -f compose.prod.yaml logs $svc"
+  done
+
+  install_units
+}
+
 # Stage 2
 apply() {
   [[ $(git rev-parse HEAD) == "$SHA" ]] || die "the checkout is not at $SHA"
   if has_web; then
     check_web
   fi
+  # First: every step from here on reads .env
+  write_env
+  apply_infra
   migrate
   set_tag
 

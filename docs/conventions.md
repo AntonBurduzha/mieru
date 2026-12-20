@@ -300,9 +300,11 @@ A site or object the user can't access returns `404`, never `403`, so ids can't 
 
 **Secrets**
 
-- App secrets live in `.env`: on the server readable only by the deploy user, and locally gitignored. Never in git, logs, task specs, screenshots or a Claude session.
-- CI secrets are GitHub Actions secrets in the `production` environment.
-- `.env.example` holds names and comments only.
+- Production secrets live in Infisical (`https://eu.infisical.com`, environment `prod`): project `mieru-prod` with the folders `/server`, `/deploy` and `/restore`, and project `mieru-grafana` for Terraform ([ops/README.md](../ops/README.md) section 19). Nobody types one on the server or into a shell; `ops/secrets.sh` runs a command with one folder's values and fills the store.
+- On the server, `ops/server-env.sh` writes `/server` into `.env`, readable only by the deploy user, and into the Grafana Cloud token file. Locally, `.env` is gitignored. Never in git, logs, task specs, screenshots or a Claude session.
+- A script never puts a value in an argv, a log line or its output: values reach it as environment variables or on stdin, it prints names, and its test greps every output for its dummy values.
+- CI holds no secret. A job that needs one asks for `id-token: write` and reads its project from Infisical by OIDC (`Infisical/secrets-action`), as a machine identity whose subject names that job's GitHub environment or event; the project and identity ids are repository variables. Workflows start with `permissions: {}`, and no workflow reads `secrets.` but `GITHUB_TOKEN`.
+- `.env.example` and `ops/server.env.example` hold names and comments only. `ops/server.env.example` is the one list of the server's names: `server-env.sh --names` derives the store's from it.
 - Claude Code deny rules and `.claude/hooks/protect.sh` block reading `.env`, whatever a prompt says.
 - If a secret leaks, rotate it first. Rewriting history is cleanup, not the fix.
 
