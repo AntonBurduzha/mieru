@@ -160,7 +160,7 @@ Each run picks up from the status, so it's safe to stop and come back the next d
 | Who writes the code | Claude, test-first and slice by slice, inside the spec's allowed files |
 | Who writes the docs | Claude |
 | Review fixes | Claude applies must-fix and should-fix findings before your test; nits wait for you to ask |
-| What you get besides the spec | The build, ready to test, and a private lab in `docs/learn/` (gitignored): the app, a data pane and a shell running, and a scenario per guarantee with a Bruno request, log lines, a temporary `print`, `redis-cli` and SQL, every output proven on a copy of the repo |
+| What you get besides the spec | The build, ready to test, and a private lab in `docs/learn/` (gitignored): the app running, and short steps to follow, each a Bruno request, a page, a command or SQL and the output to expect, every output proven on a copy of the repo; no code |
 | Your time | Approve the spec, then test with the lab and review the diff |
 
 ---

@@ -101,7 +101,7 @@ This session is the orchestrator. Subagents read the docs and the code, write th
 3. **QA on a stand,** before the review: `qa` with the notes' path `docs/learn/<ID>-qa.md` (private, like the lab). It runs the app, proves each criterion from outside, records every proven command and output the lab needs, and returns bugs with repros. Each bug goes to a `builder` (a failing test first, then the fix and the checks); then a new `qa` call proves the scenarios the fix touched again.
 4. **Review:** `reviewer` once, over the whole change. Send every must-fix and should-fix finding to one `builder`, verbatim; leave the nits. Then one `qa` call for the scenarios a fix changed and for each gap the review left that shows from outside. Run the `reviewer` again only after a `(design)` fix.
 5. **Verify:** `verifier`. On FAIL, its "To reach DONE" list goes to a `builder`, then the `verifier` runs again. After three FAILs in a row: record the last report in Review, keep `status: build`, and stop with that list.
-6. **The lab:** `lab-writer` with the QA notes' path and the lab's path `docs/learn/<ID>-<slug>.md`. It writes from the notes and the code, with no stand, and marks each proof the notes lack with `<!-- needs proof: ... -->`. For those: one `qa` call proves them into the notes, then `lab-writer` fills them in (SendMessage). Don't read the lab back; `grep -c 'needs proof' <lab>` must print 0.
+6. **The lab:** `lab-writer` with the QA notes' path and the lab's path `docs/learn/<ID>-<slug>.md`. It writes from the notes, with no stand, and marks each proof the notes lack with `<!-- needs proof: ... -->`. For those: one `qa` call proves them into the notes, then `lab-writer` fills them in (SendMessage). Don't read the lab back; `grep -c 'needs proof' <lab>` must print 0.
 7. **Fill in the Review section** in the template's compact form.
 8. **Set `status: test`.** End the run with:
    - the verdict, one line per criterion;
@@ -129,15 +129,14 @@ Running `/task <ID>` now means "I tested it and it works". It also confirms the 
    - If the tree changed since the last verdict, run the `verifier` again, and tell it the developer has confirmed the `human:` criteria.
    - If it didn't change, the last verdict stands. It counts as DONE when it was DONE, or was NEED_HUMAN only for things the developer has now confirmed or supplied.
    - Otherwise: record it, keep the status, and stop with "To reach DONE".
-2. **Update the lab's line numbers** in `docs/learn/<ID>-<slug>.md` if a fix moved the code.
-3. **Flip `passes` to `true`** in `docs/features.json`, only for features whose check the verifier ran and saw exit 0.
-4. **Close the task:**
+2. **Flip `passes` to `true`** in `docs/features.json`, only for features whose check the verifier ran and saw exit 0.
+3. **Close the task:**
    - Set `status: done`.
    - Set the Now block's Next to the first `todo` task whose dependencies will all be done after this merge.
    - Add the Done line to Review.
-5. **Commit:** follow `.claude/skills/commit/SKILL.md`. It makes one commit of everything since the spec commit, and writes the PR description to `.git/pr-<ID>.md`.
-6. **Delete the QA notes** `docs/learn/<ID>-qa.md` (the developer's choice at T22): the lab is passed, and nothing reads them after Finish. Keep the lab.
-7. **End the run with:**
+4. **Commit:** follow `.claude/skills/commit/SKILL.md`. It makes one commit of everything since the spec commit, and writes the PR description to `.git/pr-<ID>.md`.
+5. **Delete the QA notes** `docs/learn/<ID>-qa.md` (the developer's choice at T22): the lab is passed, and nothing reads them after Finish. Keep the lab.
+6. **End the run with:**
    - `git log --oneline -1`, then "Look it over in Zed. Anything to change before the push: tell me, and I'll amend it.";
    - `! git push -u origin <branch> && gh pr create --draft --title "<commit subject>" --body-file .git/pr-<ID>.md`;
    - "Mark it ready when CI is green, then merge.";
