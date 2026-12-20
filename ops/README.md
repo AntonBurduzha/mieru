@@ -255,7 +255,7 @@ docker compose -f compose.prod.yaml exec api python -m mieru.tools.create_site \
 - On an error the tool writes nothing and exits 1 with the reason on stderr: `conflict` (the domain is taken), `not_found` (no such organization) or `validation_failed` (an unknown timezone).
 - What exists: `docker compose -f compose.prod.yaml exec postgres psql -U mieru -d mieru -c 'SELECT id, domain, timezone, status FROM sites'`.
 
-**Accounts before T27.** Registration in production answers `500` until the Resend sender (T27): the dev outbox can't write under `/app` in the image ([decision 60](../docs/architecture/decisions.md)). The user row is committed first, so each such attempt leaves an unverified account. To see them: `docker compose -f compose.prod.yaml exec postgres psql -U mieru -d mieru -c 'SELECT id, created_at, email_verified_at FROM users'`.
+**Accounts without a sender.** Registration in production answers `500` until a Resend sender (not planned yet): the dev outbox can't write under `/app` in the image ([decision 60](../docs/architecture/decisions.md)). The user row is committed first, so each such attempt leaves an unverified account. To see them: `docker compose -f compose.prod.yaml exec postgres psql -U mieru -d mieru -c 'SELECT id, created_at, email_verified_at FROM users'`.
 
 **Install the script** on the site: put this in every page's `<head>`, with the domain exactly as `create_site` printed it.
 

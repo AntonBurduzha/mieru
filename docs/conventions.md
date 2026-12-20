@@ -93,7 +93,7 @@ flowchart LR
 | Redis database for tests | 15 |
 | Drop reasons (header `X-Mieru-Dropped`, log and metric label) | `unknown_site`, `blocked`, `over_quota`, `no_salt`, `bot`, `spam_referrer`, `rate_limited`, `backpressure`, `redis_unavailable`: the `DropReason` literal in `mieru.ingest.pipeline` |
 | Session cookie | `mieru_session` |
-| Dev email outbox (every email until the Resend sender, T27) | `EMAIL_OUTBOX_DIR`, by default `.outbox` in the working directory: `apps/backend/.outbox/` for the local commands |
+| Dev email outbox (every email until a Resend sender, not planned yet) | `EMAIL_OUTBOX_DIR`, by default `.outbox` in the working directory: `apps/backend/.outbox/` for the local commands |
 
 **Work items**
 

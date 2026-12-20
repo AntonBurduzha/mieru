@@ -9,7 +9,7 @@
 | | |
 |---|---|
 | **Next** | T30 |
-| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. T24's criteria 7 and 8 (the backup timers on the server, the OPS2 restore drill) are checked on the new CX23 server after the merge; OPS2 flips to passing then, in its own commit. T25's server checks finish after its push and merge: Alloy on the server (before the merge), the failing-check email, and the app containers' memory limits from the drill's peaks, in their own commit with decision 79. T32's criteria 8 and 9 after its push and merge: the PR's `Grafana / plan`, the merge's Deploy from the store with `alloy` recreated, and `Grafana / apply` behind its approval; they close T29's criterion 10 (the Mac's plan from the store already shows `No changes`, so what's left is Alloy's recreate on the server and the Pipeline dashboard showing the server's last hour). T29's stand found that the prod image's registration answers `500` on `PermissionError: '.outbox'` but still commits the user row; it needs its own fix. |
+| **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. T24's criteria 7 and 8 (the backup timers on the server, the OPS2 restore drill) are checked on the new CX23 server after the merge; OPS2 flips to passing then, in its own commit. T25's server checks finish after its push and merge: Alloy on the server (before the merge), the failing-check email, and the app containers' memory limits from the drill's peaks, in their own commit with decision 79. T29's stand found that the prod image's registration answers `500` on `PermissionError: '.outbox'` but still commits the user row; it needs its own fix, and with the launch task gone no task owns the Resend sender (decision 60). |
 | **Updated** | 2026-12-20 |
 
 ---
@@ -77,7 +77,7 @@
 
 ## M4: MVP launch
 
-**Done when:** OPS2 and SEC1 pass, and the MVP success criteria in [product.md](product.md) section 6 hold.
+**Done when:** OPS2 and SEC1 pass.
 
 | ID | Task | Features | Depends | Status |
 |---|---|---|---|---|
@@ -88,7 +88,6 @@
 | T30 | **Frontend monitoring and web vitals.** Lighthouse CI against the budgets of [frontend.md](frontend.md) section 2; LCP, INP and CLS from real users through `web-vitals` and `/api/v1/vitals`; client errors through `/api/v1/client-errors`; the Web dashboard and its alerts | | T29, T32 | todo |
 | T31 | **Cleanup comments.** Only the comments a line needs, in the web app, the backend, the tracker and then the infra files; no links from code to docs; the rule in [conventions.md](conventions.md) section 4 | | | done |
 | T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30, T31 | todo |
-| T27 | **Launch.** The Resend email sender (its key on the server, the domain's DNS records; until then registration in production answers `500`, decision 60), Mieru on your own sites and 3-5 friendly outside sites, a demo account with seeded data, status and numbers in the README | | T24, T25, T26, T31 | todo |
 
 ---
 
