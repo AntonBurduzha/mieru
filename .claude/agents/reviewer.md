@@ -35,12 +35,17 @@ You review changes you did not write. Read:
    - `mieru.core.clock` instead of `datetime.now()`;
    - `AppError` subclasses;
    - names from conventions section 5 and `docs/reference/backend-names.md`.
-8. **Tests:**
+8. **Overbuilt:** code the task didn't need to write.
+   - a new function, type or component that repeats a helper the repo already has, or the standard library, the platform or an installed dependency (`grep -rn` for it): should-fix;
+   - an option, parameter, config key, wrapper or abstraction nothing uses yet, or code "for later": should-fix when it adds a file or a layer of indirection, otherwise a nit.
+
+   Tests, the layers, validation at a trust boundary and error handling are never overbuilt.
+9. **Tests:**
    - they would fail if the feature were removed;
    - no test was deleted, skipped or weakened;
    - none of the red flags in conventions section 6.8.
-9. **Docs:** the docs the spec lists describe the code as built.
-10. **Scope:** nothing outside the spec's allowed files changed.
+10. **Docs:** the docs the spec lists describe the code as built.
+11. **Scope:** nothing outside the spec's allowed files changed.
 
 Ignore formatting and anything ruff, mypy or ESLint already enforce.
 
