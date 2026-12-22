@@ -148,6 +148,7 @@ Each run picks up from the status, so it's safe to stop and come back the next d
 | `agents/qa.md`, `agents/lab-writer.md` | Private: prove the build on a stand before the review, then write the debug lab from that proof; never touch code, tests or docs |
 | `skills/status/`, `skills/verify/` | `/status` (where things stand) and `/verify` (the verifier on demand) |
 | `hooks/protect.sh` | Blocks reading secrets and destructive commands, whatever a prompt says |
+| `hooks/read-guard.py` | Blocks Bash commands that print whole files or a whole-tree diff into the context (CLAUDE.md, Reading and output); `bash .claude/hooks/read-guard.test.sh` tests it |
 | `hooks/format.sh` | Formats every file Claude writes |
 | `settings.json` | Permissions: what runs without asking, and what is never allowed (push, ssh, `rm -rf`, `.env`) |
 
@@ -296,6 +297,7 @@ Some details of these configs:
 | Symptom | Cause and fix |
 |---|---|
 | `Blocked by .claude/hooks/protect.sh: <reason>` | The hook stopped a command that reads secrets or destroys data. It reads the whole command, so a commit message or a search that mentions `.env` or `DROP TABLE` trips it too. For a commit message, write it to a file under `.git/` and use `git commit -F <file>`. Otherwise rephrase, or run it yourself with `! <command>` |
+| `Blocked by .claude/hooks/read-guard.py: <reason>` | Claude tried to print a whole file (`cat`, a wide `sed -n`, `head`/`tail` over 100 lines) or a whole-tree `git diff`. Claude retries with the Read tool or `git diff --stat`; nothing to do. To see the output yourself, run it with `! <command>` |
 | `Cannot connect to the Docker daemon` | Docker Desktop isn't running. Start it, then `docker compose up -d` |
 | Postgres port 5432 already in use | A local Postgres (often Homebrew) is running. Find it with `brew services list` and stop it, e.g. `brew services stop postgresql@18` |
 | Port 8000, 8001 or 3000 in use | Another dev server is still running: `lsof -i :8000`, then stop that process |

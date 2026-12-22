@@ -17,7 +17,7 @@ mieru/
 │   └── pull_request_template.md
 ├── .claude/                  # shared Claude Code setup (public, except the private files of conventions section 1)
 │   ├── settings.json         # permissions and hooks
-│   ├── hooks/                # format.sh, protect.sh
+│   ├── hooks/                # format.sh, protect.sh, read-guard.py (+ its test)
 │   ├── agents/               # test-writer, builder, reviewer, verifier; qa, lab-writer (private)
 │   └── skills/               # task, verify, status, commit
 ├── docs/
