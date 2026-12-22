@@ -31,9 +31,9 @@ Top bar means measurable targets. Each one is checked in CI or before launch.
 | JS on first load, login page | ≤ 150 KB gzipped | CI size check (`pnpm --dir apps/web size`) |
 | JS on first load, dashboard | ≤ 250 KB gzipped, the chart included | CI size check |
 | CSS | ≤ 30 KB gzipped | CI size check |
-| LCP, dashboard with data | ≤ 2.0 s at p75 | Lighthouse on the deployed app before launch; real-user data after MVP (section 11) |
-| INP | ≤ 100 ms at p75 | as above |
-| CLS | ≤ 0.05 | as above; skeletons have fixed sizes |
+| LCP, dashboard with data | ≤ 2.0 s at p75 | Lighthouse CI on every PR, on five pages (`pnpm --dir apps/web lighthouse`, section 10); real users' browsers through Faro, with a Grafana alert past the target (section 11) |
+| INP | ≤ 100 ms at p75 | Faro, as above; in the lab, Lighthouse's Total Blocking Time ≤ 200 ms stands in for it, since INP needs a real user's input |
+| CLS | ≤ 0.05 | as LCP; skeletons have fixed sizes |
 
 These are starting budgets. A budget may go down, and it goes up only through a reviewed decision.
 
@@ -42,6 +42,10 @@ These are starting budgets. A budget may go down, and it goes up only through a 
 **Measured at T22**: `/login` 140.9 KB, `/sites/$siteId` 202.0 KB, CSS 10.2 KB. The four breakdown panels, their tabs, the realtime badge and the "Show more" dialog added about 5 KB to the dashboard.
 
 **Measured at T23**: `/login` 141.3 KB, `/sites/$siteId` 203.1 KB, CSS 10.2 KB. The install guide (`InstallCheck`) lands in the dashboard's budget and added about 1 KB. `/sites/new` is its own lazy chunk (1.4 KB gzipped, the form's libraries shared with the auth pages) and has no budget row.
+
+**Measured at T30**: `/login` 141.8 KB, `/sites/$siteId` 203.6 KB, CSS 10.2 KB. `lib/faro.ts` and its start in the root route and the error page added about 0.5 KB to every page. The Faro Web SDK itself, with `lib/faro-start.ts` (its config and `beforeSend`), is one lazy chunk, `faro-start-*.js`, of about 41 KB gzipped (122 KB raw), reached only through a dynamic `import()` after the first render, so it isn't first-load JS and has no budget row (section 11).
+
+**Lighthouse at T30** (`pnpm --dir apps/web lighthouse` on a Mac, the desktop preset, each page's median of three runs): LCP and FCP 0.25 s on every page (`/login`, `/register`, `/sites`, `/sites/new`, and `/sites/$siteId` with its 400 seeded events, where the LCP element is the site's heading), TBT 0 ms, CLS 0 except the dashboard's 0.01. The desktop preset simulates a fast network and an unthrottled CPU against the local preview, so these numbers say the budgets hold with room, not what real users see; Faro measures that.
 
 **Accessibility:** WCAG 2.2 AA. Every page works with the keyboard alone, at 320 px width, at 200% zoom, with `prefers-reduced-motion` and in both themes. Zero axe violations in the end-to-end tests.
 
@@ -53,7 +57,7 @@ These are starting budgets. A budget may go down, and it goes up only through a 
 
 **Build.** `vite build` writes `apps/web/dist/`: `index.html` plus content-hashed files in `dist/assets/`. Then `scripts/precompress.mjs` writes a `.gz` copy, at level 9, beside every `.html`, `.js`, `.css` and `.svg` file outside `dist/.vite/` (`pnpm build:dist` runs both; `pnpm build` checks the types first). Caddy serves the copies directly (`file_server { precompressed gzip }`).
 
-**One build for every environment.** No build-time environment variables. Anything that differs between local and production (the ingest URL shown in the snippet, for example) comes from the API at run time.
+**One build for every environment.** Anything that differs between local and production (the ingest URL shown in the snippet, for example) comes from the API at run time, or from the page's own origin. The one build-time value is `VITE_GIT_SHA`, the commit Faro reports as the app's version (`dev` when unset); it differs between commits, never between environments. It goes into `index.html` only, as `<meta name="mieru-version" content="%VITE_GIT_SHA%">`, which `vite build` fills in, and `lib/faro-start.ts` reads at run time (`dev` when the tag is missing, empty or still the placeholder). Never into the JS: a chunk holding it would change its hash with every commit, and the entry names its lazy chunks by their hashes, so the entry and every route chunk would follow. As built, two builds with different `VITE_GIT_SHA` differ in `index.html` alone, which is served `no-cache`, so a backend-only deploy leaves every cached asset valid. The Faro collector URL is a constant in `lib/faro.ts`: it is public in every browser anyway.
 
 **Serving** (Caddy, `mieru.example`)
 
@@ -72,13 +76,14 @@ Old assets stay around on purpose: a tab opened before a deploy still loads its 
 
 ```text
 Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
-  img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self';
-  form-action 'self'; frame-ancestors 'none'
+  img-src 'self' data:; font-src 'self';
+  connect-src 'self' https://faro-collector-prod-eu-west-8.aws-eu-west-3-0.grafana.net;
+  object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 ```
 
 - `script-src 'self'` with no exceptions: the Vite build has no inline scripts, and the theme script (section 7) is a file. Scripts are where the real risk is.
 - `style-src` allows `'unsafe-inline'` because Radix positions its menus and popovers with inline styles, and the chart's tooltip is placed the same way. Injected CSS is a much smaller risk than injected script.
-- Once Mieru tracks its own dashboard (section 11), `script-src` and `connect-src` add `https://in.mieru.example`.
+- `connect-src` adds the host of Grafana Cloud's Faro collector, the one origin besides the app's own that the dashboard sends to (section 11). It is the host of Terraform's `faro_collector_url`; until the first apply prints that, it is worked out from the stack's region (`ops/README.md` section 18, "The collector URL"). Faro's code is a chunk of the build, so `script-src` stays `'self'`. A blocked send fails quietly.
 
 **Browsers:** Vite's default target, the "widely available" web baseline. No polyfills.
 
@@ -288,6 +293,7 @@ Mutations report success or failure with a toast (shadcn's `sonner`), always in 
 | Contract | CI diff of `schema.d.ts` | The client matches the API | CI |
 | End to end | Playwright + `@axe-core/playwright` | User journeys on the real stack with seeded data | `apps/web/e2e/` |
 | Size | `pnpm --dir apps/web size` | The budgets in section 2 | CI |
+| Lab vitals | Lighthouse CI (`pnpm --dir apps/web lighthouse`) | LCP, CLS and TBT against section 2 on five pages, FCP reported | `apps/web/lighthouserc.mjs`, CI after the journeys |
 
 - **Queries by role and name** (`getByRole('button', { name: 'Remove filter: Source is Google' })`). That doubles as an accessibility check. `data-testid` only where nothing accessible exists.
 - **The network is mocked at the edge with MSW**, with handlers typed from `schema.d.ts`. Never mock a component's own hooks.
@@ -300,6 +306,12 @@ Mutations report success or failure with a toast (shadcn's `sonner`), always in 
   The `auth`, `dashboard`, `dashboard panels` and `onboarding` journeys run axe on every page they visit, in both themes, and `filter` runs it after its row clicks; `focus` doesn't.
 - **The onboarding journey** (`e2e/onboarding.spec.ts`, T23) runs once per theme. It grants `clipboard-read` and `clipboard-write` and reads the clipboard back through `navigator.clipboard.readText()`. It emulates `prefers-reduced-motion`, so axe never sees a toast mid-fade. The tracker refuses under `navigator.webdriver` ([architecture/tracker.md](architecture/tracker.md), "As built (T09)"), so the first event comes from `mieru.tools.seed --events 1 --days 1`, not from a page; the real path through ingest is the developer's check. It checks `/sites/new` and the guide at 320 px, and picks `Asia/Tokyo`, a zone whose name Chromium and the server share.
 - **The dashboard's stand** (`e2e/stand.ts`): `logInNewUser(page, prefix)` registers and verifies a new user through the API and logs in through the page, and `seed(siteId, events, days)` runs `mieru.tools.seed`. Each dashboard journey (`standUp`) uses both: it logs in a new user, creates a site with `POST /api/v1/sites`, and seeds it with `mieru.tools.seed` (400 events over 20 days). The expected numbers come from the API through `page.request`, never hard-coded, so old rows in a developer's ClickHouse can't break a test. `dashboard.spec.ts` holds three journeys: `dashboard` (the cards, the realtime badge, the 7-day and today's buckets in the table, the Pageviews card, a reload), `dashboard panels` (each panel's first tab, UTM campaigns, the countries and their credit, the badge, 320 px wide) and `filter` (a source row, then a country row, a reload, then removing the chips). The seed has no list over 10 values, so "Show more" is proven by component tests only.
+- **Lighthouse CI** (`pnpm --dir apps/web lighthouse`, T30) is its own command and never runs inside `pnpm test:e2e`: the Playwright project `lighthouse-setup` exists only when the command sets `LIGHTHOUSE=1`. It needs the stack up (`docker compose up -d`) and the api already running on :8000, because lhci measures after Playwright and its servers have exited. Steps:
+  1. `e2e/lighthouse.setup.ts` stands up a new user and a site seeded with 400 events over 20 days (`standUp`), and writes the site's id and the session's Cookie header to `.lighthouseci/stand.json`. The root `.gitignore` keeps the folder out of git.
+  2. `lhci collect` runs Lighthouse 3 times on `/login` and `/register` without a cookie, then `lhci collect --additive` with `LIGHTHOUSE_PAGES=app` on `/sites`, `/sites/new` and `/sites/<id>` with the cookie in `extraHeaders`. Each collect serves the build through its own `vite preview`, on `localhost`, where Faro never starts.
+  3. `lhci upload` writes the reports to `.lighthouseci/report/` before `lhci assert` checks each page's median run, so a failing run still leaves its report. CI uploads that folder as the `lighthouse-report` artifact.
+
+  The assertions, in `lighthouserc.mjs` with the desktop preset, are LCP ≤ 2000 ms, CLS ≤ 0.05 and Total Blocking Time ≤ 200 ms (standing in for INP). FCP is in each report but not asserted. In CI the web job starts the api in the background after the journeys, then runs the command.
 - **Component tests of the dashboard** render the whole app at `/sites/1?...` (`renderDashboard` in `src/test/dashboard.ts`), with MSW handlers for the stats endpoints that answer 422 unless all five card metrics are asked for. jsdom has no `ResizeObserver`; `src/test/setup.ts` stubs it, so the chart stays at width 0 and the tests read its table. `format.test.ts` runs in `Pacific/Kiritimati`, so a label moved into the browser's zone shows.
 - The rules for tests written by agents are in [conventions.md](conventions.md) section 6.8, and they apply here too.
 
@@ -307,12 +319,14 @@ Mutations report success or failure with a toast (shadcn's `sonner`), always in 
 
 ## 11. Watching the frontend in production
 
-- **MVP:** errors caught by error boundaries are logged to the browser console with the request id; Lighthouse runs against the deployed app before launch; the size budgets hold in CI.
-- **After MVP: Mieru measures itself.** Mieru registers its own dashboard as a site. The app loads `p.js` and sends Core Web Vitals through the `web-vitals` library as a custom event: `mieru('web_vital', {props: {metric: 'LCP', rating: 'good', bucket: '1.5-2s', route: '/sites/$siteId'}})`.
-  - Values are bucketed because props are strings, and so the number of distinct values stays small.
-  - The route is the pattern, never the real URL with a site id.
-  - Breaking events down by property needs custom-property breakdowns (D5), which is why this comes after the MVP.
-- **After MVP:** a small `/api/v1/client-errors` endpoint for uncaught errors (message and route only, no user data), rate limited.
+Real users' browsers report to Grafana Cloud Frontend Observability through the Faro Web SDK ([decision 87](architecture/decisions.md)); no backend is involved. The code is `src/lib/faro.ts` (the start rules, the reports) and `src/lib/faro-start.ts` (the SDK, its config, `beforeSend`, the views, and the version from `index.html`), which only `faro.ts`'s dynamic `import()` reaches.
+
+- **What it sends:** the web vitals (FCP, LCP, INP, CLS, TTFB), page loads and the timings of the app's `fetch` calls, uncaught errors and rejections (but the browser noise Faro's docs list, in `ignoreErrors`: the `ResizeObserver` loop messages, the opaque `Script error.` of a cross-origin script, and errors from `chrome-extension://` and `moz-extension://` scripts), and two pushes from the app: the error the root route's `errorComponent` shows (`reportError`, once per error), and an `api_error` event from the API client's `errors` middleware, with the route template (`/api/v1/sites/{site_id}`) and the status, or `network` when `fetch` itself failed (`reportApiError`). A 4xx is the app working and is not reported. Nor is `network` once the page is going away (`beforeunload` or `pagehide`, cleared by `pageshow`): a reload or a link out aborts the fetches in flight, each a `TypeError` like a real network failure; a 5xx still is.
+- **When it starts:** once per page, after the first render, when the browser is idle (`requestIdleCallback`, a 2 s timeout where it's missing), through a dynamic `import()`, so none of the SDK is first-load JS (section 2). The root route starts it, and so does its `errorComponent`, which renders in the root route's place when a page's first load fails; the error page reports its error once Faro has started, or at once when it already has. It starts only on an `https:` origin whose host isn't `localhost`, or anywhere when `localStorage.mieru_faro` is `"on"`; the environment it reports is `location.hostname`, so one build serves every environment. While `FARO_COLLECTOR_URL` is empty, nothing starts.
+- **What it never sends:** no user meta, email or user id; sessions are not persistent (a new one per tab); geolocation is off; no console capture, no session replay, no tracing package. `beforeSend` strips the query string from every URL in every item (the page, resource timings, stack frames, messages) and turns a site id in it into its template (`/sites/$siteId`, `/api/v1/sites/{site_id}`); it drops the raw user agent (`meta.browser.userAgent`) and keeps Faro's parsed browser fields (name, version, OS, mobile). The view is the route pattern (`/sites/$siteId`), never a real id.
+- **Failure:** a blocked or failed load, start or send never breaks or slows the app and is never shown; reports before the start, or after a failed load, are dropped. A failed load of the `faro-start` chunk fires Vite's `vite:preloadError`, as a missing route chunk does: while its import is in flight, `faro.ts`'s `isLoadingFaro()` is true and the root route's reload for a missing chunk (section 3) leaves the event alone, so the import throws into Faro's start, which drops it. A flag rather than a listener of Faro's own, as Chrome runs a window's listeners in the order they were added. A route chunk failing in that same moment gets its reload on the next page load.
+- **Only the dashboard:** the tracker and ingest never load Faro, so visitors of tracked sites stay unseen by any third party ([conventions.md](conventions.md) section 7.6).
+- **Lab checks:** the size budgets and Lighthouse CI (section 10) run on every PR.
 
 ---
 

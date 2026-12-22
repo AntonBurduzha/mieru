@@ -25,6 +25,10 @@ data "grafana_data_source" "prom" {
   name = "grafanacloud-${var.stack_name}-prom"
 }
 
+data "grafana_data_source" "logs" {
+  name = "grafanacloud-${var.stack_name}-logs"
+}
+
 locals {
   hour = 3600
 
@@ -130,6 +134,71 @@ locals {
       pending   = "0s"
       no_data   = "OK"
       summary   = "{{ $labels.task }} failed in the last hour: the worker's job_failed line has the error type"
+    }
+  }
+
+  web_app         = "app_id=\"${grafana_frontend_o11y_app.mieru.id}\""
+  web_measurement = "{${local.web_app}, kind=\"measurement\"}"
+  # A p75 on a handful of sessions is one slow session: a vital needs this many
+  # measurements in its window before its rule may fire
+  web_min_sample = 20
+
+  # Faro's data in Loki. No data is OK, but for the watchdog. A rule with a sample adds
+  # query B, the measurements of its vital, and fires on "$A over the threshold and $B at
+  # least web_min_sample"; one without it fires on A past the threshold
+  web_rules = {
+    # Grafana's docs say kind=error, Alloy's Faro receiver writes exception
+    "Web exceptions" = {
+      expr      = "sum(count_over_time({${local.web_app}, kind=~\"exception|error\"} [15m]))"
+      sample    = null
+      window    = 900
+      op        = "gt"
+      threshold = 5
+      pending   = "0s"
+      no_data   = "OK"
+      summary   = "{{ humanize $values.A.Value }} JS errors in the dashboard in 15 min: Frontend Observability's Errors tab has them"
+    }
+    "Web LCP p75 over 2 s" = {
+      expr      = "quantile_over_time(0.75, ${local.web_measurement} | logfmt | lcp != \"\" | unwrap lcp | __error__=\"\" [24h]) by (app_id)"
+      sample    = "sum(count_over_time(${local.web_measurement} | logfmt | lcp != \"\" | __error__=\"\" [24h]))"
+      window    = 24 * local.hour
+      op        = "gt"
+      threshold = 2000
+      pending   = "30m"
+      no_data   = "OK"
+      summary   = "The dashboard's LCP is {{ humanize $values.A.Value }} ms at p75 over the last 24 h, on {{ humanize $values.B.Value }} page loads"
+    }
+    "Web INP p75 over 100 ms" = {
+      expr      = "quantile_over_time(0.75, ${local.web_measurement} | logfmt | inp != \"\" | unwrap inp | __error__=\"\" [24h]) by (app_id)"
+      sample    = "sum(count_over_time(${local.web_measurement} | logfmt | inp != \"\" | __error__=\"\" [24h]))"
+      window    = 24 * local.hour
+      op        = "gt"
+      threshold = 100
+      pending   = "30m"
+      no_data   = "OK"
+      summary   = "The dashboard's INP is {{ humanize $values.A.Value }} ms at p75 over the last 24 h, on {{ humanize $values.B.Value }} measurements"
+    }
+    "Web CLS p75 over 0.05" = {
+      expr      = "quantile_over_time(0.75, ${local.web_measurement} | logfmt | cls != \"\" | unwrap cls | __error__=\"\" [24h]) by (app_id)"
+      sample    = "sum(count_over_time(${local.web_measurement} | logfmt | cls != \"\" | __error__=\"\" [24h]))"
+      window    = 24 * local.hour
+      op        = "gt"
+      threshold = 0.05
+      pending   = "30m"
+      no_data   = "OK"
+      summary   = "The dashboard's CLS is {{ humanize $values.A.Value }} at p75 over the last 24 h, on {{ humanize $values.B.Value }} measurements"
+    }
+    # The rules above see no data with a wrong label, data source or logfmt key, and stay
+    # OK. Seven days, since a quiet day on the dashboard is normal; an empty result fires
+    "Web no Faro measurement" = {
+      expr      = "sum(count_over_time(${local.web_measurement} [7d]))"
+      sample    = null
+      window    = 7 * 24 * local.hour
+      op        = "lt"
+      threshold = 1
+      pending   = "0s"
+      no_data   = "Alerting"
+      summary   = "No Faro measurement from the dashboard in 7 days: check the rules' app_id label and the Loki data source (ops/README.md section 18, \"The rules' label (T30)\")"
     }
   }
 }
@@ -240,6 +309,88 @@ resource "grafana_rule_group" "pipeline" {
           conditions = [{
             evaluator = { type = rule.value.op, params = [rule.value.threshold] }
           }]
+        })
+      }
+    }
+  }
+}
+
+resource "grafana_rule_group" "web" {
+  name             = "Web"
+  folder_uid       = grafana_folder.mieru.uid
+  interval_seconds = 60
+
+  dynamic "rule" {
+    for_each = local.web_rules
+    content {
+      name           = rule.key
+      condition      = "C"
+      for            = rule.value.pending
+      no_data_state  = rule.value.no_data
+      exec_err_state = "Alerting"
+      annotations = {
+        summary = rule.value.summary
+      }
+
+      data {
+        ref_id         = "A"
+        datasource_uid = data.grafana_data_source.logs.uid
+        relative_time_range {
+          from = rule.value.window
+          to   = 0
+        }
+        model = jsonencode({
+          refId         = "A"
+          expr          = rule.value.expr
+          queryType     = "instant"
+          intervalMs    = 1000
+          maxDataPoints = 43200
+        })
+      }
+
+      # B: the sample behind A, for the vitals only
+      dynamic "data" {
+        for_each = rule.value.sample == null ? [] : [rule.value.sample]
+        iterator = sample
+        content {
+          ref_id         = "B"
+          datasource_uid = data.grafana_data_source.logs.uid
+          relative_time_range {
+            from = rule.value.window
+            to   = 0
+          }
+          model = jsonencode({
+            refId         = "B"
+            expr          = sample.value
+            queryType     = "instant"
+            intervalMs    = 1000
+            maxDataPoints = 43200
+          })
+        }
+      }
+
+      # C: A past the threshold, and with a sample, B at least web_min_sample too. Both
+      # are server-side expressions
+      data {
+        ref_id         = "C"
+        datasource_uid = "-100"
+        relative_time_range {
+          from = 0
+          to   = 0
+        }
+        model = rule.value.sample == null ? jsonencode({
+          refId      = "C"
+          type       = "threshold"
+          expression = "A"
+          datasource = { type = "__expr__", uid = "-100" }
+          conditions = [{
+            evaluator = { type = rule.value.op, params = [rule.value.threshold] }
+          }]
+          }) : jsonencode({
+          refId      = "C"
+          type       = "math"
+          expression = "$A ${rule.value.op == "gt" ? ">" : "<"} ${rule.value.threshold} && $B >= ${local.web_min_sample}"
+          datasource = { type = "__expr__", uid = "-100" }
         })
       }
     }

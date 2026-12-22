@@ -10,7 +10,7 @@ Mieru is itself a monitoring product, so its own pipeline has to be visible.
 - Grafana Cloud's free tier, in the EU, fed by one Grafana Alloy container on the server: host metrics (CPU, load, memory, disks), each container's memory and CPU from cAdvisor, the backups' last success, and every container's log but Alloy's own, less Postgres's lines with row values (deployment.md "Privacy in logs"). An allowlist of metric names keeps it at about 100 series of the 10k ([decision 80](decisions.md)).
 - Three Synthetic Monitoring checks every 5 min from three EU probes: the dashboard (`https://<domain>/`), ingest (`https://in.<domain>/health`) and the stream (`https://<domain>/health/pipeline`, which must answer 200 with `"status":"ok"`). Each alerts on more than one failed run in 15 min; the two domains also when their certificate has under 14 days left.
 - Six server rules on Alloy's metrics: the root disk over 70% for 10 min; host memory available under 10% for 10 min; a container's working set over 90% of its limit for 10 min; the last Postgres backup over 26 h old, the last ClickHouse one over 8 days, either with no metric at all; no host metric for 10 min (Alloy silent).
-- Every alert goes by email. The Grafana side (the contact point, the policy, the checks, the rules and the Server and Pipeline dashboards) is Terraform in `ops/grafana/`; the runbook is `ops/README.md` section 18, "Monitoring".
+- Every alert goes by email. The Grafana side (the contact point, the policy, the checks, the rules, the Server and Pipeline dashboards and the Frontend Observability app) is Terraform in `ops/grafana/`; the runbook is `ops/README.md` section 18, "Monitoring".
 
 **Ingest's log lines (T12, T13).** The drops are in the logs too, beside the `mieru.ingest.dropped` counter (T29, decision 50). None of these lines holds an IP, a user agent or a referrer.
 
@@ -42,6 +42,16 @@ Mieru is itself a monitoring product, so its own pipeline has to be visible.
 - **Spans.** One server span per HTTP request, `"<METHOD> <route>"`, with only the method, the route template and the status; ERROR on a 5xx. `writer.batch` (`rows`, `invalid`) around each non-empty batch, and `worker.<task>` around each job run after the startup one. No span records an exception or reads a `traceparent`: each request is a trace of its own, and the stream doesn't carry one to the writer (`tp` stays reserved). One trace in ten is kept (`OTEL_TRACES_SAMPLER_RATIO`).
 - **Logs.** A line written inside a span carries its `trace_id` and `span_id`, uvicorn's and the stdlib's lines too, and so does an unhandled error's `unhandled_error` line, which Starlette logs after the request's span has closed. An unsampled span has ids as well, so most of them name a trace that was never kept.
 - **Metrics.** Sent every 60 s; their names in Prometheus are in `ops/README.md` section 18. Histograms have explicit buckets, so the series stay countable (a few hundred of the free tier's 10k), and Alloy takes the commit (`service.version`) off them, so a deploy starts no new series. The counters an alert or a ratio divides or watches start at 0 when their app starts.
+
+**The dashboard in real browsers (T30).** The web app loads the Faro Web SDK after its first render and sends its web vitals, page and resource timings, JS errors and failed API calls to the Frontend Observability app `mieru-web` of the same stack (`ops/grafana/frontend.tf`; `docs/frontend.md` section 11 says what is sent and what never is). The tracker and ingest never load Faro. The free tier takes 50k sessions a month. The app's signals land in the stack's Loki as one line per signal, with the stream labels `app_id` and `kind` (`measurement`, `exception`, `event` ...) and the fields in logfmt, a web vital's value under its own name (`lcp`, `inp`, `cls` ...). The `Web` rule group reads them:
+
+| Signal | Alert when |
+|---|---|
+| JS errors | More than 5 in 15 min |
+| LCP, INP, CLS at p75 over the last 24 h | Above 2000 ms, 100 ms, 0.05 (`docs/frontend.md` section 2) for 30 min, and only on at least 20 measurements of that vital in the 24 h, so one slow session on a quiet day fires nothing |
+| No measurement from the app (the watchdog) | None in 7 days |
+
+No data is OK, since a quiet hour sends nothing, but for the watchdog: its whole point is to fire on an empty result, which is what a wrong label or data source in the other rules' queries looks like. Seven days, since a quiet day on the dashboard is normal. Lighthouse CI checks the same budgets in the lab on every pull request.
 
 **The numbers that say whether the pipeline is healthy**
 

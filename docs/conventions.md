@@ -342,7 +342,7 @@ A site or object the user can't access returns `404`, never `403`, so ids can't 
 2. The tracker sets no cookies and writes nothing to browser storage.
 3. No identifier survives a day or crosses sites: daily salts, the domain in the hash, salts deleted after 48 hours.
 4. The user agent is stored only as browser, OS and device. The raw string sits in the stream for about a second.
-5. EU hosting, and Cloudflare in DNS-only mode, so no third party sees visitor requests.
+5. EU hosting, and Cloudflare in DNS-only mode, so no third party sees visitor requests. Faro, which sends the dashboard's own vitals and errors to Grafana Cloud, runs only in the dashboard: the tracker and ingest never load it. In the dashboard it sends no user meta, no console, no raw user agent, no query strings and no site ids in URLs or view names ([frontend.md](frontend.md) section 11).
 
 **The privacy test** (`tests/e2e/test_privacy.py`, T26) sends events with a distinctive IP and user agent, then searches Redis, ClickHouse, Postgres and the logs for them: [reference/backend-tests.md](reference/backend-tests.md). Account deletion, after the MVP: [architecture/security.md](architecture/security.md).
 

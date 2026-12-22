@@ -21,9 +21,11 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "size": "node scripts/size.mjs",
+    "lighthouse": "LIGHTHOUSE=1 playwright test --project=lighthouse-setup && lhci collect && LIGHTHOUSE_PAGES=app lhci collect --additive && lhci upload && lhci assert",
     "api:types": "cd ../backend && ENV=test uv run python -m mieru.tools.openapi > ../web/openapi.json && cd ../web && openapi-typescript openapi.json -o src/api/schema.d.ts && rm openapi.json && prettier --write src/api/schema.d.ts"
   },
   "dependencies": {
+    "@grafana/faro-web-sdk": "2.18.0",
     "@hookform/resolvers": "7.0.12",
     "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.171.0",
@@ -48,6 +50,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@eslint/js": "9.39.5",
+    "@lhci/cli": "0.18.0",
     "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/eslint-plugin-query": "5.108.7",

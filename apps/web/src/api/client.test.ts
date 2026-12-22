@@ -1,6 +1,7 @@
+import { createMemoryHistory } from '@tanstack/react-router'
 import { screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, setUnauthorizedHandler } from '@/api/client'
 import { ApiError, isApiError } from '@/api/errors'
@@ -161,5 +162,128 @@ describe('a session that ends', () => {
     expect(router.state.location.search).toEqual({ redirect: '/sites' })
     expect(queryClient.getQueryData(['sites'])).toBeUndefined()
     expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument()
+  })
+})
+
+// The started Faro is module state, so each test imports a fresh client and faro.ts
+describe('faro', () => {
+  const pushEvent = vi.fn<(name: string, attributes?: Record<string, string>) => void>()
+  const pushError = vi.fn<(error: Error) => void>()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.resetModules()
+    vi.doMock('@grafana/faro-web-sdk', () => {
+      const faroApi = { pushEvent, pushError, setView: vi.fn() }
+      return {
+        initializeFaro: () => ({ api: faroApi }),
+        getWebInstrumentations: () => [],
+        faro: { api: faroApi },
+      }
+    })
+    localStorage.setItem('mieru_faro', 'on')
+  })
+
+  async function clientWithFaro() {
+    const { startFaro } = await import('@/lib/faro')
+    const { createAppRouter } = await import('@/router')
+    const { createTestQueryClient } = await import('@/test/render')
+    const router = createAppRouter({
+      queryClient: createTestQueryClient(),
+      history: createMemoryHistory({ initialEntries: ['/login'] }),
+    })
+    await startFaro(router, 'https://faro-collector.test/collect/0123456789abcdef')
+    const { api: freshApi } = await import('@/api/client')
+    return freshApi
+  }
+
+  function pushedEvents() {
+    return pushEvent.mock.calls.map(([name, attributes]) => ({ name, attributes }))
+  }
+
+  it('faro: a 5xx pushes one api_error with the route template and the status', async () => {
+    server.use(
+      http.get('/api/v1/sites/:siteId', () =>
+        errorResponse(502, 'bad_gateway', 'The api is restarting'),
+      ),
+    )
+    const client = await clientWithFaro()
+
+    const error = await rejection(
+      client.GET('/api/v1/sites/{site_id}', { params: { path: { site_id: 42 } } }),
+    )
+
+    expect(error).toMatchObject({ status: 502 })
+    expect(pushedEvents()).toEqual([
+      { name: 'api_error', attributes: { route: '/api/v1/sites/{site_id}', status: '502' } },
+    ])
+    expect(pushError).not.toHaveBeenCalled()
+  })
+
+  it('faro: a network failure pushes one api_error with network as the status', async () => {
+    server.use(http.get('/api/v1/sites', () => HttpResponse.error()))
+    const client = await clientWithFaro()
+
+    const error = await rejection(client.GET('/api/v1/sites'))
+
+    expect(error).toMatchObject({ status: 0, code: 'network_error' })
+    expect(pushedEvents()).toEqual([
+      { name: 'api_error', attributes: { route: '/api/v1/sites', status: 'network' } },
+    ])
+    expect(pushError).not.toHaveBeenCalled()
+  })
+
+  it('faro: a fetch aborted as the page goes away pushes nothing', async () => {
+    server.use(http.get('/api/v1/sites', () => HttpResponse.error()))
+    const client = await clientWithFaro()
+    // A reload or a link out: the browser aborts the fetches in flight, each a TypeError
+    window.dispatchEvent(new Event('beforeunload'))
+
+    const error = await rejection(client.GET('/api/v1/sites'))
+
+    expect(error).toMatchObject({ status: 0, code: 'network_error' })
+    expect(pushEvent).not.toHaveBeenCalled()
+  })
+
+  it('faro: after pagehide a fetch failure pushes nothing, after pageshow it pushes again', async () => {
+    server.use(http.get('/api/v1/sites', () => HttpResponse.error()))
+    const client = await clientWithFaro()
+
+    window.dispatchEvent(new Event('pagehide'))
+    await rejection(client.GET('/api/v1/sites'))
+    expect(pushEvent).not.toHaveBeenCalled()
+
+    // Back from the back-forward cache, the page is live again
+    window.dispatchEvent(new Event('pageshow'))
+    await rejection(client.GET('/api/v1/sites'))
+    expect(pushedEvents()).toEqual([
+      { name: 'api_error', attributes: { route: '/api/v1/sites', status: 'network' } },
+    ])
+  })
+
+  it('faro: a 5xx while the page goes away is still the api failing, and pushes', async () => {
+    server.use(
+      http.get('/api/v1/sites', () => errorResponse(503, 'unavailable', 'The api is restarting')),
+    )
+    const client = await clientWithFaro()
+    window.dispatchEvent(new Event('pagehide'))
+
+    await rejection(client.GET('/api/v1/sites'))
+
+    expect(pushedEvents()).toEqual([
+      { name: 'api_error', attributes: { route: '/api/v1/sites', status: '503' } },
+    ])
+  })
+
+  it('faro: a 4xx answer is the app working, and pushes nothing', async () => {
+    server.use(
+      http.get('/api/v1/sites/:siteId', () => errorResponse(404, 'not_found', 'Site not found')),
+    )
+    const client = await clientWithFaro()
+
+    await rejection(client.GET('/api/v1/sites/{site_id}', { params: { path: { site_id: 42 } } }))
+
+    expect(pushEvent).not.toHaveBeenCalled()
+    expect(pushError).not.toHaveBeenCalled()
   })
 })
