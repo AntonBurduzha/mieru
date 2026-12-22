@@ -255,7 +255,7 @@ docker compose -f compose.prod.yaml exec api python -m mieru.tools.create_site \
 - On an error the tool writes nothing and exits 1 with the reason on stderr: `conflict` (the domain is taken), `not_found` (no such organization) or `validation_failed` (an unknown timezone).
 - What exists: `docker compose -f compose.prod.yaml exec postgres psql -U mieru -d mieru -c 'SELECT id, domain, timezone, status FROM sites'`.
 
-**Accounts before T27.** Registration in production answers `500` until the Resend sender (T27): the dev outbox can't write under `/app` in the image ([decision 60](../docs/architecture/decisions.md)). The user row is committed first, so each such attempt leaves an unverified account. To see them: `docker compose -f compose.prod.yaml exec postgres psql -U mieru -d mieru -c 'SELECT id, created_at, email_verified_at FROM users'`.
+**Accounts without a sender.** Registration in production answers `500` until a Resend sender (not planned yet): the dev outbox can't write under `/app` in the image ([decision 60](../docs/architecture/decisions.md)). The user row is committed first, so each such attempt leaves an unverified account. To see them: `docker compose -f compose.prod.yaml exec postgres psql -U mieru -d mieru -c 'SELECT id, created_at, email_verified_at FROM users'`.
 
 **Install the script** on the site: put this in every page's `<head>`, with the domain exactly as `create_site` printed it.
 
@@ -513,7 +513,7 @@ Only these names leave, so the stack holds about 100 series of the free tier's 1
 
 `job` is the service (`ingest`, `api` ...) and `instance` the container's host name, which `compose.prod.yaml` sets to the Compose service, so the two ingest replicas keep separate series. The commit is no label, so a deploy keeps the same series rather than starting new ones. The ingest histogram is the biggest family (9 buckets × a few routes × 2 replicas); all of them add a few hundred series. A span holds only the method, the route template, the status and the attributes decision 82 lists, never an IP, a user agent, a referrer, a query string or a body. An app log line written inside a request or a job carries `trace_id` and `span_id`, and so does an unhandled error's `unhandled_error` line, though the request's span has closed by then; at 0.1, most of those traces were never kept. `mieru_ingest_accepted_total` and both results of `mieru_stats_cache_total` start at 0 when their app starts, as the two failure counters do, so their first increase counts.
 
-**The Grafana Cloud stack.** Once: sign up for Grafana Cloud's free tier at grafana.com and create a stack in an EU region. Its name, `<stack>`, is the part before `.grafana.net` in its URL, and its Prometheus data source is named `grafanacloud-<stack>-prom` (Connections -> Data sources). The free tier holds 10k active series and runs 100k Synthetic Monitoring checks a month (check both on grafana.com/pricing: the checks' frequency in `ops/grafana/synthetic.tf` is set to stay under the second). Alerts email only the stack's own users, so they go to the developer's Grafana login.
+**The Grafana Cloud stack.** Once: sign up for Grafana Cloud's free tier at grafana.com and create a stack in an EU region. Its name, `<stack>`, is the part before `.grafana.net` in its URL, and its Prometheus data source is named `grafanacloud-<stack>-prom` (Connections -> Data sources). The free tier holds 10k active series, runs 100k Synthetic Monitoring checks a month and takes 50k Frontend Observability sessions a month (check them on grafana.com/pricing: the checks' frequency in `ops/grafana/synthetic.tf` is set to stay under the second). Alerts email only the stack's own users, so they go to the developer's Grafana login.
 
 **Alloy on the server.** It needs three values from the Grafana Cloud stack: the OTLP endpoint and instance id, from the stack's OpenTelemetry tile -> Configure, and an access policy token with `metrics:write`, `logs:write` and `traces:write`, generated on the same page. They are pasted into the store's `/server` folder as `GRAFANA_OTLP_ENDPOINT` (`https://otlp-gateway-<region>.grafana.net/otlp`), `GRAFANA_OTLP_INSTANCE_ID` and `GRAFANA_CLOUD_TOKEN` (section 19), and nobody types them on the server. Each deploy writes the first two into `.env` and the token into `secrets/grafana-cloud-token` through `ops/server-env.sh` (section 5), then brings `alloy` to the commit (section 6): a changed endpoint or instance id recreates it, and a new token reaches it with no restart (below). To apply a value changed in the store with no new commit, run the Deploy workflow with `main`'s full sha (section 6). Then, as `deploy` on the server:
 
@@ -560,7 +560,8 @@ The Server and Pipeline dashboards (`ops/grafana/dashboards/server.json`, `pipel
 
 | File | What it makes |
 |---|---|
-| `alerting.tf` | The email contact point, the one notification policy (everything to that email, again every 4 h while it fires), the folder `Mieru` and its rule groups `Server` and `Pipeline` |
+| `alerting.tf` | The email contact point, the one notification policy (everything to that email, again every 4 h while it fires), the folder `Mieru` and its rule groups `Server`, `Pipeline` and `Web` |
+| `frontend.tf` | The Frontend Observability app `mieru-web` (T30), which the dashboard's Faro sends to: CORS for `https://<domain>` and `https://localhost` (the rehearsal), geolocation off; it goes through the provider `grafana.cloud`, which talks to Grafana Cloud's API with `GRAFANA_CLOUD_ACCESS_POLICY_TOKEN`, and finds the stack's id by `stack_name`. Output `faro_collector_url` |
 | `synthetic.tf` | Three checks every 5 min from three EU probes: `mieru-dashboard` (`https://<domain>/`), `mieru-ingest` (`https://in.<domain>/health`), `mieru-pipeline` (`https://<domain>/health/pipeline`, 503 when the stream is behind; a body without `"status":"ok"`, such as the web app's page when Caddy doesn't route the path to the api, fails too); each alerts on more than one failed run in 15 min, and the two domains when their certificate has under 14 days left |
 | `dashboards.tf`, `dashboards/server.json` | The Server dashboard: root disk, host memory, each container's memory against its limit and its peak, the time since each backup, the containers' logs |
 | `dashboards.tf`, `dashboards/pipeline.json` | The Pipeline dashboard (uid `mieru-pipeline`, the same variables): ingest requests by route and status, its p50/p95/p99, events accepted and dropped by reason, the stream's length and oldest age, batch size, insert duration, writer failures, stats p95 by kind, the cache hit ratio, job failures, the apps' logs |
@@ -586,20 +587,31 @@ The rules of `Pipeline`, on the apps' metrics and `env="prod"`. No data is `OK` 
 | Stats p95 over 1 s | One kind's query p95 is above 1 s for 10 min (cache misses only) |
 | Worker job failed | Any job failure in the last hour; the worker adds a zero at its start, so the first one counts |
 
+The rules of `Web`, on the Loki lines Faro's collector writes for the app `mieru-web` (stream labels `app_id`, the app's id, and `kind`; a web vital's line holds its value under its own name, `lcp`, `inp`, `cls`, read with `logfmt`). The budgets are `docs/frontend.md` section 2's. A vitals rule fires only on at least 20 measurements of its vital in its 24-h window (query B; the condition is a math expression on A and B), so one slow session on a quiet day doesn't. No data is `OK`: no visit, no signal; but for the watchdog, which fires on exactly that. Every environment that sends counts, the rehearsal too, so a session with `mieru_faro` on adds to them:
+
+| Rule | Fires when |
+|---|---|
+| Web exceptions | More than 5 JS errors in 15 min (`kind` `exception`, as Alloy's Faro receiver writes it, or `error`, as Grafana's docs name it) |
+| Web LCP p75 over 2 s | The last 24 h's LCP p75 is above 2000 ms, on at least 20 LCP measurements, for 30 min |
+| Web INP p75 over 100 ms | The last 24 h's INP p75 is above 100 ms, on at least 20 INP measurements, for 30 min |
+| Web CLS p75 over 0.05 | The last 24 h's CLS p75 is above 0.05, on at least 20 CLS measurements, for 30 min |
+| Web no Faro measurement | No `kind="measurement"` line from the app in 7 days, no data included: the watchdog over the other rules' label and data source |
+
 `ops/grafana/tf.sh <args>` runs `terraform <args>` in the pinned `hashicorp/terraform:1.17.3` image over `ops/grafana/`, passing only the environment's `GRAFANA_*`, `AWS_*` and `TF_VAR_*` variables, by name. `ops/grafana/tf.sh check` is CI's step: `fmt -check`, then `init -backend=false` with the lock file read-only, then `validate`; no credentials needed. It initialises in a temporary data dir of its own (`TF_DATA_DIR`, removed when it exits), so it never reads the backend that `init` cached in `ops/grafana/.terraform/`, and passes on a Mac whose `.terraform/` points at R2.
 
-**Terraform's values.** They live in the Infisical project `mieru-grafana` (section 19), whose ten names `tf.sh` passes on. Each is pasted into Infisical from the page that shows it:
+**Terraform's values.** They live in the Infisical project `mieru-grafana` (section 19), whose eleven names `tf.sh` passes on. Each is pasted into Infisical from the page that shows it:
 
 1. A service account token of the stack: Administration -> Users and access -> Service accounts -> Add, role Admin, then Add service account token, no expiry. It is `GRAFANA_AUTH`, and `GRAFANA_URL` is `https://<stack>.grafana.net`.
 2. Synthetic Monitoring: Testing & synthetics -> Synthetics -> Config. The first visit initialises it. The page shows the API host (`GRAFANA_SM_URL`, with `https://` added in front: the page leaves it out, and without it the provider fails with "unsupported protocol scheme"; for example `https://synthetic-monitoring-api-eu-west-8.aws-eu-west-3-0.grafana.net`) and generates an access token (`GRAFANA_SM_ACCESS_TOKEN`).
 3. The state's bucket, in Cloudflare R2 as in section 16: bucket `mieru-tfstate`, and a token with "Object Read & Write" on that bucket only. Its keys are `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, and `AWS_ENDPOINT_URL_S3` is `https://<account id>.r2.cloudflarestorage.com`. Never the server's backup token: one token per bucket, so a leaked one reaches only its own bucket, and the server never reaches the state.
 4. The variables of `variables.tf`: `TF_VAR_domain` (the dashboard's domain, `MIERU_DOMAIN` on the server), `TF_VAR_alert_email` (the developer's Grafana login) and `TF_VAR_stack_name` (`<stack>`).
+5. An access policy token for Grafana Cloud's API, for `frontend.tf` (T30): grafana.com -> My Account -> Security -> Access Policies -> Create access policy, realm the stack, scopes `stacks:read` and `frontend-observability:read`, `write` and `delete`; then Add token, no expiry. It is `GRAFANA_CLOUD_ACCESS_POLICY_TOKEN`. The provider sends the same token to the Frontend Observability API, so no `GRAFANA_FRONTEND_O11Y_API_ACCESS_TOKEN` is needed.
 
 On the Mac, from the repo root, a command runs with them in its environment only:
 
 ```bash
 ops/secrets.sh grafana -- ops/grafana/tf.sh plan
-ops/secrets.sh grafana    # a bash with the ten names, for several commands; exit drops them
+ops/secrets.sh grafana    # a bash with the eleven names, for several commands; exit drops them
 ```
 
 Once, on a Mac that ran Terraform before T32: the two local files go, and Terraform reads the backend again, now with its bucket in `versions.tf` and its endpoint from the store. Until then, `plan` and the other commands that read the state fail at the backend; `ops/grafana/tf.sh check` passes either way, in its own data dir.
@@ -671,6 +683,15 @@ A plan lists each change: `+` creates, `~` changes in place, `-/+` replaces, `-`
 - Explore, the `grafanacloud-<stack>-logs` source: `{deployment_environment="prod"}` has lines from every `mieru-prod` service but `alloy`.
 - Alerting -> Alert rules: folder `Mieru`, group `Server`, six rules `Normal`; and the checks' rules under the Synthetic Monitoring namespace.
 - With T29: Dashboards -> Mieru -> Pipeline shows the last hour (ingest requests, the stream, the writer's batches), and group `Pipeline` has five rules `Normal`.
+- With T30: Frontend -> `mieru-web` exists, and group `Web` has five rules: four `Normal` (no data yet: `Normal` here says nothing about the rules' label, which "The rules' label" below checks after the first session), and `Web no Faro measurement` firing, with its email. It fires from the first apply until the collector URL is in `faro.ts` (below) and a session reaches the app; if it still fires after that, the rules' label or data source is wrong.
+
+**The collector URL (T30).** Until the dashboard knows it, Faro starts nowhere: `FARO_COLLECTOR_URL` in `apps/web/src/lib/faro.ts` is empty. After the apply that creates `mieru-web`, the apply job's log, or `ops/secrets.sh grafana -- ops/grafana/tf.sh output faro_collector_url`, prints it, `https://faro-collector-<cluster>.grafana.net/collect/<key>`. A follow-up commit puts it into `FARO_COLLECTOR_URL`, and its host into the CSP's `connect-src` in `ops/caddy/Caddyfile`. The Caddyfile holds `faro-collector-prod-eu-west-8.aws-eu-west-3-0.grafana.net`, worked out from the stack's region (the Synthetic Monitoring host of step 2 above) and the provider's Faro API host for it, not read from an apply: if the printed host differs, the same commit replaces it, and `docs/frontend.md` section 3 with it. With a wrong host the browser blocks Faro's sends, and the app goes on as before. Then, on a `https://` page of the dashboard, DevTools -> Network shows successful `collect` POSTs, and Frontend -> `mieru-web` the session.
+
+**The rules' label (T30).** The `Web` rules filter on `app_id="<id>"`, the id the provider gives `grafana_frontend_o11y_app.mieru`, on the assumption that the collector writes the same id as the `app_id` label in Loki. If it doesn't, every query comes back empty: with no data `OK` the four budget rules stay `Normal` for good, which looks the same as a quiet dashboard, and only `Web no Faro measurement` goes on firing. So, after that first real session, in the same follow-up:
+- `ops/secrets.sh grafana -- ops/grafana/tf.sh state show grafana_frontend_o11y_app.mieru` prints the `id`.
+- Explore, the `grafanacloud-<stack>-logs` source: `{app_id="<id>"}` over the last hour has lines (page loads, `kind="measurement"`).
+- The LCP rule's query, from Alerting -> Alert rules -> `Web LCP p75 over 2 s` -> Edit, run over the last hour, returns a value.
+- Nothing back: find the label Faro's lines do carry (`{app_name="mieru-web"}`, or the labels Explore's label browser lists for those lines), and fix `web_app` in `ops/grafana/alerting.tf` in the same follow-up commit; the apply then shows the rules evaluating, and `Web no Faro measurement` turns `Normal`.
 
 **The alerts reach the email (criterion 9).**
 
@@ -694,7 +715,7 @@ Every secret Mieru runs on lives in Infisical's EU cloud (`https://eu.infisical.
 | `mieru-prod` | `/server` | `ops/server-env.sh --names`: those of [server.env.example](server.env.example) but `MIERU_TAG`, `MIERU_CLICKHOUSE_CONFIG` and `MIERU_ALLOY_CONFIG` (`deploy.sh` sets them), plus `GRAFANA_CLOUD_TOKEN` | the server's `.env` (section 5) |
 | `mieru-prod` | `/deploy` | `DEPLOY_SSH_KEY` | CI's deploy (section 8) |
 | `mieru-prod` | `/restore` | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`: the read-only token (section 16). `R2_ENDPOINT`, `R2_BUCKET`, `BACKUP_PASSPHRASE`: references to `/server`'s | the restore drill (section 17) |
-| `mieru-grafana` | `/` | `GRAFANA_URL`, `GRAFANA_AUTH`, `GRAFANA_SM_URL`, `GRAFANA_SM_ACCESS_TOKEN`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `TF_VAR_domain`, `TF_VAR_alert_email`, `TF_VAR_stack_name` | Terraform (section 18) |
+| `mieru-grafana` | `/` | `GRAFANA_URL`, `GRAFANA_AUTH`, `GRAFANA_SM_URL`, `GRAFANA_SM_ACCESS_TOKEN`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `TF_VAR_domain`, `TF_VAR_alert_email`, `TF_VAR_stack_name`, `GRAFANA_CLOUD_ACCESS_POLICY_TOKEN` | Terraform (section 18) |
 
 Two projects, because a role on Infisical's free tier covers a whole project (roles per folder may need a paid plan): whatever reads Terraform's names, such as a pull request's plan, can't read the server's.
 

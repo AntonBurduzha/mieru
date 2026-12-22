@@ -26,7 +26,8 @@ SERVER_NAMES=$(awk -F= '
 readonly SERVER_NAMES
 readonly RESTORE_NAMES='R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY BACKUP_PASSPHRASE'
 readonly GRAFANA_NAMES='GRAFANA_URL GRAFANA_AUTH GRAFANA_SM_URL GRAFANA_SM_ACCESS_TOKEN AWS_ACCESS_KEY_ID
-  AWS_SECRET_ACCESS_KEY AWS_ENDPOINT_URL_S3 TF_VAR_domain TF_VAR_alert_email TF_VAR_stack_name'
+  AWS_SECRET_ACCESS_KEY AWS_ENDPOINT_URL_S3 TF_VAR_domain TF_VAR_alert_email TF_VAR_stack_name
+  GRAFANA_CLOUD_ACCESS_POLICY_TOKEN'
 
 names_of() {
   case $1 in
@@ -780,6 +781,18 @@ test_check_wants_every_server_name() {
   pass
 }
 
+test_check_wants_every_grafana_name() {
+  start "on an empty /grafana, check names every /grafana name, GRAFANA_CLOUD_ACCESS_POLICY_TOKEN included"
+  reset_fakes
+  fill server
+  fill deploy
+  fill restore
+  run_secrets check-empty-grafana check
+  [[ $STATUS -eq 1 ]] || fail_run "check exited $STATUS, want 1"
+  expect_check_line grafana "$(names_of grafana)"
+  pass
+}
+
 test_generate_fills_an_empty_server() {
   local name value values others
   start "generate on an empty /server sets each of the four passwords to an openssl rand -hex 32 of its own, and nothing else"
@@ -1021,7 +1034,7 @@ main() {
   [[ -f ops/server.env.example ]] || die "no ops/server.env.example"
   for check in test_each_folder_runs_the_command_with_its_secrets test_bare_folder_opens_bash_with_its_secrets \
     test_command_exit_status_is_kept test_check_reports_complete_folders test_check_reports_missing_names \
-    test_check_wants_every_server_name test_generate_fills_an_empty_server test_generate_skips_set_names \
+    test_check_wants_every_server_name test_check_wants_every_grafana_name test_generate_fills_an_empty_server test_generate_skips_set_names \
     test_import_server_copies_the_server_values test_import_server_refuses_a_non_empty_server \
     test_import_server_needs_mieru_host test_deploy_key_sets_a_new_key_in_deploy \
     test_deploy_key_replaces_the_servers_ci_line test_deploy_key_deletes_the_github_secret \

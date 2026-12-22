@@ -27,6 +27,7 @@ dist/
 test-results/
 .tanstack/
 playwright-report/
+.lighthouseci/
 
 # downloaded data
 apps/backend/data/*.mmdb

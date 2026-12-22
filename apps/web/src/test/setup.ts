@@ -29,6 +29,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   stubColorScheme('light')
+  // After vi.resetModules, the router plugin's HMR code would hand the last test's router to
+  // the new route files
+  delete (self as { __TSR_ROUTER__?: unknown }).__TSR_ROUTER__
 })
 
 afterEach(() => {

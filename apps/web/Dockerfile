@@ -13,6 +13,9 @@ COPY apps/web/index.html apps/web/vite.config.ts apps/web/tsconfig.json \
 COPY apps/web/public ./public
 COPY apps/web/scripts ./scripts
 COPY apps/web/src ./src
+# After the install, so a new commit reruns only the build
+ARG GIT_SHA=dev
+ENV VITE_GIT_SHA=$GIT_SHA
 RUN pnpm build:dist && rm -rf dist/.vite
 
 # busybox: a shell, cp, mv -T and find for install.sh, in about 4 MB
