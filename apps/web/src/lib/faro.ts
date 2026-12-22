@@ -3,7 +3,8 @@ import type { AnyRouter } from '@tanstack/react-router'
 import type { FaroApi } from './faro-start'
 
 // terraform output faro_collector_url, public in every browser; empty keeps Faro off
-export const FARO_COLLECTOR_URL = ''
+export const FARO_COLLECTOR_URL =
+  'https://faro-collector-prod-eu-west-8.aws-eu-west-3-0.grafana.net/collect/a92b11e99090dade53dfc8247e211813'
 
 const SWITCH = 'mieru_faro'
 

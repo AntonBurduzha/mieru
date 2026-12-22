@@ -95,17 +95,16 @@
 
 Planned after the launch, roughly in this order. Each gets task ids when it's next:
 
-1. ops/readme.md simplify
-2. The server, its firewall and DNS as code (Hetzner and Cloudflare in Terraform)
-3. Goals and custom-property breakdowns (D5)
-4. Shared links (D7)
-5. Comparison and CSV export (D8)
-6. Plans, quotas and usage (A3)
-7. Stripe in test mode (A4)
-8. Email alerts and the weekly report (A5, A6)
-9. Load tests and the rollup decision
-10. The Stats API (D8)
-11. A landing page
+1. ops/readme.md simplify and docs
+2. Goals and custom-property breakdowns (D5)
+3. Shared links (D7)
+4. Comparison and CSV export (D8)
+5. Plans, quotas and usage (A3)
+6. Stripe in test mode (A4)
+7. Email alerts and the weekly report (A5, A6)
+8. Load tests and the rollup decision
+9. The Stats API (D8)
+10. A landing page
 
 ---
 
