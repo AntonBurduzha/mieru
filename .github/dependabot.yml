@@ -27,7 +27,7 @@ updates:
     labels: []
 
   - package-ecosystem: docker
-    directory: /apps/backend
+    directories: ["/apps/backend", "/apps/web"]
     patterns: ["*"]
     multi-ecosystem-group: monthly
     labels: []
@@ -35,3 +35,7 @@ updates:
       # Moving to a new Python minor is a project decision (pyproject, CI, image), not a bump
       - dependency-name: python
         update-types: ["version-update:semver-minor"]
+      # The tracker's and the dashboard's build stages stay on a Node LTS: odd majors
+      # never become one, and moving to the next LTS is a decision, not a bump
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
