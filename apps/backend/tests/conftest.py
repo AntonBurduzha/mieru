@@ -1,4 +1,4 @@
-"""Fixtures for every test: the process's one telemetry provider, in memory."""
+"""Fixtures for every test: the process's one telemetry provider, in memory, and a spy counter."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -94,3 +94,13 @@ def clear_spans(telemetry: TelemetryProbe) -> None:
   """Each test sees only its own spans: flush what an earlier test left queued, then clear."""
   telemetry.telemetry.flush()
   telemetry.exporter.clear()
+
+
+class SpyCounter:
+  """Stands in for a counter and keeps every add, so a test sees the ones of one app."""
+
+  def __init__(self) -> None:
+    self.adds: list[tuple[float, dict[str, AttributeValue]]] = []
+
+  def add(self, amount: float, attributes: Mapping[str, AttributeValue] | None = None) -> None:
+    self.adds.append((amount, dict(attributes or {})))

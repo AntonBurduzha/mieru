@@ -40,12 +40,7 @@ class Settings(BaseSettings):
   writer_flush_ms: int = Field(default=1000, gt=0)
   stream_high_water: int = Field(default=200_000, gt=0)
   ingest_fallback_queue: int = Field(default=10_000, ge=0)
-  loadtest_secret: SecretStr | None = None
 
-  stripe_secret_key: SecretStr | None = None
-  stripe_webhook_secret: SecretStr | None = None
-  stripe_price_starter: str | None = None
-  stripe_price_pro: str | None = None
   resend_api_key: SecretStr | None = None
   email_from: str = "Mieru <hello@mieru.example>"
   # Relative to the working directory: apps/backend/.outbox for the local commands
@@ -55,7 +50,6 @@ class Settings(BaseSettings):
   otel_exporter_otlp_endpoint: AnyHttpUrl | None = None
   otel_traces_sampler_ratio: float = Field(default=0.1, ge=0.0, le=1.0)
   git_sha: str = "dev"
-  mieru_version: str | None = None
   writer_test_crash_after_insert: bool = False
 
   @model_validator(mode="after")
@@ -63,6 +57,23 @@ class Settings(BaseSettings):
     if self.env == "prod" and self.writer_test_crash_after_insert:
       raise ValueError("writer_test_crash_after_insert must be false when ENV=prod")
     return self
+
+  # AnyHttpUrl keeps a trailing "/", and links append paths that start with one
+  @property
+  def app_origin(self) -> str:
+    """The dashboard's base URL with no trailing "/", for links and the Origin check."""
+    return str(self.app_base_url).rstrip("/")
+
+  @property
+  def ingest_origin(self) -> str:
+    """Ingest's base URL with no trailing "/", for the snippet."""
+    return str(self.ingest_base_url).rstrip("/")
+
+  @property
+  def otlp_base(self) -> str | None:
+    """The OTLP endpoint with no trailing "/", or None when nothing is to be sent."""
+    endpoint = self.otel_exporter_otlp_endpoint
+    return None if endpoint is None else str(endpoint).rstrip("/")
 
 
 def find_env_file(start: Path) -> Path | None:

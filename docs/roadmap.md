@@ -8,9 +8,9 @@
 
 | | |
 |---|---|
-| **Next** | T33 |
+| **Next** | T34 |
 | **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. T24's criteria 7 and 8 (the backup timers on the server, the OPS2 restore drill) are checked on the new CX23 server after the merge; OPS2 flips to passing then, in its own commit. T25's server checks finish after its push and merge: Alloy on the server (before the merge), the failing-check email, and the app containers' memory limits from the drill's peaks, in their own commit with decision 79. T29's stand found that the prod image's registration answers `500` on `PermissionError: '.outbox'` but still commits the user row; it needs its own fix, and with the launch task gone no task owns the Resend sender (decision 60). T30 finishes after its merge: `grafana.yml` applies the Frontend Observability app, its `faro_collector_url` goes into `faro.ts` (and its host into the CSP if it differs) in its own commit, then criterion 9 on the rehearsal; the `Web no Faro measurement` watchdog alerts until a session arrives. |
-| **Updated** | 2026-12-22 |
+| **Updated** | 2026-12-23 |
 
 ---
 
@@ -87,7 +87,7 @@
 | T32 | **Ops automation and secrets.** Every secret in Infisical's free tier (EU), reached by OIDC from GitHub Actions and by its CLI on the Mac, and none left in GitHub; each deploy writes the server's `.env` from it and brings every service to the commit (Alloy and ClickHouse recreated when their config changes, Caddy when its service does, the backup units installed, a fresh server started); the Grafana Terraform planned on every PR that touches it and applied after the merge behind an approval | | T29 | done |
 | T30 | **Frontend monitoring and web vitals.** Real-user vitals, load times, JS errors and failed API calls through Grafana Faro into Grafana Cloud Frontend Observability, with its alerts; Lighthouse CI on every PR against the budgets of [frontend.md](frontend.md) section 2; no backend change | | T29, T32 | done |
 | T31 | **Cleanup comments.** Only the comments a line needs, in the web app, the backend, the tracker and then the infra files; no links from code to docs; the rule in [conventions.md](conventions.md) section 4 | | | done |
-| T33 | **Simplify and dedupe the backend.** One property list, one stats scope and query model, one service lifecycle, one URL parser, shared test fixtures, dead config removed; behaviour, endpoints and the OpenAPI schema unchanged, no test lost | | T31 | build |
+| T33 | **Simplify and dedupe the backend.** One property list, one stats scope and query model, one service lifecycle, one URL parser, shared test fixtures, dead config removed; behaviour, endpoints and the OpenAPI schema unchanged, no test lost | | T31 | done |
 | T34 | **Simplify and dedupe the web app, the tracker and ops.** Unused web code removed, shared form and dashboard helpers, shared Vitest and Playwright helpers, one test library for the ops shell tests, a simpler `deploy.sh`, the Grafana Terraform with `for_each` and `moved` blocks, `diff-check.sh` watching `*.test.sh` | | T33 | todo |
 | T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30, T31, T34 | todo |
 

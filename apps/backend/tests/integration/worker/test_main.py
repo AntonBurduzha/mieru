@@ -1,18 +1,14 @@
 """python -m mieru.worker as Docker runs it: a process of its own, stopped by a signal."""
 
 import asyncio
-import os
-import signal
-import sys
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from datetime import date
-from pathlib import Path
+from functools import partial
 
 import pytest
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine
-from tests.integration.conftest import eventually
+from tests.integration.conftest import entry_point, eventually, stop
 
 from mieru.core.config import Settings
 from mieru.db.session import make_sessionmaker
@@ -21,44 +17,11 @@ from mieru.repositories.salts import get_salts, insert_salt
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
-BACKEND_DIR = Path(__file__).resolve().parents[3]
-
 # Long before yesterday, whatever the real date is
 OLD_DAY = date(2000, 1, 1)
 
 
-@asynccontextmanager
-async def worker(settings: Settings, **env: str) -> AsyncIterator[asyncio.subprocess.Process]:
-  """The worker in a subprocess, on the test databases; killed if a test leaves it running"""
-  test_env = {
-    "ENV": "test",
-    "DATABASE_URL": str(settings.database_url.get_secret_value()),
-    "REDIS_URL": str(settings.redis_url.get_secret_value()),
-    "CLICKHOUSE_URL": str(settings.clickhouse_url.get_secret_value()),
-  }
-  process = await asyncio.create_subprocess_exec(
-    sys.executable,
-    "-m",
-    "mieru.worker",
-    cwd=BACKEND_DIR,
-    env=os.environ | test_env | env,
-    stdout=asyncio.subprocess.PIPE,
-    stderr=asyncio.subprocess.PIPE,
-  )
-  try:
-    yield process
-  finally:
-    if process.returncode is None:
-      process.kill()
-      await process.wait()
-
-
-async def stop(process: asyncio.subprocess.Process, *, timeout_s: float = 3) -> str:
-  """Send SIGTERM and return the log, failing if the process outlives the timeout"""
-  process.send_signal(signal.SIGTERM)
-  async with asyncio.timeout(timeout_s):
-    _stdout, stderr = await process.communicate()
-  return stderr.decode()
+worker = partial(entry_point, "mieru.worker")
 
 
 @pytest.fixture

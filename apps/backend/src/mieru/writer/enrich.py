@@ -68,10 +68,11 @@ def to_row(entry: StreamEntry) -> EventRow:
 
 
 def split_url(url: str) -> tuple[str, str]:
-  """The host (lowercase, no port) and the path (no query or fragment) of a URL."""
+  """The host (lowercase, no port, "www." kept) and the path (no query or fragment) of a URL."""
+  # Not core.urls.host: the hostname column keeps "www."
   try:
     parsed = urlsplit(url)
-    if parsed:
-      return (parsed.hostname or "").lower(), parsed.path or "/"
   except ValueError:
     return "", "/"
+  # hostname lowercases all but an IPv6 zone after "%"
+  return (parsed.hostname or "").lower(), parsed.path or "/"

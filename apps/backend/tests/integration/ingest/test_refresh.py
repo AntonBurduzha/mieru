@@ -4,14 +4,14 @@ from contextlib import asynccontextmanager, suppress
 from datetime import date
 
 import pytest
-from pydantic import PostgresDsn, RedisDsn, Secret
+from pydantic import PostgresDsn, Secret
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 from structlog.testing import capture_logs
 from tests.factories import make_site
 from tests.integration.conftest import eventually, serve
+from tests.integration.ingest.conftest import dead_redis
 
-from mieru.core import redis
 from mieru.core.config import Settings
 from mieru.db.session import SessionFactory
 from mieru.ingest.app import create_app
@@ -27,8 +27,6 @@ SITES_VERSION = "sites:version"
 POLL_S = 0.05
 # Far beyond any test: in these tests only a change of sites:version can cause a reload
 NEVER_S = 3600.0
-# Port 1 has nothing listening: every call is refused at once
-DEAD_REDIS_URL = "redis://127.0.0.1:1/0"
 
 
 async def test_refresh_loads_sites_and_salts(db_session: AsyncSession) -> None:
@@ -216,7 +214,7 @@ async def test_refresh_forever_still_reloads_every_interval_s_while_redis_is_dow
 ) -> None:
   await make_site(db_session, domain="redis-down.example")
   await db_session.commit()
-  dead = redis.connect(settings.model_copy(update={"redis_url": Secret(RedisDsn(DEAD_REDIS_URL))}))
+  dead = dead_redis(settings)
   sites, salts = SiteCache(), SaltCache()
   task = asyncio.create_task(
     refresh_forever(

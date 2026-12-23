@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -132,10 +133,25 @@ def make_event(site_id: int, **overrides: object) -> dict[str, object]:
   return event | overrides
 
 
+def page_view(site_id: int, at: datetime, **overrides: object) -> dict[str, object]:
+  """A one-view visit at that instant."""
+  return make_event(site_id, timestamp=at, session_start=at, **overrides)
+
+
 async def insert_events(client: AsyncClient, events: Sequence[dict[str, object]]) -> None:
   """Insert the events into ClickHouse in one block, as the writer will."""
   rows = [[event[column] for column in EVENT_COLUMNS] for event in events]
   await client.insert("events", rows, column_names=EVENT_COLUMNS)
+
+
+async def count_events(client: AsyncClient, site_id: int) -> int:
+  """The site's rows in events."""
+  # {site_id:UInt32} is a server-side parameter: the value travels apart from the SQL
+  result = await client.command(
+    "SELECT count() FROM events WHERE site_id = {site_id:UInt32}", parameters={"site_id": site_id}
+  )
+  assert isinstance(result, int)
+  return result
 
 
 def make_entry(site_id: int, **overrides: object) -> StreamEntry:

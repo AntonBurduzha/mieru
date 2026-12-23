@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
-from tests.factories import insert_events, make_event
+from tests.factories import count_events, insert_events, make_event
 
 from mieru.tools.ch_migrate import load_migrations
 
@@ -12,16 +12,6 @@ pytestmark = pytest.mark.integration
 CLICKHOUSE_DIR = Path(__file__).resolve().parents[3] / "clickhouse"
 
 seen: list[int] = []
-
-
-async def count_events(ch: AsyncClient, site_id: int) -> int:
-  # {site_id:UInt32} is a server-side parameter: the value travels apart from the SQL
-  result = await ch.command(
-    "SELECT count() FROM events WHERE site_id = {site_id:UInt32}",
-    parameters={"site_id": site_id},
-  )
-  assert isinstance(result, int)
-  return result
 
 
 async def test_the_test_database_is_fresh(ch: AsyncClient, ch_test_database: datetime) -> None:

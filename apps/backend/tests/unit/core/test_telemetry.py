@@ -5,14 +5,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from opentelemetry import trace
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import SpanKind, StatusCode
 from tests.conftest import TelemetryProbe
 from tests.unit.conftest import SETTINGS_ENV_VARS
 
 from mieru.core.config import Settings
-from mieru.core.telemetry import setup_telemetry
+from mieru.core.telemetry import error_span, setup_telemetry
 
 # A fresh interpreter for each setup: the test process's providers are installed already
 SETTINGS = """
@@ -176,3 +178,45 @@ def test_resource_names_the_instance(tmp_path: Path) -> None:
 
   assert result.returncode == 0, result.stderr
   assert json.loads(result.stdout)[0]["service.instance.id"] == socket.gethostname()
+
+
+# error_span (T33): the span of a unit of work that may fail, marked ERROR with no details
+ENTRY_VALUE = "a-value-from-an-entry"
+
+
+def test_error_span_marks_the_span_error_without_exception_details(
+  telemetry: TelemetryProbe,
+) -> None:
+  with pytest.raises(ValueError, match=ENTRY_VALUE), error_span("probe.batch"):
+    raise ValueError(ENTRY_VALUE)
+
+  [span] = telemetry.spans()
+  assert span.name == "probe.batch"
+  assert span.status.status_code is StatusCode.ERROR
+  # No description and no exception event: an error's message can hold a visitor's values
+  assert span.status.description is None
+  assert span.events == ()
+  assert ENTRY_VALUE not in str(dict(span.attributes or {}))
+
+
+def test_error_span_leaves_a_span_that_succeeds_unset(telemetry: TelemetryProbe) -> None:
+  with error_span("probe.batch") as span:
+    span.set_attribute("rows", 3)
+
+  [finished] = telemetry.spans()
+  assert finished.status.status_code is StatusCode.UNSET
+  assert dict(finished.attributes or {}) == {"rows": 3}
+
+
+def test_error_span_passes_its_options_to_the_span(telemetry: TelemetryProbe) -> None:
+  with (
+    pytest.raises(RuntimeError),
+    error_span("GET", kind=SpanKind.SERVER, attributes={"http.request.method": "GET"}),
+  ):
+    raise RuntimeError(ENTRY_VALUE)
+
+  [span] = telemetry.spans()
+  assert span.kind is SpanKind.SERVER
+  assert dict(span.attributes or {}) == {"http.request.method": "GET"}
+  assert span.status.status_code is StatusCode.ERROR
+  assert span.events == ()

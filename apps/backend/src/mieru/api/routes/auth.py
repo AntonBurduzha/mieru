@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Response, status
 
 from mieru.api.deps import (
@@ -10,6 +12,7 @@ from mieru.api.deps import (
   RedisClient,
   SessionToken,
 )
+from mieru.core.config import Settings
 from mieru.schemas.auth import (
   LoginRequest,
   Me,
@@ -20,6 +23,16 @@ from mieru.schemas.auth import (
 from mieru.services import auth
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
+
+
+def _cookie_flags(settings: Settings) -> dict[str, Any]:
+  """The cookie's attributes: the logout must repeat the login's, or the browser keeps it."""
+  return {
+    "path": "/",
+    "secure": settings.session_cookie_secure,
+    "httponly": True,
+    "samesite": "lax",
+  }
 
 
 @router.post("/auth/register", status_code=status.HTTP_202_ACCEPTED)
@@ -39,7 +52,7 @@ async def register(
     email=body.email,
     password=body.password,
     client_key=client_key,
-    app_base_url=str(settings.app_base_url).rstrip("/"),
+    app_base_url=settings.app_origin,
   )
   return StatusResponse(status="check_inbox")
 
@@ -75,10 +88,7 @@ async def login(
     SESSION_COOKIE,
     new.token,
     max_age=settings.session_ttl_days * 86400,
-    path="/",
-    secure=settings.session_cookie_secure,
-    httponly=True,
-    samesite="lax",
+    **_cookie_flags(settings),
   )
   return await auth.get_me(session, new.user_id)
 
@@ -90,13 +100,7 @@ async def logout(
   """End the session, if there is one, and clear the cookie either way."""
   await auth.logout(session, redis, token)
   response = Response(status_code=status.HTTP_204_NO_CONTENT)
-  response.delete_cookie(
-    SESSION_COOKIE,
-    path="/",
-    secure=settings.session_cookie_secure,
-    httponly=True,
-    samesite="lax",
-  )
+  response.delete_cookie(SESSION_COOKIE, **_cookie_flags(settings))
   return response
 
 

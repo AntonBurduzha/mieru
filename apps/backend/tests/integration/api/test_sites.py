@@ -6,7 +6,6 @@ in the code under test can't undo it. A 404 test first shows the route answering
 caller's own site, so its 404 comes from the tenant check, not from a route that isn't there.
 """
 
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -28,66 +27,33 @@ from tests.factories import (
   make_user,
 )
 from tests.integration.api.conftest import (
-  ME,
   PASSWORD,
   SITES,
-  RegisterVerified,
+  UNKNOWN_SITE_ID,
+  Caller,
   auth_settings_for,
   build_auth_app,
   cookie,
+  error_code,
   fresh_ip,
   log_in,
 )
-from tests.integration.conftest import serve
+from tests.integration.conftest import DEAD_READER_URL, serve
 
 from mieru.core.config import Settings
-from mieru.models import Organization, Site, User
+from mieru.models import Site
 
 pytestmark = pytest.mark.integration
 
 SITES_VERSION = "sites:version"
 # The settings hold it with the trailing slash pydantic adds; the snippet must not have it
 INGEST_BASE_URL = "https://collect.mieru.test"
-# The largest id a sites row can hold (int4): the sequence never gets near it
-UNKNOWN_SITE_ID = 2**31 - 1
-# Nothing listens on port 1
-DEAD_READER_URL = "http://mieru_reader:mieru@127.0.0.1:1/mieru_test"
-
-
-@dataclass(frozen=True)
-class Caller:
-  """A verified user, logged in, who owns the organization they got at signup."""
-
-  token: str
-  user: User
-  organization: Organization
-
-  @property
-  def headers(self) -> dict[str, str]:
-    return cookie(self.token)
 
 
 @pytest.fixture
 def auth_settings(settings: Settings, tmp_path: Path) -> Settings:
   """The auth settings with an ingest URL of their own: the snippet's URL can only come from it."""
   return auth_settings_for(settings, tmp_path, ingest_base_url=AnyHttpUrl(INGEST_BASE_URL))
-
-
-@pytest.fixture
-async def caller(
-  auth_client: httpx.AsyncClient, register_verified: RegisterVerified, db_session: AsyncSession
-) -> Caller:
-  account = await register_verified()
-  token = await log_in(auth_client, account.email, account.password, ip=fresh_ip())
-  response = await auth_client.get(ME, headers=cookie(token))
-  assert response.status_code == 200, response.text
-  me = response.json()
-  assert [organization["role"] for organization in me["organizations"]] == ["owner"]
-  user = await db_session.get(User, UUID(me["id"]))
-  organization = await db_session.get(Organization, UUID(me["organizations"][0]["id"]))
-  assert user is not None
-  assert organization is not None
-  return Caller(token=token, user=user, organization=organization)
 
 
 def snippet_for(domain: str) -> str:
@@ -115,12 +81,6 @@ def site_out(site: Site) -> dict[str, Any]:
 def parsed(item: dict[str, Any]) -> dict[str, Any]:
   """A site from a response, with created_at parsed, to compare with site_out()."""
   return item | {"created_at": datetime.fromisoformat(item["created_at"])}
-
-
-def error_code(response: httpx.Response) -> str:
-  code = response.json()["error"]["code"]
-  assert isinstance(code, str)
-  return code
 
 
 def site_path(site_id: int, suffix: str = "") -> str:

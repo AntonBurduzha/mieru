@@ -22,6 +22,11 @@ def hash_token(token: str) -> str:
   return hashlib.sha256(token.encode()).hexdigest()
 
 
+def short_hash(value: str) -> str:
+  """The first 16 hex characters of the SHA-256: enough to tell apart, never the value."""
+  return hashlib.sha256(value.encode()).hexdigest()[:16]
+
+
 def hash_password(password: str) -> str:
   """An argon2id hash with a new salt. Slow on purpose: call it through asyncio.to_thread."""
   return _hasher.hash(password)

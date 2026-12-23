@@ -4,9 +4,10 @@ from datetime import datetime, timedelta
 
 import structlog
 from opentelemetry import metrics, trace
-from opentelemetry.trace import Status, StatusCode
 
 from mieru.core import clock
+from mieru.core.lifecycle import wait_stop
+from mieru.core.telemetry import error_span, start_at_zero
 from mieru.db.session import SessionFactory
 from mieru.services.salts import SaltRotation, rotate_salts
 
@@ -48,8 +49,7 @@ async def sleep_until(moment: datetime, stop: asyncio.Event) -> None:
   # asyncio sleeps on the monotonic clock, which can wake a little before the wall clock
   # gets there: check the wall clock after each sleep and sleep what is left
   while not stop.is_set() and (left := (moment - clock.now()).total_seconds()) > 0:
-    with suppress(TimeoutError):
-      await asyncio.wait_for(stop.wait(), timeout=left)
+    await wait_stop(stop, left)
 
 
 async def rotate_forever(sessions: SessionFactory, *, stop: asyncio.Event) -> None:
@@ -58,21 +58,18 @@ async def rotate_forever(sessions: SessionFactory, *, stop: asyncio.Event) -> No
   A failed run is logged and waits for the next hour: the salts it would have deleted stay
   an hour longer, and ingest still creates today's and tomorrow's on its own.
   """
-  # A zero first, so the first failure is an increase the alert's increase() can see
-  job_failures.add(0, {"task": TASK})
+  start_at_zero(job_failures, {"task": TASK})
   while True:
     # From the clock after each run, so a slow or failed run never shifts the schedule
     await sleep_until(next_hour(clock.now()), stop)
     if stop.is_set():
       return
-    # No exception event and no description: the error's message stays out of the trace
-    with tracer.start_as_current_span(
-      f"worker.{TASK}", record_exception=False, set_status_on_exception=False
-    ) as span:
+    # error_span marks the failure and re-raises it; suppress then ends it here
+    with suppress(Exception), error_span(f"worker.{TASK}", tracer=tracer):
       try:
         await rotate_once(sessions)
       except Exception as exc:
-        span.set_status(Status(StatusCode.ERROR))
         job_failures.add(1, {"task": TASK})
         # Inside the span, so the line carries the job's trace_id
         log.warning("job_failed", task=TASK, error_type=type(exc).__name__)
+        raise

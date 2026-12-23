@@ -19,6 +19,7 @@ from mieru.stats.metrics import (
 from mieru.stats.periods import DateRange, Interval, buckets, day_label, hour_label, utc_bounds
 from mieru.stats.query_builder import (
   Query,
+  Scope,
   events_breakdown_query,
   events_query,
   realtime_query,
@@ -90,42 +91,21 @@ async def breakdown(
   page: int,
 ) -> BreakdownOut:
   """One page of the property's values, most first, each with the metrics asked."""
-  start, end = utc_bounds(dates, timezone)
+  scope = make_scope(site_id, timezone, dates, filters)
   counts: dict[str, tuple[Sequence[int], Sequence[int]]]
   # One row more than the page holds: if it comes back, another page follows
   fetch_rows, offset = limit + 1, (page - 1) * limit
   if by in VISIT_PAGES:
-    query = sessions_breakdown_query(
-      site_id,
-      by=by,
-      start=start,
-      end=end,
-      timezone=timezone,
-      filters=filters,
-      limit=fetch_rows,
-      offset=offset,
-    )
+    query = sessions_breakdown_query(scope, by=by, limit=fetch_rows, offset=offset)
     rows = await ch.select(query.sql, query.parameters)
     counts = {row[0]: (NOTHING, row[1:]) for row in rows[:limit]}
   else:
-    query = events_breakdown_query(
-      site_id,
-      by=by,
-      start=start,
-      end=end,
-      timezone=timezone,
-      filters=filters,
-      limit=fetch_rows,
-      offset=offset,
-    )
+    query = events_breakdown_query(scope, by=by, limit=fetch_rows, offset=offset)
     rows = await ch.select(query.sql, query.parameters)
     visits: dict[str, Sequence[int]] = {}
     if rows and needs(metrics, SESSION_METRICS):
       # The visits of this page's values only, so the page's order comes from one query
-      keys = [row[0] for row in rows[:limit]]
-      query = sessions_breakdown_query(
-        site_id, by=by, start=start, end=end, timezone=timezone, filters=filters, keys=keys
-      )
+      query = sessions_breakdown_query(scope, by=by, keys=[row[0] for row in rows[:limit]])
       visits = {row[0]: row[1:] for row in await ch.select(query.sql, query.parameters)}
     counts = {row[0]: (row[1:], visits.get(row[0], NOTHING)) for row in rows[:limit]}
   results = []
@@ -160,18 +140,18 @@ async def run(
   interval: Interval | None = None,
 ) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
   """The rows of the events query and of the sessions query, run at the same time."""
-  start, end = utc_bounds(dates, timezone)
-  events = events_query(
-    site_id, start=start, end=end, timezone=timezone, filters=filters, interval=interval
-  )
-  sessions = sessions_query(
-    site_id, start=start, end=end, timezone=timezone, filters=filters, interval=interval
-  )
+  scope = make_scope(site_id, timezone, dates, filters)
   # Both requests are in flight together: the slower one sets the wait, not their sum
   return await asyncio.gather(
-    fetch(ch, events, needed=needs(metrics, EVENT_METRICS)),
-    fetch(ch, sessions, needed=needs(metrics, SESSION_METRICS)),
+    fetch(ch, events_query(scope, interval=interval), needed=needs(metrics, EVENT_METRICS)),
+    fetch(ch, sessions_query(scope, interval=interval), needed=needs(metrics, SESSION_METRICS)),
   )
+
+
+def make_scope(site_id: int, timezone: str, dates: DateRange, filters: Sequence[Filter]) -> Scope:
+  """The scope of a call's queries: the range's UTC bounds, worked out once."""
+  start, end = utc_bounds(dates, timezone)
+  return Scope(site_id, timezone, start, end, tuple(filters))
 
 
 def needs(metrics: Sequence[Metric], kind: frozenset[Metric]) -> bool:

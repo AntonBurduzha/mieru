@@ -1,4 +1,7 @@
 import asyncio
+import os
+import signal
+import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -30,6 +33,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 CLICKHOUSE_DIR = BACKEND_DIR / "clickhouse"
 
 TEST_DATABASE = "mieru_test"
+# The stats reader on a port where nothing listens
+DEAD_READER_URL = "http://mieru_reader:mieru@127.0.0.1:1/mieru_test"
 
 # The test country file: documentation ranges only (RFC 5737, RFC 3849). 203.0.113.0/24,
 # the privacy probe's range, stays out, so its events keep ZZ
@@ -218,3 +223,39 @@ async def eventually(check: Callable[[], Awaitable[bool]], *, timeout_s: float =
     # Another process changes the state, so there is no event to wait on
     while not await check():  # noqa: ASYNC110
       await asyncio.sleep(0.05)
+
+
+@asynccontextmanager
+async def entry_point(
+  module: str, settings: Settings, **env: str
+) -> AsyncIterator[asyncio.subprocess.Process]:
+  """python -m module in a subprocess, on the test databases; killed if a test leaves it running"""
+  test_env = {
+    "ENV": "test",
+    "DATABASE_URL": str(settings.database_url.get_secret_value()),
+    "REDIS_URL": str(settings.redis_url.get_secret_value()),
+    "CLICKHOUSE_URL": str(settings.clickhouse_url.get_secret_value()),
+  }
+  process = await asyncio.create_subprocess_exec(
+    sys.executable,
+    "-m",
+    module,
+    cwd=BACKEND_DIR,
+    env=os.environ | test_env | env,
+    stdout=asyncio.subprocess.PIPE,
+    stderr=asyncio.subprocess.PIPE,
+  )
+  try:
+    yield process
+  finally:
+    if process.returncode is None:
+      process.kill()
+      await process.wait()
+
+
+async def stop(process: asyncio.subprocess.Process, *, timeout_s: float = 3) -> str:
+  """Send SIGTERM and return the log, failing if the process outlives the timeout"""
+  process.send_signal(signal.SIGTERM)
+  async with asyncio.timeout(timeout_s):
+    _stdout, stderr = await process.communicate()
+  return stderr.decode()

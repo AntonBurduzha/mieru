@@ -8,6 +8,9 @@ from pydantic import BaseModel, ConfigDict
 from redis.asyncio import Redis
 from redis.typing import EncodableT, FieldT
 
+from mieru.core.health import pipeline_age_s
+from mieru.core.ratelimit import hit
+
 STREAM = "events"
 FORMAT_VERSION = 1
 # A rate-limit counter outlives its minute by one more, then Redis deletes it
@@ -82,14 +85,7 @@ def rate_key(site_id: int, now: datetime) -> str:
 
 async def count_event(redis: Redis, site_id: int, now: datetime) -> int:
   """Count one event against the site's minute, and return the count so far."""
-  key = rate_key(site_id, now)
-  # One round trip and no MULTI: the two needn't be atomic.
-  # NX sets the expiry only on the first INCR, so the window never slides
-  async with redis.pipeline(transaction=False) as pipe:
-    pipe.incr(key)
-    pipe.expire(key, RATE_KEY_TTL_S, nx=True)
-    count, _ = await pipe.execute()
-  return int(count)
+  return await hit(redis, rate_key(site_id, now), window_s=RATE_KEY_TTL_S)
 
 
 async def length(redis: Redis) -> int:
@@ -97,10 +93,12 @@ async def length(redis: Redis) -> int:
   return int(await redis.xlen(STREAM))
 
 
-async def oldest_ms(redis: Redis) -> int | None:
-  """The millisecond part of the oldest entry's id, or None when the stream is empty."""
+async def backlog(redis: Redis, *, now: datetime) -> tuple[int, int]:
+  """The stream's length and its oldest entry's age in whole seconds; an empty one is (0, 0)."""
+  count = await length(redis)
   entries = await redis.xrange(STREAM, "-", "+", count=1)
   if not entries:
-    return None
+    return count, 0
   entry_id, _fields = entries[0]
-  return int(str(entry_id).split("-", 1)[0])
+  # The age comes from the id, whose first part is the millisecond Redis added the entry
+  return count, pipeline_age_s(int(str(entry_id).split("-", 1)[0]), now=now)

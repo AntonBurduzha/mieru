@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -21,6 +20,7 @@ from mieru.core.security import (
   is_common_password,
   needs_rehash,
   new_token,
+  short_hash,
   verify_password,
 )
 from mieru.repositories.auth_sessions import (
@@ -58,6 +58,7 @@ REGISTER_PER_EMAIL_PER_HOUR = 3
 INVALID_LOGIN = "Invalid email or password"
 TOO_MANY = "Too many attempts, try again later"
 INVALID_LINK = "This link is invalid or has expired"
+NOT_LOGGED_IN = "Not logged in"
 
 # At most 4 argon2 hashes at once: 4 x 19 MiB, whatever the number of requests
 _hashing = asyncio.Semaphore(4)
@@ -95,17 +96,11 @@ def normalize_email(email: str) -> str:
   return email.strip().lower()
 
 
-def short_hash(value: str) -> str:
-  """The first 16 hex characters of the SHA-256: enough to tell apart, never the value."""
-  return hashlib.sha256(value.encode()).hexdigest()[:16]
-
-
-def _window(now: datetime, seconds: int) -> int:
-  return int(now.timestamp()) // seconds
-
-
-async def _over_limit(redis: Redis, key: str, *, limit: int, window_s: int) -> bool:
-  """Count one attempt under key; whether its window now holds more than limit."""
+async def _limited(
+  redis: Redis, name: str, part: str, now: datetime, *, limit: int, window_s: int
+) -> bool:
+  """Count one attempt under rl:<name>:<part>:<window>; whether that window is now over limit."""
+  key = f"rl:{name}:{part}:{int(now.timestamp()) // window_s}"
   return await hit(redis, key, window_s=window_s) > limit
 
 
@@ -168,15 +163,21 @@ async def register(
   nobody can flood an inbox with links.
   """
   now = clock.now()
-  hour = _window(now, 3600)
-  ip_key = f"rl:register:{client_key}:{hour}"
-  if await _over_limit(redis, ip_key, limit=REGISTER_PER_IP_PER_HOUR, window_s=3600):
+  if await _limited(
+    redis, "register", client_key, now, limit=REGISTER_PER_IP_PER_HOUR, window_s=3600
+  ):
     log.info("register_rate_limited", scope="ip")
     raise RateLimited(TOO_MANY)
   check_password(password)
   email = normalize_email(email)
-  email_key = f"rl:register-email:{short_hash(email)}:{hour}"
-  if await _over_limit(redis, email_key, limit=REGISTER_PER_EMAIL_PER_HOUR, window_s=3600):
+  if await _limited(
+    redis,
+    "register-email",
+    short_hash(email),
+    now,
+    limit=REGISTER_PER_EMAIL_PER_HOUR,
+    window_s=3600,
+  ):
     # The same 202 as a sent link: a 429 would tell that someone registered this address
     log.info("register_rate_limited", scope="email")
     return
@@ -251,12 +252,12 @@ async def login(
   now = clock.now()
   email = normalize_email(email)
   # The IP first: a refused attempt doesn't count against the email
-  ip_key = f"rl:login:{client_key}:{_window(now, 60)}"
-  if await _over_limit(redis, ip_key, limit=LOGIN_PER_IP_PER_MINUTE, window_s=60):
+  if await _limited(redis, "login", client_key, now, limit=LOGIN_PER_IP_PER_MINUTE, window_s=60):
     log.info("login_rate_limited", scope="ip")
     raise RateLimited(TOO_MANY)
-  email_key = f"rl:login-email:{short_hash(email)}:{_window(now, 3600)}"
-  if await _over_limit(redis, email_key, limit=LOGIN_PER_EMAIL_PER_HOUR, window_s=3600):
+  if await _limited(
+    redis, "login-email", short_hash(email), now, limit=LOGIN_PER_EMAIL_PER_HOUR, window_s=3600
+  ):
     log.info("login_rate_limited", scope="email")
     raise RateLimited(TOO_MANY)
   # FOR SHARE until the commit: a verify committing meanwhile would otherwise miss the session
@@ -282,7 +283,7 @@ async def login(
 async def authenticate(session: AsyncSession, redis: Redis, token: str | None) -> CurrentSession:
   """The session a cookie's token belongs to; raise Unauthorized when there is none."""
   if not token:
-    raise Unauthorized("Not logged in")
+    raise Unauthorized(NOT_LOGGED_IN)
   token_hash = hash_token(token)
   key = f"auth:{token_hash}"
   # The client decodes replies (decode_responses=True), so a hit is a str
@@ -292,7 +293,7 @@ async def authenticate(session: AsyncSession, redis: Redis, token: str | None) -
   now = clock.now()
   auth_session = await get_live_auth_session(session, token_hash, now)
   if auth_session is None:
-    raise Unauthorized("Not logged in")
+    raise Unauthorized(NOT_LOGGED_IN)
   # Never cache past the session's end
   left_s = int((auth_session.expires_at - now).total_seconds())
   await redis.set(key, str(auth_session.user_id), ex=max(1, min(SESSION_CACHE_S, left_s)))
@@ -300,7 +301,7 @@ async def authenticate(session: AsyncSession, redis: Redis, token: str | None) -
   # before it: look again, so a revoked session never stays cached
   if await get_live_auth_session(session, token_hash, now) is None:
     await redis.delete(key)
-    raise Unauthorized("Not logged in")
+    raise Unauthorized(NOT_LOGGED_IN)
   return CurrentSession(user_id=auth_session.user_id, token_hash=token_hash)
 
 
@@ -320,7 +321,7 @@ async def get_me(session: AsyncSession, user_id: UUID) -> Me:
   """The user and their organizations, for /me and the login response."""
   user = await get_user(session, user_id)
   if user is None:
-    raise Unauthorized("Not logged in")
+    raise Unauthorized(NOT_LOGGED_IN)
   organizations = await list_organizations(session, user_id)
   return Me(
     id=user.id,
