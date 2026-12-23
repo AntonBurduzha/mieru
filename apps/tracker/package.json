@@ -13,6 +13,6 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
-    "terser": "5.51.2"
+    "terser": "5.51.3"
   }
 }
