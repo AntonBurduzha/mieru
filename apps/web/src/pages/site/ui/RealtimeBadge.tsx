@@ -11,12 +11,15 @@ export function RealtimeBadge({ siteId }: { siteId: number }) {
   const { data: visitors, isPending } = useQuery(realtimeQuery(siteId));
 
   if (visitors === undefined) {
-    return isPending ? <Skeleton className="h-5 w-36" /> : null;
+    return isPending ? <Skeleton className="h-6.5 w-36" /> : null;
   }
   return (
-    <p className="flex h-5 items-center gap-2 text-sm text-muted-foreground tabular-nums">
-      <span className="size-2 shrink-0 rounded-full bg-chart-2" aria-hidden />
-      {formatNumber(visitors)} current {visitors === 1 ? 'visitor' : 'visitors'}
+    <p className="inline-flex h-6.5 items-center gap-1.75 rounded-md border pr-2.5 pl-2.25 text-[12.5px] whitespace-nowrap text-muted-foreground">
+      <span className="size-1.75 shrink-0 rounded-full bg-live ring-3 ring-live/22" aria-hidden />
+      <span>
+        <span className="font-mono font-medium text-foreground">{formatNumber(visitors)}</span>{' '}
+        current {visitors === 1 ? 'visitor' : 'visitors'}
+      </span>
     </p>
   );
 }

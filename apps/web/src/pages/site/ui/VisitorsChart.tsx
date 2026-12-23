@@ -29,15 +29,17 @@ export function VisitorsChart({
   const bucketName = bucketNamer(series ?? []);
 
   return (
-    <section aria-labelledby="chart-heading" className="flex flex-col gap-3 rounded-lg border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="chart-heading" className="font-medium">
+    <section aria-labelledby="chart-heading" className="flex flex-col gap-3.5 px-5 pt-4.5 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 id="chart-heading" className="text-[13px] font-medium text-muted-foreground">
           {label}
+          {series !== undefined && ` per ${bucketNoun(series)}`}
         </h2>
         {problem === null && series !== undefined && (
           <Button
             variant="outline"
-            size="sm"
+            size="xs"
+            className="h-6.5 px-2.5 text-muted-foreground"
             aria-pressed={asTable}
             onClick={() => {
               setAsTable((shown) => !shown);
@@ -48,13 +50,13 @@ export function VisitorsChart({
         )}
       </div>
       {problem !== null ? (
-        <StatsProblem query={timeseries} problem={problem} what="the chart" className="h-60" />
+        <StatsProblem query={timeseries} problem={problem} what="the chart" className="h-[274px]" />
       ) : series === undefined ? (
-        <Skeleton className="h-60 w-full" />
+        <Skeleton className="h-[274px] w-full" />
       ) : asTable ? (
         <PointsTable series={series} metric={metric} bucketName={bucketName} />
       ) : series.every((point) => !point.visitors) ? (
-        <p className="flex h-60 items-center justify-center text-sm text-muted-foreground">
+        <p className="flex h-[274px] items-center justify-center text-sm text-muted-foreground">
           {`No visitors ${periodPhrase}`}
         </p>
       ) : (
@@ -73,6 +75,10 @@ export function VisitorsChart({
   );
 }
 
+function bucketNoun(series: TimeseriesPoint[]): string {
+  return series.some((point) => point.date.length > 10) ? 'hour' : 'day';
+}
+
 function bucketNamer(series: TimeseriesPoint[]): (date: string) => string {
   const first = series[0]?.date ?? '';
   const last = series.at(-1)?.date ?? '';
@@ -89,21 +95,21 @@ function PointsTable({
   metric: Metric;
   bucketName: (date: string) => string;
 }) {
-  const byHour = series.some((point) => point.date.length > 10);
+  const noun = bucketNoun(series);
   return (
     // Focusable, so a keyboard can scroll a year of days (axe: scrollable-region-focusable)
     <div
-      className="max-h-80 overflow-auto rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="max-h-80 overflow-auto rounded-md"
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       role="region"
-      aria-label={`${METRIC_LABELS[metric]} by ${byHour ? 'hour' : 'day'}`}
+      aria-label={`${METRIC_LABELS[metric]} by ${noun}`}
     >
       <table className="w-full text-sm tabular-nums">
-        <thead className="sticky top-0 bg-background">
+        <thead className="sticky top-0 bg-card">
           <tr className="border-b text-left text-muted-foreground">
             <th scope="col" className="py-2 font-medium">
-              {byHour ? 'Hour' : 'Day'}
+              {noun === 'hour' ? 'Hour' : 'Day'}
             </th>
             <th scope="col" className="py-2 text-right font-medium">
               {METRIC_LABELS[metric]}

@@ -2,19 +2,33 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { findCard, lastQuery, renderDashboard, searchOf } from '@/test/dashboard';
+import { reading } from '@/test/text';
 
 describe('the filter bar', () => {
   it('shows one chip per filter, with the country named', async () => {
     renderDashboard('/sites/1?source=Google&country=DE');
 
-    expect(await screen.findByText('Source is Google')).toBeInTheDocument();
-    expect(screen.getByText('Country is Germany')).toBeInTheDocument();
+    expect(await screen.findByText(reading('Source is Google'))).toBeInTheDocument();
+    expect(screen.getByText(reading('Country is Germany'))).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Remove filter: Source is Google' }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Remove filter: Country is Germany' }),
     ).toBeInTheDocument();
+  });
+
+  it('draws the property and operator muted and the value stressed', async () => {
+    renderDashboard('/sites/1?country=DE');
+
+    const chip = await screen.findByText(reading('Country is Germany'));
+    const lead = within(chip).getByText('Country is');
+    const value = within(chip).getByText('Germany');
+    expect(lead).not.toContainElement(value);
+    expect(lead).toHaveClass('text-muted-foreground');
+    expect(value).toHaveClass('font-medium', 'text-foreground');
+    // The full label stays the chip's tooltip for a value cut short
+    expect(chip).toHaveAttribute('title', 'Country is Germany');
   });
 
   it("asks the API for the URL's filters", async () => {
@@ -38,8 +52,8 @@ describe('the filter bar', () => {
     await waitFor(() => {
       expect(Object.fromEntries(searchOf(router))).toEqual({ period: '7d', country: 'DE' });
     });
-    expect(screen.queryByText('Source is Google')).not.toBeInTheDocument();
-    expect(screen.getByText('Country is Germany')).toBeInTheDocument();
+    expect(screen.queryByText(reading('Source is Google'))).not.toBeInTheDocument();
+    expect(screen.getByText(reading('Country is Germany'))).toBeInTheDocument();
     await waitFor(() => {
       expect(lastQuery(aggregates).get('filters')).toBe('country==DE');
     });

@@ -52,14 +52,10 @@ export function countryName(code: string): string {
   }
 }
 
-// The regional indicator for A; the one for each next letter follows it
-const REGIONAL_A = 0x1f1e6;
-
-export function flagEmoji(code: string): string {
-  if (code === 'ZZ' || !/^[A-Z]{2}$/.test(code)) return '';
-  return String.fromCodePoint(
-    ...Array.from(code, (letter) => REGIONAL_A + letter.charCodeAt(0) - 'A'.charCodeAt(0)),
-  );
+// The name of a country's flag file: the API's upper-case code in lower case; none for ZZ
+export function flagCode(code: string): string | null {
+  if (code === 'ZZ' || !/^[A-Z]{2}$/.test(code)) return null;
+  return code.toLowerCase();
 }
 
 export function todayIn(timezone: string): string {

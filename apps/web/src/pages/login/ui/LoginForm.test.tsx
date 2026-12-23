@@ -23,7 +23,7 @@ async function logIn(path: string) {
   const app = renderApp(path);
   await app.user.type(await screen.findByLabelText('Email'), EMAIL);
   await app.user.type(screen.getByLabelText('Password'), PASSWORD);
-  await app.user.click(screen.getByRole('button', { name: 'Log in' }));
+  await app.user.click(screen.getByRole('button', { name: 'Sign in' }));
   return app;
 }
 
@@ -118,7 +118,16 @@ describe('the login form', () => {
 
     renderApp('/login');
 
-    expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.queryByText(/verified/i)).not.toBeInTheDocument();
+  });
+
+  // Its colour is close to the sentence's, so the underline is what marks it as a link (WCAG 1.4.1)
+  it('underlines the "Create one" link inside its sentence', async () => {
+    server.use(...sessionHandlers().handlers);
+
+    renderApp('/login');
+
+    expect(await screen.findByRole('link', { name: 'Create one' })).toHaveClass('underline');
   });
 });

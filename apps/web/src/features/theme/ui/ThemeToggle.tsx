@@ -1,5 +1,3 @@
-import { Monitor, Moon, Sun } from 'lucide-react';
-
 import { Button } from '@/shared/ui/button';
 import {
   DropdownMenu,
@@ -18,16 +16,17 @@ const THEMES: { value: Theme; label: string }[] = [
   { value: 'system', label: 'System' },
 ];
 
-const ICONS = { light: Sun, dark: Moon, system: Monitor };
-
 export function ThemeToggle() {
   const { theme, setTheme } = useTheme();
-  const Icon = ICONS[theme];
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={`Theme: ${theme}`}>
-          <Icon aria-hidden />
+        <Button variant="outline" size="icon" aria-label={`Theme: ${theme}`}>
+          {/* A half-filled circle for every choice; the label names the current one */}
+          <svg viewBox="0 0 16 16" aria-hidden>
+            <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+            <path d="M8 2.5a5.5 5.5 0 0 1 0 11Z" fill="currentColor" />
+          </svg>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

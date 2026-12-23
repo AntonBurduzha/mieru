@@ -19,7 +19,7 @@ function LoginPage() {
   const { redirect, verified } = Route.useSearch();
   const router = useRouter();
   return (
-    <AuthLayout title="Log in">
+    <AuthLayout title="Sign in to Mieru" description="Privacy-first web analytics.">
       <LoginForm
         verified={verified === 1}
         onLoggedIn={() => void router.navigate({ href: safeRedirect(redirect) })}

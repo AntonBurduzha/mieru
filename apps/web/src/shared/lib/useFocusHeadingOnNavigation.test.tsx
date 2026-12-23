@@ -46,7 +46,7 @@ describe('focus after a navigation', () => {
     server.use(meHandler(null));
     const { user } = renderApp('/login');
 
-    await user.click(await screen.findByRole('link', { name: 'Sign up' }));
+    await user.click(await screen.findByRole('link', { name: 'Create one' }));
 
     const heading = await screen.findByRole('heading', { level: 1, name: 'Sign up' });
     await waitFor(() => {

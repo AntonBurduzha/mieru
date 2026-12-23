@@ -92,4 +92,13 @@ describe('the sign-up form', () => {
     expect(screen.getByLabelText('Password')).not.toHaveAttribute('aria-invalid', 'true');
     expect(screen.queryByText(/check your inbox/i)).not.toBeInTheDocument();
   });
+
+  // Its colour is close to the sentence's, so the underline is what marks it as a link (WCAG 1.4.1)
+  it('underlines the "Log in" link inside its sentence', async () => {
+    server.use(meHandler(null));
+
+    renderApp('/register');
+
+    expect(await screen.findByRole('link', { name: 'Log in' })).toHaveClass('underline');
+  });
 });

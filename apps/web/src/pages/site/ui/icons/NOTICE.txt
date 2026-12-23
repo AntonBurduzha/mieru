@@ -1,0 +1,8 @@
+The brand logos in this folder (*.svg) come from svg-logos by Gil Barbara
+(https://github.com/gilbarbara/logos), released under CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/), as packaged in
+@iconify-json/logos 1.2.21. Each file is one icon's body from the package's
+icons.json, wrapped in an <svg> with the icon's own viewBox, unchanged.
+
+The logos remain trademarks of their owners; they are shown only to name the
+source, browser or operating system a visitor came with.

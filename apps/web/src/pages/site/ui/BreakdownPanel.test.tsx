@@ -23,7 +23,7 @@ import { useLiveFakeTime } from '@/test/time';
 
 const PANEL_TABS = {
   Sources: ['Sources', 'UTM sources', 'UTM mediums', 'UTM campaigns'],
-  Pages: ['Pages', 'Entry pages', 'Exit pages'],
+  Pages: ['Pages', 'Entry', 'Exit'],
   Devices: ['Devices', 'Browsers', 'OS'],
 } as const;
 
@@ -94,8 +94,7 @@ function gate() {
   };
 }
 
-// A flag is a pair of regional-indicator symbols, one per letter of the country code
-const FLAGS = { NL: '\u{1F1F3}\u{1F1F1}', DE: '\u{1F1E9}\u{1F1EA}' } as const;
+// Flags were emoji once: a flag is now an image, and no row carries a regional-indicator symbol
 const ANY_FLAG = /[\u{1F1E6}-\u{1F1FF}]/u;
 
 function rowOf(button: HTMLElement): HTMLElement {
@@ -104,20 +103,47 @@ function rowOf(button: HTMLElement): HTMLElement {
   return row;
 }
 
-function holdersOf(row: HTMLElement, text: string): Element[] {
-  return Array.from(row.querySelectorAll('*')).filter((element) =>
-    Array.from(element.childNodes).some(
-      (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').includes(text),
-    ),
-  );
+// The icon of a row: one inline mark or glyph, or one flag image, always hidden from assistive tech
+function glyphsOf(row: HTMLElement): Element[] {
+  return Array.from(row.querySelectorAll('svg, img'));
 }
 
-function expectHiddenFlag(row: HTMLElement, flag: string): void {
-  const holders = holdersOf(row, flag);
-  expect(holders).toHaveLength(1);
-  const hidden = (holders[0] as Element).closest('[aria-hidden="true"]');
-  expect(hidden).not.toBeNull();
-  expect(row.contains(hidden)).toBe(true);
+function expectIcon(row: HTMLElement): Element {
+  const glyphs = glyphsOf(row);
+  expect(glyphs).toHaveLength(1);
+  const glyph = glyphs[0] as Element;
+  expect(glyph.closest('[aria-hidden="true"]')).not.toBeNull();
+  expect(row.contains(glyph.closest('[aria-hidden="true"]'))).toBe(true);
+  return glyph;
+}
+
+function expectNoIcon(row: HTMLElement): void {
+  expect(glyphsOf(row)).toHaveLength(0);
+}
+
+function markOf(row: HTMLElement): string {
+  return expectIcon(row).outerHTML;
+}
+
+// A brand logo is a file of the build: an image with an svg URL, never inline markup or a data URL
+function expectLogo(row: HTMLElement): Element {
+  const glyph = expectIcon(row);
+  expect(glyph.tagName).toBe('IMG');
+  expect(glyph).toHaveAttribute('aria-hidden', 'true');
+  const src = glyph.getAttribute('src') ?? '';
+  expect(src).toMatch(/\.svg(\?.*)?$/);
+  expect(src).not.toMatch(/^data:/);
+  return glyph;
+}
+
+// The link glyph, the globe and the generic browser and OS glyphs stay inline svg
+function expectInlineGlyph(row: HTMLElement): void {
+  expect(expectIcon(row).tagName.toLowerCase()).toBe('svg');
+  expect(row.querySelector('img')).toBeNull();
+}
+
+async function rowFor(panel: HTMLElement, label: string): Promise<HTMLElement> {
+  return rowOf(await within(panel).findByRole('button', { name: `Add filter: ${label}` }));
 }
 
 describe('rows', () => {
@@ -139,6 +165,28 @@ describe('rows', () => {
           'false',
         );
       }
+    }
+  });
+
+  // A narrow screen scrolls the tabs inside the panel, never the page; the journeys measure it
+  it('keeps the tabs on one row that scrolls sideways inside the panel', async () => {
+    renderDashboard('/sites/1');
+
+    for (const name of Object.keys(PANEL_TABS)) {
+      const list = within(await findPanel(name)).getByRole('tablist');
+      expect(list).toHaveClass('flex-nowrap', 'overflow-x-auto');
+      expect(list).not.toHaveClass('flex-wrap');
+    }
+  });
+
+  // The tab panel is a Tab stop, so it shows the focus ring like any other
+  it('lets the base focus ring show on a tab panel', async () => {
+    renderDashboard('/sites/1');
+
+    for (const name of Object.keys(PANEL_TABS)) {
+      const tabpanel = within(await findPanel(name)).getByRole('tabpanel');
+      expect(tabpanel).toHaveAttribute('tabindex', '0');
+      expect(tabpanel).not.toHaveClass('outline-none');
     }
   });
 
@@ -195,7 +243,9 @@ describe('rows', () => {
     expect(count).toHaveAttribute('title', formatNumber(12_345));
     expect(count.textContent).not.toBe(formatNumber(12_345));
     expect(google).toHaveAccessibleDescription(holding(formatCompact(12_345)));
-    const direct = within(sources).getByRole('button', { name: 'Add filter: Source is Direct' });
+    const direct = within(sources).getByRole('button', {
+      name: 'Add filter: Source is Direct / None',
+    });
     expect(direct).toHaveAccessibleDescription(holding('980'));
   });
 
@@ -230,7 +280,7 @@ describe('rows', () => {
     expect(within(sources).getByText('Visitors', { exact: true })).toBeInTheDocument();
 
     const pages = await findPanel('Pages');
-    await user.click(within(pages).getByRole('tab', { name: 'Entry pages' }));
+    await user.click(within(pages).getByRole('tab', { name: 'Entry' }));
 
     // The API answers entry pages with visits; the panel reads that metric
     const home = await within(pages).findByRole('button', { name: 'Add filter: Entry page is /' });
@@ -344,7 +394,7 @@ describe('requests', () => {
     await waitFor(() => {
       expect(isBusy(sources)).toBe(true);
     });
-    expectRows(sources, ['Source is Google', 'Source is Direct', 'Source is news.example']);
+    expectRows(sources, ['Source is Google', 'Source is Direct / None', 'Source is news.example']);
     expect(querySkeleton(sources)).toBeNull();
 
     held.open();
@@ -526,33 +576,34 @@ describe('states', () => {
 });
 
 describe('countries', () => {
-  it('names each country, beside a flag hidden from assistive tech', async () => {
+  it('names each country, beside its flag, an image hidden from assistive tech', async () => {
     renderDashboard('/sites/1');
     const countries = await findPanel('Countries');
 
     for (const code of ['NL', 'DE'] as const) {
-      const button = await within(countries).findByRole('button', {
-        name: `Add filter: Country is ${countryName(code)}`,
-      });
-      const row = rowOf(button);
+      const row = await rowFor(countries, `Country is ${countryName(code)}`);
       expect(within(row).getByText(countryName(code))).toBeVisible();
-      expectHiddenFlag(row, FLAGS[code]);
+      const flag = expectIcon(row);
+      expect(flag.tagName).toBe('IMG');
+      expect(flag).toHaveAttribute('aria-hidden', 'true');
+      expect(flag.getAttribute('src')).toMatch(
+        new RegExp(`(^|/)${code.toLowerCase()}(-[\\w-]+)?\\.svg(\\?.*)?$`),
+      );
+      expect(row.textContent).not.toMatch(ANY_FLAG);
     }
   });
 
-  it('shows ZZ as "Unknown", with no flag, unlike a known country', async () => {
+  it('shows ZZ as "Unknown" with the neutral glyph, not a flag image, unlike a known country', async () => {
     renderDashboard('/sites/1');
     const countries = await findPanel('Countries');
 
-    const germany = await within(countries).findByRole('button', {
-      name: `Add filter: Country is ${countryName('DE')}`,
-    });
-    expectHiddenFlag(rowOf(germany), FLAGS.DE);
-    const unknown = within(countries).getByRole('button', {
-      name: 'Add filter: Country is Unknown',
-    });
-    const row = rowOf(unknown);
+    const germany = await rowFor(countries, `Country is ${countryName('DE')}`);
+    expect(expectIcon(germany).tagName).toBe('IMG');
+    const row = await rowFor(countries, 'Country is Unknown');
     expect(within(row).getByText('Unknown')).toBeVisible();
+    expect(row.querySelector('img')).toBeNull();
+    const glyph = expectIcon(row);
+    expect(glyph.tagName.toLowerCase()).toBe('svg');
     expect(row.textContent).not.toMatch(ANY_FLAG);
   });
 
@@ -574,6 +625,263 @@ describe('countries', () => {
     if (!last) throw new Error('the panel shows no row');
     expect(last.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByRole('link', { name: /DB-IP/ })).toHaveLength(1);
+  });
+});
+
+describe('icons', () => {
+  it('gives each source row one icon hidden from assistive tech: a mark, the link glyph, the globe', async () => {
+    renderDashboard('/sites/1');
+    const sources = await findPanel('Sources');
+
+    const google = await rowFor(sources, 'Source is Google');
+    const direct = await rowFor(sources, 'Source is Direct / None');
+    const unknown = await rowFor(sources, 'Source is news.example');
+
+    const icons = [markOf(google), markOf(direct), markOf(unknown)];
+    expect(new Set(icons).size).toBe(3);
+    expectLogo(google);
+    expectInlineGlyph(direct);
+    expectInlineGlyph(unknown);
+  });
+
+  it('draws a brand as its own logo file, never an inline svg: Google, Chrome, the others a host maps to', async () => {
+    const { user } = renderDashboard('/sites/1', {
+      breakdown: (property) =>
+        property === 'source'
+          ? [
+              { value: 'Google', count: 90 },
+              { value: 'Hacker News', count: 80 },
+              { value: 'github.com', count: 70 },
+              { value: 'Bing', count: 60 },
+              { value: 'LinkedIn', count: 50 },
+              { value: 'ChatGPT', count: 40 },
+            ]
+          : property === 'browser'
+            ? [
+                { value: 'Chrome', count: 90 },
+                { value: 'Edge', count: 80 },
+              ]
+            : property === 'os'
+              ? [
+                  { value: 'Windows', count: 90 },
+                  { value: 'macOS', count: 80 },
+                ]
+              : BREAKDOWN_ROWS[property],
+    });
+    const sources = await findPanel('Sources');
+    const devices = await findPanel('Devices');
+
+    const logos: HTMLElement[] = [];
+    for (const label of ['Google', 'Hacker News', 'github.com', 'Bing', 'LinkedIn', 'ChatGPT']) {
+      logos.push(await rowFor(sources, `Source is ${label}`));
+    }
+    await user.click(within(devices).getByRole('tab', { name: 'Browsers' }));
+    logos.push(
+      await rowFor(devices, 'Browser is Chrome'),
+      await rowFor(devices, 'Browser is Edge'),
+    );
+    await user.click(within(devices).getByRole('tab', { name: 'OS' }));
+    logos.push(await rowFor(devices, 'OS is Windows'), await rowFor(devices, 'OS is macOS'));
+
+    const urls = logos.map((row) => expectLogo(row).getAttribute('src'));
+    expect(new Set(urls).size).toBe(logos.length);
+  });
+
+  it('keeps the generic glyphs inline for a brand with no logo: Yahoo, Yandex, Samsung Internet, ChromeOS', async () => {
+    const { user } = renderDashboard('/sites/1', {
+      breakdown: (property) =>
+        property === 'source'
+          ? [
+              { value: 'Yahoo', count: 90 },
+              { value: 'Yandex', count: 80 },
+              { value: 'blog.example', count: 70 },
+            ]
+          : property === 'browser'
+            ? [
+                { value: 'Samsung Internet', count: 90 },
+                { value: 'Yandex Browser', count: 80 },
+                { value: 'Netscape', count: 70 },
+              ]
+            : property === 'os'
+              ? [
+                  { value: 'ChromeOS', count: 90 },
+                  { value: 'Plan 9', count: 80 },
+                ]
+              : BREAKDOWN_ROWS[property],
+    });
+    const sources = await findPanel('Sources');
+    const devices = await findPanel('Devices');
+
+    const globe = markOf(await rowFor(sources, 'Source is blog.example'));
+    for (const label of ['Yahoo', 'Yandex']) {
+      const row = await rowFor(sources, `Source is ${label}`);
+      expectInlineGlyph(row);
+      expect(markOf(row)).toBe(globe);
+    }
+    await user.click(within(devices).getByRole('tab', { name: 'Browsers' }));
+    const generic = markOf(await rowFor(devices, 'Browser is Netscape'));
+    for (const label of ['Samsung Internet', 'Yandex Browser']) {
+      const row = await rowFor(devices, `Browser is ${label}`);
+      expectInlineGlyph(row);
+      expect(markOf(row)).toBe(generic);
+    }
+    await user.click(within(devices).getByRole('tab', { name: 'OS' }));
+    const genericOs = markOf(await rowFor(devices, 'OS is Plan 9'));
+    const chromeOs = await rowFor(devices, 'OS is ChromeOS');
+    expectInlineGlyph(chromeOs);
+    expect(markOf(chromeOs)).toBe(genericOs);
+  });
+
+  it('lets a brand with no svg-logos logo (Baidu, Wikipedia) be a hidden mark of its own', async () => {
+    renderDashboard('/sites/1', {
+      breakdown: (property) =>
+        property === 'source'
+          ? [
+              { value: 'Baidu', count: 90 },
+              { value: 'Wikipedia', count: 80 },
+              { value: 'blog.example', count: 70 },
+            ]
+          : BREAKDOWN_ROWS[property],
+    });
+    const sources = await findPanel('Sources');
+
+    const globe = markOf(await rowFor(sources, 'Source is blog.example'));
+    const baidu = markOf(await rowFor(sources, 'Source is Baidu'));
+    const wikipedia = markOf(await rowFor(sources, 'Source is Wikipedia'));
+    expect(new Set([globe, baidu, wikipedia]).size).toBe(3);
+  });
+
+  it('gives a known host the mark of its brand, and an unknown source or host the same globe', async () => {
+    renderDashboard('/sites/1', {
+      breakdown: (property) =>
+        property === 'source'
+          ? [
+              { value: 'Hacker News', count: 90 },
+              { value: 'news.ycombinator.com', count: 80 },
+              { value: 'github.com', count: 70 },
+              { value: 'notgithub.com', count: 60 },
+              { value: 'blog.example', count: 50 },
+            ]
+          : BREAKDOWN_ROWS[property],
+    });
+    const sources = await findPanel('Sources');
+
+    const hackerNews = markOf(await rowFor(sources, 'Source is Hacker News'));
+    const hnHost = markOf(await rowFor(sources, 'Source is news.ycombinator.com'));
+    const github = markOf(await rowFor(sources, 'Source is github.com'));
+    const lookalike = markOf(await rowFor(sources, 'Source is notgithub.com'));
+    const blog = markOf(await rowFor(sources, 'Source is blog.example'));
+
+    expect(hnHost).toBe(hackerNews);
+    expect(github).not.toBe(hackerNews);
+    expect(github).not.toBe(blog);
+    expect(lookalike).toBe(blog);
+  });
+
+  it('gives a browser row its mark, and an unknown browser the generic glyph', async () => {
+    const { user } = renderDashboard('/sites/1', {
+      breakdown: (property) =>
+        property === 'browser'
+          ? [
+              { value: 'Chrome', count: 90 },
+              { value: 'Firefox', count: 80 },
+              { value: 'Netscape', count: 70 },
+              { value: 'Lynx', count: 60 },
+            ]
+          : BREAKDOWN_ROWS[property],
+    });
+    const devices = await findPanel('Devices');
+    await user.click(within(devices).getByRole('tab', { name: 'Browsers' }));
+
+    const chrome = markOf(await rowFor(devices, 'Browser is Chrome'));
+    const firefox = markOf(await rowFor(devices, 'Browser is Firefox'));
+    const netscape = markOf(await rowFor(devices, 'Browser is Netscape'));
+    const lynx = markOf(await rowFor(devices, 'Browser is Lynx'));
+
+    expect(chrome).not.toBe(firefox);
+    expect(netscape).toBe(lynx);
+    expect(netscape).not.toBe(chrome);
+    expect(netscape).not.toBe(firefox);
+  });
+
+  it('gives an OS row its mark, and an unknown OS the generic glyph', async () => {
+    const { user } = renderDashboard('/sites/1', {
+      breakdown: (property) =>
+        property === 'os'
+          ? [
+              { value: 'Linux', count: 90 },
+              { value: 'Android', count: 80 },
+              { value: 'Plan 9', count: 70 },
+              { value: 'Haiku', count: 60 },
+            ]
+          : BREAKDOWN_ROWS[property],
+    });
+    const devices = await findPanel('Devices');
+    await user.click(within(devices).getByRole('tab', { name: 'OS' }));
+
+    const linux = markOf(await rowFor(devices, 'OS is Linux'));
+    const android = markOf(await rowFor(devices, 'OS is Android'));
+    const plan9 = markOf(await rowFor(devices, 'OS is Plan 9'));
+    const haiku = markOf(await rowFor(devices, 'OS is Haiku'));
+
+    expect(linux).not.toBe(android);
+    expect(plan9).toBe(haiku);
+    expect(plan9).not.toBe(linux);
+    expect(plan9).not.toBe(android);
+  });
+
+  it('gives a page row no icon, on every page tab', async () => {
+    const { user } = renderDashboard('/sites/1');
+    const pages = await findPanel('Pages');
+
+    for (const label of ['Page is /', 'Page is /pricing', 'Page is /blog/hello']) {
+      expectNoIcon(await rowFor(pages, label));
+    }
+    await user.click(within(pages).getByRole('tab', { name: 'Entry' }));
+    expectNoIcon(await rowFor(pages, 'Entry page is /pricing'));
+    await user.click(within(pages).getByRole('tab', { name: 'Exit' }));
+    expectNoIcon(await rowFor(pages, 'Exit page is /pricing'));
+  });
+
+  it('gives a UTM row no icon, even when its value names a brand', async () => {
+    const { user } = renderDashboard('/sites/1', {
+      breakdown: (property) =>
+        property === 'utm_source'
+          ? [
+              { value: 'Google', count: 30 },
+              { value: 'newsletter', count: 20 },
+            ]
+          : property === 'utm_medium'
+            ? [{ value: 'github.com', count: 10 }]
+            : BREAKDOWN_ROWS[property],
+    });
+    const sources = await findPanel('Sources');
+
+    await user.click(within(sources).getByRole('tab', { name: 'UTM sources' }));
+    expectNoIcon(await rowFor(sources, 'UTM source is Google'));
+    expectNoIcon(await rowFor(sources, 'UTM source is newsletter'));
+    await user.click(within(sources).getByRole('tab', { name: 'UTM mediums' }));
+    expectNoIcon(await rowFor(sources, 'UTM medium is github.com'));
+  });
+
+  it('keeps the icon of a row whose value holds ";" and can not filter', async () => {
+    renderDashboard('/sites/1', {
+      breakdown: (property) =>
+        property === 'source'
+          ? [
+              { value: 'Google', count: 5 },
+              { value: 'a;b', count: 4 },
+            ]
+          : [],
+    });
+    const sources = await findPanel('Sources');
+    await rowFor(sources, 'Source is Google');
+
+    const plain = within(sources)
+      .getAllByRole('listitem')
+      .find((item) => item.textContent.includes('a;b'));
+    expect(plain).toBeDefined();
+    expectIcon(plain as HTMLElement);
   });
 });
 
@@ -625,7 +933,7 @@ describe('filter', () => {
     const pages = await findPanel('Pages');
     await within(pages).findByRole('button', { name: 'Add filter: Page is /' });
 
-    await user.click(within(pages).getByRole('tab', { name: 'Entry pages' }));
+    await user.click(within(pages).getByRole('tab', { name: 'Entry' }));
     await user.click(
       await within(pages).findByRole('button', { name: 'Add filter: Entry page is /pricing' }),
     );

@@ -3,13 +3,16 @@ import { useId, useRef, useState } from 'react';
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/ui/tabs';
 
-import { type Breakdown, breakdownQuery } from '../api/queries';
+import { type Breakdown, breakdownMetric, breakdownQuery } from '../api/queries';
 import type { Panel, PanelTab } from '../model/panels';
 import type { FilterParam, StatsParams } from '../model/search';
 import { type Problem, useStatsProblem } from '../model/useStatsProblem';
 import { BreakdownDialog } from './BreakdownDialog';
-import { BreakdownList } from './BreakdownList';
+import { BreakdownList, METRIC_HEADERS } from './BreakdownList';
 import { StatsProblem } from './StatsProblem';
+
+// The tab's text where the panel's name says the rest; the dialog keeps the full label
+const TAB_TEXT: Partial<Record<FilterParam, string>> = { entry_page: 'Entry', exit_page: 'Exit' };
 
 export function BreakdownPanel({
   siteId,
@@ -35,13 +38,21 @@ export function BreakdownPanel({
   const sectionRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
-  const box = 'flex min-w-0 flex-col gap-3 rounded-lg border p-4';
+  const metricId = useId();
+  const box = 'flex min-w-0 flex-col rounded-lg border bg-card px-2.5 pb-2';
+  const strip = '-mx-2.5 mb-2 flex items-start gap-4 border-b px-5';
+  const metric = (
+    <span id={metricId} className="ml-auto shrink-0 label-caps leading-10">
+      {METRIC_HEADERS[breakdownMetric(tab.property)]}
+    </span>
+  );
   const rows = (
     <TabRows
       tab={tab}
       query={query}
       problem={problem}
       periodPhrase={periodPhrase}
+      metricId={metricId}
       onFilter={onFilter}
     />
   );
@@ -67,12 +78,22 @@ export function BreakdownPanel({
   if (panel.tabs.length === 1) {
     return (
       <section ref={sectionRef} aria-labelledby={headingId} className={box}>
-        <h2 ref={headingRef} id={headingId} tabIndex={-1} className="font-medium outline-none">
-          {panel.name}
-        </h2>
+        <div className={strip}>
+          <h2
+            ref={headingRef}
+            id={headingId}
+            tabIndex={-1}
+            className="leading-10 font-medium outline-none"
+          >
+            {panel.name}
+          </h2>
+          {metric}
+        </div>
         {rows}
-        {dialog}
-        {tab.property === 'country' && <GeoCredit />}
+        <div className="mt-auto flex items-center justify-between gap-2 pt-1.5">
+          {dialog}
+          {tab.property === 'country' && <GeoCredit />}
+        </div>
       </section>
     );
   }
@@ -84,31 +105,57 @@ export function BreakdownPanel({
           const next = panel.tabs.find(({ property }) => property === value);
           if (next) setActive(next.property);
         }}
-        className="gap-3"
+        className="flex-1 gap-0"
       >
-        {/* The tabs wrap on a narrow screen rather than scroll the page sideways */}
-        <TabsList className="h-auto max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
-          {panel.tabs.map(({ property, label }) => (
-            <TabsTrigger key={property} value={property} className="flex-none">
-              {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        <div className={strip}>
+          {/* One row that scrolls inside the panel on a narrow screen, never the page. The 4 px
+              padding, cancelled by the margin, keeps a focused tab's ring inside the scroller */}
+          <TabsList
+            variant="line"
+            className="-mx-1 -my-1 h-auto min-w-0 scroll-px-1 [scrollbar-width:none] flex-nowrap justify-start gap-x-4.5 overflow-x-auto p-1 group-data-horizontal/tabs:h-auto"
+          >
+            {panel.tabs.map(({ property, label }) => (
+              <TabsTrigger
+                key={property}
+                value={property}
+                className="h-10! flex-none"
+                onFocus={(event) => {
+                  revealTab(event.currentTarget);
+                }}
+              >
+                {TAB_TEXT[property] ?? label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {metric}
+        </div>
         {panel.tabs.map(({ property }) => (
           <TabsContent key={property} value={property}>
             {property === tab.property && rows}
           </TabsContent>
         ))}
       </Tabs>
-      {dialog}
+      <div className="flex pt-1.5">{dialog}</div>
     </section>
   );
+}
+
+// Chromium's focus() leaves a partly visible tab cut by the scrolling tab list: scroll the list
+// alone, never the page, until the tab and its ring sit inside the list's padding
+function revealTab(tab: HTMLElement) {
+  const list = tab.closest<HTMLElement>('[role="tablist"]');
+  if (!list) return;
+  const pad = parseFloat(getComputedStyle(list).paddingLeft) || 0;
+  const box = list.getBoundingClientRect();
+  const { left, right } = tab.getBoundingClientRect();
+  if (left < box.left + pad) list.scrollLeft -= box.left + pad - left;
+  else if (right > box.right - pad) list.scrollLeft += right - (box.right - pad);
 }
 
 // The country database's licence (CC BY 4.0) asks for this credit wherever its data shows
 function GeoCredit() {
   return (
-    <p className="mt-auto px-2 text-xs text-muted-foreground">
+    <p className="ml-auto pr-2.5 text-[11.5px] text-muted-foreground">
       IP Geolocation by{' '}
       <a
         href="https://db-ip.com"
@@ -127,12 +174,14 @@ function TabRows({
   query,
   problem,
   periodPhrase,
+  metricId,
   onFilter,
 }: {
   tab: PanelTab;
   query: UseQueryResult<Breakdown>;
   problem: Problem | null;
   periodPhrase: string;
+  metricId: string;
   onFilter: (property: FilterParam, value: string) => void;
 }) {
   const breakdown = query.data;
@@ -153,6 +202,7 @@ function TabRows({
       property={tab.property}
       items={breakdown?.rows}
       changing={query.isPlaceholderData}
+      metricId={metricId}
       onFilter={onFilter}
     />
   );

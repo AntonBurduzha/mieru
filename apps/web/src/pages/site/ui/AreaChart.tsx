@@ -1,5 +1,5 @@
 import { AxisBottom, AxisLeft } from '@visx/axis';
-import { curveMonotoneX } from '@visx/curve';
+import { curveLinear } from '@visx/curve';
 import { useParentSize } from '@visx/responsive';
 import { scaleLinear } from '@visx/scale';
 import { AreaClosed, LinePath } from '@visx/shape';
@@ -11,9 +11,10 @@ export interface ChartPoint {
   value: number;
 }
 
-const HEIGHT = 240;
-const MARGIN = { top: 12, right: 16, bottom: 28, left: 48 };
-const TICK_LABEL = { className: 'fill-muted-foreground text-[11px] tabular-nums' };
+// A 240 px plot, the y labels in a 34 px column beside it, the x labels in a 26 px row under it
+const HEIGHT = 274;
+const MARGIN = { top: 8, right: 0, bottom: 26, left: 44 };
+const TICK_LABEL = { className: 'fill-muted-foreground font-mono text-[11px]' };
 
 export function AreaChart({
   points,
@@ -35,10 +36,16 @@ export function AreaChart({
   const last = points.length - 1;
   const xScale = scaleLinear<number>({ domain: [0, Math.max(last, 1)], range: [0, innerWidth] });
   const yMax = Math.max(1, ...points.map((p) => p.value));
-  const yScale = scaleLinear<number>({ domain: [0, yMax], range: [innerHeight, 0], nice: true });
-  const tickCount = Math.max(2, Math.min(points.length, Math.floor(innerWidth / 80)));
+  // Niced to the four ticks, so the top gridline is the top label's
+  const yScale = scaleLinear<number>({ domain: [0, yMax], range: [innerHeight, 0], nice: 4 });
+  const tickCount = Math.max(2, Math.min(points.length, Math.floor(innerWidth / 200)));
   const step = Math.max(1, Math.ceil(last / (tickCount - 1)));
-  const tickValues = points.map((_, i) => i).filter((i) => i % step === 0);
+  const tickValues = endingAt(
+    points.map((_, i) => i).filter((i) => i % step === 0),
+    last,
+    step,
+  );
+  const gridValues = yScale.ticks(4).filter((value) => value > 0);
 
   const x = (_: ChartPoint, i: number) => xScale(i);
   const y = (p: ChartPoint) => yScale(p.value);
@@ -70,7 +77,7 @@ export function AreaChart({
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
       ref={parentRef}
-      className="relative h-60 w-full rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="relative h-[274px] w-full rounded-md"
       role="group"
       aria-label={`${label} chart. Use the arrow keys to read each point.`}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
@@ -87,21 +94,31 @@ export function AreaChart({
       {innerWidth > 0 && points.length > 0 && (
         <svg width={width} height={HEIGHT} aria-hidden className="overflow-visible">
           <g transform={`translate(${String(MARGIN.left)},${String(MARGIN.top)})`}>
+            {gridValues.map((value) => (
+              <line
+                key={value}
+                x2={innerWidth}
+                y1={yScale(value)}
+                y2={yScale(value)}
+                className="stroke-grid"
+              />
+            ))}
             <AreaClosed
               data={points}
               x={x}
               y={y}
               yScale={yScale}
-              curve={curveMonotoneX}
-              className="fill-chart-1/20"
+              curve={curveLinear}
+              className="fill-chart-1/12 dark:fill-chart-1/7"
             />
             <LinePath
               data={points}
               x={x}
               y={y}
-              curve={curveMonotoneX}
+              curve={curveLinear}
               className="fill-none stroke-chart-1"
               strokeWidth={2}
+              strokeLinejoin="round"
             />
             <AxisLeft
               scale={yScale}
@@ -109,7 +126,7 @@ export function AreaChart({
               tickFormat={(value) => formatTick(Number(value))}
               hideAxisLine
               hideTicks
-              tickLabelProps={{ ...TICK_LABEL, textAnchor: 'end', dx: -4, dy: 4 }}
+              tickLabelProps={{ ...TICK_LABEL, textAnchor: 'end', dx: -10, dy: 4 }}
             />
             <AxisBottom
               top={innerHeight}
@@ -117,8 +134,13 @@ export function AreaChart({
               tickValues={tickValues}
               tickFormat={(value) => points[Number(value)]?.tick ?? ''}
               axisLineClassName="stroke-border"
-              tickLineProps={{ className: 'stroke-border' }}
-              tickLabelProps={{ ...TICK_LABEL, textAnchor: 'middle' }}
+              hideTicks
+              // The first label starts at the left edge and the last ends at the right one
+              tickLabelProps={(value) => ({
+                ...TICK_LABEL,
+                dy: 4,
+                textAnchor: value === 0 ? 'start' : value === last ? 'end' : 'middle',
+              })}
             />
             {shown !== undefined && active !== null && (
               <g className="pointer-events-none">
@@ -127,14 +149,13 @@ export function AreaChart({
                   x2={xScale(active)}
                   y1={0}
                   y2={innerHeight}
-                  className="stroke-muted-foreground"
-                  strokeDasharray="3 3"
+                  className="stroke-muted-foreground opacity-35"
                 />
                 <circle
                   cx={xScale(active)}
                   cy={yScale(shown.value)}
                   r={4}
-                  className="fill-chart-1 stroke-background"
+                  className="fill-card stroke-chart-1"
                   strokeWidth={2}
                 />
               </g>
@@ -154,14 +175,14 @@ export function AreaChart({
       {shown !== undefined && active !== null && (
         <div
           aria-hidden
-          className="pointer-events-none absolute top-0 rounded-md border bg-popover px-2 py-1 text-xs whitespace-nowrap text-popover-foreground shadow-sm"
+          className="pointer-events-none absolute top-1/2 rounded-md bg-foreground px-2.5 py-2 text-xs leading-[1.35] whitespace-nowrap text-card shadow-lg"
           style={{
             left: MARGIN.left + xScale(active),
-            transform: `translateX(${active > last / 2 ? 'calc(-100% - 8px)' : '8px'})`,
+            transform: `translate(${active > last / 2 ? 'calc(-100% - 12px)' : '12px'}, -50%)`,
           }}
         >
-          <div className="text-muted-foreground">{shown.bucket}</div>
-          <div className="font-medium tabular-nums">
+          <div className="opacity-70">{shown.bucket}</div>
+          <div className="tabular-nums">
             {label}: {formatValue(shown.value)}
           </div>
         </div>
@@ -173,4 +194,13 @@ export function AreaChart({
       </span>
     </div>
   );
+}
+
+// The last bucket always has its label; one too close before it gives way
+function endingAt(ticks: number[], last: number, step: number): number[] {
+  const before = ticks.at(-1) ?? 0;
+  if (before === last) return ticks;
+  return last - before < step / 2 && ticks.length > 1
+    ? [...ticks.slice(0, -1), last]
+    : [...ticks, last];
 }

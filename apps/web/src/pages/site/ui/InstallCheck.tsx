@@ -60,7 +60,7 @@ export function InstallCheck({ site, onDone }: { site: Site; onDone: () => void 
           aria-label="Snippet"
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
-          className="overflow-x-auto rounded-md border bg-muted p-3 font-mono text-xs whitespace-pre outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="overflow-x-auto rounded-md border bg-muted p-3 font-mono text-xs whitespace-pre"
         >
           {site.snippet}
         </pre>

@@ -10,8 +10,8 @@ export function SettingsPage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const logout = useLogout();
   return (
-    <div className="flex max-w-xl flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Settings</h1>
+    <div className="flex max-w-xl flex-col gap-6 pt-4">
+      <h1 className="text-2xl font-semibold tracking-[-0.02em]">Settings</h1>
       <section aria-labelledby="account" className="flex flex-col gap-2">
         <h2 id="account" className="text-lg font-medium">
           Account

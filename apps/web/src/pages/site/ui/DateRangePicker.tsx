@@ -49,7 +49,7 @@ export function DateRangePicker({
         <PopoverAnchor asChild>
           <DropdownMenuTrigger asChild>
             <Button ref={button} variant="outline" className="min-w-0">
-              <CalendarIcon aria-hidden />
+              <CalendarIcon aria-hidden className="text-muted-foreground" />
               <span className="truncate">{periodLabel(value)}</span>
               <ChevronDownIcon aria-hidden className="text-muted-foreground" />
             </Button>

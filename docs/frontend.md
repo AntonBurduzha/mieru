@@ -14,6 +14,7 @@ A React single-page app built with Vite, served as static files by Caddy on the 
 | API client | `openapi-typescript` + `openapi-fetch` | Types come from the backend's real schema, and CI fails when they drift |
 | UI | shadcn/ui on Radix, Tailwind v4 | Accessible primitives, components owned in the repo, theming by CSS variables |
 | Chart | visx (`@visx/shape`, `scale`, `axis`, `curve`, `responsive`) | About 30 KB gzipped against Recharts' 100 KB, and SVG that the CSS tokens theme. Canvas libraries (uPlot, Chart.js) are out of reach of the tokens and of a screen reader. Cost: the axes, tooltip and keyboard reading are the app's own code |
+| Icons | `lucide-react` for the interface, svg-logos (CC0, through `@iconify-json/logos`) for brand logos, `simple-icons` (CC0) for the three brands svg-logos lacks, `flag-icons` (MIT) for flags | All ship in the build, tree-shaken or as files, so nothing is fetched from another origin. svg-logos draws each brand in its own colours, where `simple-icons` has one colour a mark. Cost: the brands with no square logo (Yahoo, Yandex, Samsung Internet, Yandex Browser, ChromeOS) get a generic glyph |
 | Forms | React Hook Form + Zod | shadcn's form fields are built for it |
 | Lint and format | oxlint (type-aware through `oxlint-tsgolint`), oxfmt, Steiger, knip | See [conventions.md](conventions.md), "Code style". The TanStack plugins run as alpha JS plugins without type information, so Query's `no-void-query-fn` doesn't run. ESLint stays in the lockfile as their peer |
 
@@ -32,9 +33,9 @@ Each target is checked in CI or before launch.
 
 A budget may go down. It goes up only through a reviewed change to this doc.
 
-**Last measured.** `pnpm --dir apps/web size` counts the entry chunk, the route's lazy chunks and those of its layouts, and their static imports, gzipped at level 9: `/login` 141.8 KB, `/sites/$siteId` 203.6 KB, CSS 10.2 KB.
+**Last measured.** `pnpm --dir apps/web size` counts the entry chunk, the route's lazy chunks and those of its layouts, and their static imports, gzipped at level 9: `/login` 143.5 KB, `/sites/$siteId` 215.7 KB, CSS 10.5 KB (T37).
 - Most of the login page is React, the router and the query client, plus the dashboard's search schema, which the router keeps in the entry chunk with the route tree. Schemas use `zod/mini`, because the full `zod` adds about 18 KB.
-- The dashboard's own chunk, visx included, is about 29 KB.
+- The dashboard's own chunk is about 43 KB: visx, the URL maps of the logos and flags (about 3 KB) and the three `simple-icons` marks. The 28 logos (about 99 KB raw; Safari's 35 KB) and the 278 flags are separate SVG files, never in a chunk.
 - Not first-load JS, so no budget row: `/sites/new` (its own 1.4 KB chunk), the custom range's calendar (about 22 KB, loaded when its popover opens) and the Faro SDK (`faro-start-*.js`, about 41 KB, loaded after the first render).
 - Lighthouse, desktop preset on a Mac, median of three runs: LCP and FCP 0.25 s on every page, TBT 0 ms, CLS 0 (the dashboard 0.01). The preset simulates a fast network and CPU, so this says the budgets hold with room; Faro measures what real users see.
 
@@ -196,18 +197,18 @@ Feature-Sliced Design 2.1, pages first: code stays in its page until a second pa
 
 | Layer | Holds |
 |---|---|
-| `app/` | `main.tsx`, `router.tsx`, `styles.css`, the generated `routeTree.gen.ts`, `routes/` (every route file) and `layout/` (`AppShell`, `AccountMenu`, `AuthLayout`, `Toaster`, `ErrorState`) |
+| `app/` | `main.tsx`, `router.tsx`, `styles.css`, the generated `routeTree.gen.ts`, `routes/` (every route file), `fonts/` (Geist), `icons/` (the favicon's PNG fallbacks) and `layout/` (`AppShell`, `AccountMenu`, `AuthLayout`, `Footer`, `Logo`, `SitesMenu`, `Toaster`, `ErrorState`) |
 | `pages/` | One slice per page: `login` (`LoginForm`, `safeRedirect`, `useLogin`), `register`, `verify-email`, `sites` (`SitesList`, `siteVisitorsQuery`), `new-site` (`AddSiteForm`, `useCreateSite`), `settings`, and `site`: the dashboard, the install guide (`InstallCheck`, `verifyQuery`) and `SitePage`, which picks one of them |
 | `features/` | `logout` (`useLogout`, for the account menu and the settings page) and `theme` (`ThemeToggle`, `useTheme`) |
 | `entities/` | `session` (`meQuery`, `UnverifiedBanner`) and `site` (`Site`, `sitesQuery`, `siteQuery`) |
-| `shared/` | `ui` (the shadcn components, `FormField`, `NotFound`), `api` (the client, `ApiError`, `data`, the generated `schema.d.ts`) and `lib` (`cn`, `format`, `formErrors`, `queryClient`, `useDocumentTitle`, `useFocusHeadingOnNavigation`, Faro) |
+| `shared/` | `ui` (the shadcn components, `FormField`, `NotFound`, `ShellSlot`), `api` (the client, `ApiError`, `data`, the generated `schema.d.ts`) and `lib` (`cn`, `format`, `formErrors`, `queryClient`, `useDocumentTitle`, `useFocusHeadingOnNavigation`, Faro) |
 | `test/` | The Vitest helpers, outside the layers |
 
 `shared/ui` holds the shadcn components, added with the shadcn CLI (`components.json` points it there) and owned by the repo. They are edited only to change the design system, never for one feature, and keep the exports the app doesn't use yet. Import them file by file (`@/shared/ui/button`).
 
-**Design tokens.** Colours, radii and chart colours are CSS variables in `src/app/styles.css`, with light and dark values (Tailwind v4 `@theme`). Components use the tokens, never raw colours. The values, the fonts and the rules are in "Visual design" below. Numbers use `tabular-nums`, so digits don't shift as values update.
+**Design tokens.** Colours, radii and chart colours are CSS variables in `src/app/styles.css`, with light and dark values (Tailwind v4 `@theme`). Components use the tokens, never raw colours; a brand's colours live in its logo file, or come from the `simple-icons` data (`hex`) for the three marks drawn inline. The small caps label is the `label-caps` utility there. The values, the fonts and the rules are in "Visual design" below. Numbers use `tabular-nums`, so digits don't shift as values update.
 
-**Formatting** (`src/shared/lib/format.ts`, all through `Intl`): compact numbers (`12.3k`) with the exact value in the tooltip, percentages, durations (`2m 31s`) and country names through `Intl.DisplayNames`. Flags, browser, OS and source icons are the app's own SVGs ("Visual design", "Icons"). The app never loads images from outside: Mieru never fetches URLs that users supply.
+**Formatting** (`src/shared/lib/format.ts`, all through `Intl`): compact numbers (`12.3k`) with the exact value in the tooltip, percentages, durations (`2m 31s`) and country names through `Intl.DisplayNames`. `flagCode` turns the API's country code into the name of its flag file. Flags, browser, OS and source icons ship in the build ("Visual design", "Icons"). The app never loads images from outside: Mieru never fetches URLs that users supply.
 
 ## Visual design
 
@@ -236,10 +237,11 @@ The tokens keep shadcn's names, so the components need no renaming. shadcn's `--
 | `--live` | `#1f9d5a` | `#4cc38a` | The realtime dot |
 | `--chart-1`, `--chart-2` | `--primary`, `--muted-foreground` | the same | The period (area at 12% in light, 7% in dark), the previous period (dashed) |
 
-- Amber is rare: one primary button a screen, the selected metric, the chart series, the logo's dot. Text in amber on a light ground uses `--primary-text`.
+- Amber is rare: one primary button a screen, the selected metric, the chart series, the logo's dot, the calendar's selected day, and links ("Create one", "Cancel"). Text in amber on a light ground uses `--primary-text`. A link inside a sentence is underlined too, since its colour is close to the text around it (WCAG 1.4.1); a link standing alone ("Cancel") is not.
 - A change shows an arrow for its direction and a colour for good or bad: bounce rate down 3 pts is a down arrow in `--up`. The arrow keeps it readable without colour.
 - Live is green, and waiting ("Waiting for the first event") is grey: amber means primary, never a warning.
 - Every pair passes WCAG AA in both themes, the 11 px labels included.
+- shadcn's other names map onto the palette in `@theme inline`: `card-foreground`, `popover-foreground`, `accent-foreground` and `secondary-foreground` are `--foreground`, `muted` and `secondary` are `--accent`, and `--destructive` is `--down`. There is no warning colour: a notice, such as "Verify your email", sits on `--accent`.
 
 ### Type
 
@@ -247,45 +249,52 @@ Geist for the interface, Geist Mono for numbers, paths, axis labels and deltas. 
 
 | Role | Style |
 |---|---|
-| Label (stat names, column heads, "Filters") | 11 px, 500, uppercase, letter-spacing 0.06em, `--muted-foreground` |
-| Small (footer, hints, legend) | 12 to 13 px |
+| Label (stat names, column heads, "Filters"), `label-caps` | 11 px, 500, uppercase, letter-spacing 0.06em, `--muted-foreground` |
+| Small (footer, hints, legend, field labels at 13 px, 500) | 12 to 13 px |
 | Body, rows, controls | 14 px, line height 1.4 |
-| Page heading (the domain, form titles) | 16 to 20 px, 600 |
+| The domain in the header | 15 px, 600, letter-spacing -0.01em |
+| Page heading (form titles, "Sites") | 24 px, 600, letter-spacing -0.02em |
 | Stat value | 28 px, 600, letter-spacing -0.02em |
 
 ### Shape and space
 
-- Radius: 4 px for controls, chips, rows and the focus ring; 6 px for panels and cards; 3 px for bars; 2 px for flags.
+- Radius: 4 px for controls, chips, rows and the focus ring; 6 px for panels, cards, popovers and menus; 3 px for bars; 2 px for flags.
+- The focus ring is a 2 px `--ring` outline, 2 px outside the element; a text field draws it over its own border instead (offset -1 px, the border hidden), and a stat card, flush against its panel's clipping edges, inside itself (offset -2 px). It shows at once: no transition animates the outline.
 - 1 px hairlines in `--border`; no shadows, except on popovers and the tooltip.
-- A 4 px spacing grid. The content is at most 1280 px wide, with 24 px side padding (12 px under 640 px).
-- Controls and breakdown rows are 32 px tall, tabs 40 px.
+- A 4 px spacing grid. The shell's rows are at most 1296 px wide, with 32 px side padding from 1024 px up (24 px from 640 px, 12 px below): 1216 px of content at 1280 px, 1232 px from 1296 px up.
+- Controls and breakdown rows are 32 px tall (a 26 px icon button beside the domain), form fields 38 px, a form's primary button 40 px, the header at least 56 px.
+- Tabs are 40 px tall and 18 px apart, the label in `--muted-foreground`, the selected one in `--foreground` with a 2 px `--foreground` underline. A tab's text is short where the panel's name says the rest (Pages, Entry, Exit); the "Show more" dialog keeps the full name ("Entry pages").
 
 ### Pieces
 
-- **Header:** the logo, a `/`, `SiteSwitcher` and `RealtimeBadge` on the left; `DateRangePicker` and `ThemeToggle` on the right. It wraps at phone width.
-- **Stat cards** share one panel with the chart. Each has its label above, and the value with its delta beside it on one baseline; the delta drops below when the card is narrow. The selected card has a 2 px `--primary` underline and a `--foreground` label. Under 640 px the cards go two a row, the first across both.
-- **Chart:** the period as a `--primary` line over a faint area, the previous period as a dashed `--muted-foreground` line, gridlines in `--grid`, axis labels in Geist Mono. The tooltip is dark in both themes and sits clear of the line.
-- **Breakdown rows:** the 16 px icon, the name (cut with an ellipsis), a `--tint` bar behind the row sized against the largest value, and the count on the right in Geist Mono.
-- **Forms** (login, register, password reset, add site): a centred column 360 to 400 px wide, its heading and subheading centred above it; labels and fields stay left-aligned, the primary button spans the column, and secondary links sit centred below it. In-app forms keep the app header above.
-- **Footer** on every page: a hairline above, `© <year> Mieru` with links to the pages that exist (Docs, Privacy, Terms, Contact once they do), in `--muted-foreground`. The dashboard adds "Times in <site timezone>" on the right. On a short page it stays at the bottom of the window.
+- **Header:** one header on every logged-in page, on `--card`. The logo on the left and, on the right, `ThemeToggle` (a 32 px bordered button with a half-filled circle, opening the Light / Dark / System menu) and the account menu (a 32 px icon button). The dashboard adds, through `ShellSlot`, a `/` (hidden under 640 px), the domain as the `<h1>` with `SiteSwitcher`'s chevron, and `RealtimeBadge` after the logo, and `DateRangePicker` before the theme toggle. The other pages but the sites list, the install guide included, show, after the logo, a `/` and "All sites" with a chevron (15 px, 600): a menu of the user's sites and "All sites" (`SitesMenu`, in the shell, which leaves when a page fills `header-start`, as the dashboard does); they keep their own `<h1>` in the page. A page with nothing of its own on the right shows the user's email there as muted 13 px text from 640 px up. The two groups sit at the ends of one line and start a line each when they wrap at phone width.
+- **Stat cards** share one panel with the chart, as many to a row as fit at 136 px or more, divided by hairlines. Each has its label above, and the value (28 px) with its delta beside it on one baseline; the delta drops below when the card is narrow, and waits for comparison (D8); a card is 110 px tall, so the delta's line is kept free until then. The selected card has a 2 px `--primary` underline and a `--foreground` label. Under 640 px the cards go two a row, the first across both.
+- **Chart:** below the cards in the same panel, under a 13 px `--muted-foreground` heading ("Unique visitors per day", or "per hour") with "Show as table" (a 26 px bordered button) at its right. The period as a 2 px `--primary` line of straight segments over an area at 12% (7% in dark), the previous period as a dashed `--muted-foreground` line, gridlines in `--grid` at each y label (the top one included), the baseline in `--border`, axis labels in 11 px Geist Mono: the y labels in a 34 px column, the x labels in a 26 px row, the first at the left edge and the last at the right one. The hovered bucket has a faint vertical line and a ringed dot. The tooltip inverts the theme (`--foreground` ground, `--card` text, dark on the light theme and light on the dark one) and sits clear of the line.
+- **Breakdown panels** go two a row while each can be 520 px wide, else one. A panel's top strip, over a hairline, holds its tabs (or the Countries `<h2>`) and, at the right, the metric's label ("Visitors", or "Visits" for entry and exit pages); the tabs stay on one row, which scrolls sideways inside the panel when it is too narrow (no scrollbar shown; a focused tab scrolls into view, its ring inside the row's 4 px padding). A tab panel shows the focus ring when it takes focus. "Show more" sits at the bottom left, a muted 13 px ghost button with a chevron; the DB-IP credit at the bottom right.
+- **Breakdown rows:** 32 px rows with no gap, each with the 16 px icon, the name (cut with an ellipsis; pages in 13 px Geist Mono), a `--tint` bar behind the row (3 px in from its top and bottom, radius 3 px) sized against the largest value, and the compact count on the right in Geist Mono. A hovered row takes `--accent`. A direct visit reads "Direct / None", while its filter and the API keep `Direct`.
+- **Filters:** the "Filters" label, then a 28 px chip per filter on `--card` with its × button: the property and operator ("Country is") in `--muted-foreground`, the value ("Germany") in `--foreground` at 500.
+- **Realtime badge:** a 26 px bordered chip: a 7 px `--live` dot in a faint `--live` ring, the count in Geist Mono and `--foreground`, then "current visitors" in 12.5 px `--muted-foreground`.
+- **Forms** (login, register, verify email, password reset, add site): a centred column 360 to 400 px wide, its heading and subheading centred above it; labels and fields stay left-aligned, a 13 px label 6 px above its field (line height 1.4, like the body), a hint under a field in 12.5 px `--muted-foreground`, the primary button (40 px) spans the column, and secondary links (13 px, `--primary-text`) sit centred below it. The logged-out pages sit on `--card`, with the large logo above the heading and the footer at the bottom; login ends with a note that signing in sets a first-party session cookie and visitors get none. In-app forms keep the app header above and sit in a bordered `--card` panel (24 px padding), centred between the header and the footer, with "Cancel" below it.
+- **Footer** on every page: a hairline above, the 16 px mark and `© <year> Mieru` in 12.5 px `--muted-foreground`; no links until the pages exist (Docs, Privacy, Terms, Contact come with the landing page). The dashboard adds "Times in <site timezone>" in Geist Mono on the right, through `ShellSlot`, below the © line at phone width. On a short page it stays at the bottom of the window.
 
 ### Logo
 
-A viewfinder mark (four corner brackets in `--foreground` around a `--primary` dot) beside the wordmark "mieru" in Geist Mono 600. The mark alone is the favicon (SVG, with PNG fallbacks) and reads at 16 px.
+A viewfinder mark (four corner brackets in `--foreground` around a `--primary` dot) beside the wordmark "mieru" in Geist Mono 600, letter-spacing -0.02em: a 20 px mark with a 15 px wordmark in the header, 28 px with 19 px above the auth forms, and the 16 px mark alone before the footer's `© <year> Mieru`. The mark alone is the favicon and reads at 16 px: the SVG follows the browser's light or dark scheme, and the PNG fallbacks (32 px, and the 180 px Apple touch icon) are the mark on a dark tile.
 
 ### Icons
 
 - **Interface:** `lucide-react` stroke icons, at 16 px.
-- **Sources:** a bundled set of SVG marks for the common referrers (search engines, social networks, forums and code hosts), matched by domain; any other source gets a neutral globe and "Direct / None" a link glyph. Nothing is fetched, so the set grows by a code change.
-- **Browsers and OS:** a bundled SVG for each common one, a generic glyph for the rest.
-- **Countries:** SVG flags 16 × 12 px, loaded by country code when shown; `ZZ` (unknown) gets a neutral glyph.
-- They are decorative next to their names (`aria-hidden`), and they load with the breakdown's chunk, never on first paint.
+- **Brand logos** are svg-logos' coloured logos (CC0, from `@iconify-json/logos` 1.2.21): 28 files in `pages/site/ui/icons/`, each one icon's body in its own viewBox, with the licence in `NOTICE.txt`. Each is its own hashed asset (imported with `?url&no-inline`, so never in a chunk or a data URL), an `<img>` the browser fetches only when its row renders. The three brands svg-logos lacks (Baidu, Ecosia, Wikipedia) are `simple-icons` marks, imported one by one and drawn inline in their `hex`. A black logo (Apple, GitHub, Instagram, OpenAI, TikTok, X, Wikipedia) is inverted on the dark theme (`dark:invert`), so it reads there with no tile or ring. `pages/site/lib/icons.ts` maps a value to its logo, `pages/site/ui/icons/marks.ts` holds the logo URLs and the three marks, and `BreakdownIcon` draws them.
+- **Sources:** the writer's names (Google, Bing, DuckDuckGo, Baidu, Ecosia, Brave Search, Facebook, Instagram, X, LinkedIn, Reddit, Hacker News, YouTube, GitHub, Pinterest, TikTok, Telegram, ChatGPT with OpenAI's logo, Perplexity, Wikipedia), and a bare host by its domain or any subdomain of it (`gist.github.com` is GitHub, `t.co` is X, `notgithub.com` is not). "Direct / None" gets a link glyph, and any other source a globe, Yahoo and Yandex too (svg-logos has only their wordmarks). Nothing is fetched, so the set grows by a code change.
+- **Browsers and OS:** Chrome, Edge, Firefox, Safari, Opera, Vivaldi, Facebook and Instagram; Windows, macOS and iOS (Apple's logo), Android and Linux (Tux). The rest, Samsung Internet, Yandex Browser and ChromeOS among them, get a generic glyph (a window, a monitor).
+- **Countries:** `flag-icons` (MIT) 4:3 SVG flags at 16 × 12 px with radius 2 px and a faint inner outline. Each is its own hashed asset file (imported with `?url&no-inline`, so Vite never inlines one as a data URL), and the browser fetches it only when its row renders. `ZZ` (unknown), or a code with no flag, gets a blank `--border` flag.
+- The generic glyphs are `lucide-react` icons in `--muted-foreground`. Every icon is decorative next to its name (`aria-hidden`), and the URLs of the logos and flags load with the dashboard's chunk, never on the login page.
 
 ## The dashboard
 
 ```text
 ┌────────────────────────────────────────────────────────────┐
-│ example.com ▾   ● 7 current visitors  [ Last 30 days ▾ ] ◐ │
+│ mieru / example.com ▾ ● 7 current visitors [30 days ▾] ◐ ☺ │
 ├────────────────────────────────────────────────────────────┤
 │ Filters: [ Source is Google × ] [ Country is Germany × ]   │
 ├────────────────────────────────────────────────────────────┤
@@ -304,13 +313,13 @@ A viewfinder mark (four corner brackets in `--foreground` around a `--primary` d
 
 | Component | Behaviour |
 |---|---|
-| `DashboardHeader` | The domain as the `<h1>`, `SiteSwitcher` (the user's sites, the current one marked, and "All sites"), `RealtimeBadge`, `DateRangePicker` |
+| `DashboardHeader` | The dashboard's part of the app header, put there through `ShellSlot` (`header-start`, `header-end`): the domain as the `<h1>`, `SiteSwitcher` (the user's sites, the current one marked, and "All sites"), `RealtimeBadge`, `DateRangePicker`. The page body has no header row of its own |
 | `DateRangePicker` | Presets (Today, Yesterday, Last 7 days, Last 30 days, This month, Last 12 months) and "Custom range…": shadcn's Calendar (react-day-picker) in a popover, a lazy chunk loaded on open, since few users need it (native date inputs can't show a range). No day after the site's today; Apply writes `period=custom&from&to`, at most 366 days |
-| `RealtimeBadge` | "7 current visitors" ("1 current visitor"), polled every 30 s, updated silently (no live region). A skeleton while it loads; a failed first load shows nothing, a failed poll keeps the last number |
-| `FilterBar` | One chip per filter ("Source is Google"); its × button ("Remove filter: Source is Google") removes the URL param |
-| `StatCards` | Five toggle buttons (`aria-pressed`) that set `metric`. Compact counts, the exact value in `title` |
+| `RealtimeBadge` | A chip: "7 current visitors" ("1 current visitor"), polled every 30 s, updated silently (no live region). A skeleton while it loads; a failed first load shows nothing, a failed poll keeps the last number |
+| `FilterBar` | After the "Filters" label (which names the list), one chip per filter ("Source is Google"); its × button ("Remove filter: Source is Google") removes the URL param |
+| `StatCards` | Five toggle buttons (`aria-pressed`) that set `metric`, in one panel with `VisitorsChart`. Compact counts, the exact value in `title` |
 | `VisitorsChart` | A visx area chart of `metric` in `--chart-1`, no animation. Hover, or the arrow keys once focused, shows a bucket's exact value in a tooltip a screen reader hears too. "Show as table" (`aria-pressed`, local state) swaps in a table of the same points. Day buckets labelled by day and month, hour buckets by the API's local hour (`03:00`, or `Nov 3, 03:00` across two days), never the browser's zone. Switching sites remounts the dashboard, so one site's numbers never show under another's name |
-| `BreakdownPanel` | Sources (with UTM tabs), Pages (entry, exit), Countries (one tab, so an `<h2>` and no tablist, with the DB-IP credit), Devices (browsers, OS). The visible tab's top 10 as rows: a button ("Add filter: Source is Google") over a bar sized against the largest count, the compact count beside it. A click adds the filter. A value holding `;` is plain text, since `filters` can't carry it. "Show more" when the tab has over 10 values |
+| `BreakdownPanel` | Sources (with UTM tabs), Pages (entry, exit), Countries (one tab, so an `<h2>` and no tablist, with the DB-IP credit), Devices (browsers, OS). The visible tab's top 10 as rows: a button ("Add filter: Source is Google") with the row's icon (`BreakdownIcon`), over a bar sized against the largest count, the compact count beside it, described by the count and the strip's metric label (the column's name, such as "Source", is there for a screen reader only). A click adds the filter. A value holding `;` is plain text, since `filters` can't carry it. "Show more" when the tab has over 10 values |
 | `BreakdownDialog` | "Show more"'s dialog, titled by the tab: 100 rows a page, "Load more" while there is a next page. A row adds its filter and closes it; focus goes to the panel's active tab (or the Countries heading), since "Show more" can vanish under the filter. Escape returns focus to "Show more" |
 | `InstallCheck` | Replaces the dashboard on a site without events: the domain as `<h1>`, the `<h2>` "Install the snippet", the API's snippet as text in a `<pre>` (a named, focusable region, since it scrolls sideways at 320 px) and "Copy snippet" with a toast either way. A `role="status"` line goes from "Waiting for the first event…" to "Installed" with "Open the dashboard". After 10 minutes it stops and offers "Check again", which asks at once and waits 10 more |
 | `AddSiteForm` | "Domain": the client checks only non-empty and at most 253 characters; the server's `clean_domain` does the rest. "Timezone": a native `<select>` of `Intl.supportedValuesOf('timeZone')` plus `UTC`, preset to the browser's zone (Chromium's legacy names like `Europe/Kiev` are fine: the server's `zoneinfo` knows them). `invalid_domain` (422) and `conflict` (409) show under Domain, other errors at the top. Success toasts and opens the site's page |

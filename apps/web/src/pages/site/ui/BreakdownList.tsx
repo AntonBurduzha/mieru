@@ -1,45 +1,63 @@
 import { useId } from 'react';
 
 import { cn } from '@/shared/lib/cn';
-import { flagEmoji, formatCompact, formatNumber } from '@/shared/lib/format';
+import { formatCompact, formatNumber } from '@/shared/lib/format';
 import { Skeleton } from '@/shared/ui/skeleton';
 
 import { breakdownMetric, type BreakdownItem } from '../api/queries';
-import { displayValue, FILTER_LABELS, filterLabel } from '../lib/labels';
+import { displayValue, FILTER_LABELS } from '../lib/labels';
 import type { FilterParam } from '../model/search';
+import { BreakdownIcon } from './BreakdownIcon';
 
-const METRIC_HEADERS = { visitors: 'Visitors', visits: 'Visits' } as const;
+export const METRIC_HEADERS = { visitors: 'Visitors', visits: 'Visits' } as const;
 const SKELETON_ROWS = 5;
+const PATHS: readonly FilterParam[] = ['page', 'entry_page', 'exit_page'];
 
+// The row's own text: a direct visit reads "Direct / None", while its filter keeps `Direct`
+function rowText(property: FilterParam, value: string): string {
+  return property === 'source' && value === 'Direct'
+    ? 'Direct / None'
+    : displayValue(property, value);
+}
+
+// `metricId` names the metric's label when the panel shows it in its tab strip; without it the
+// list shows its own column headers
 export function BreakdownList({
   property,
   items,
   changing = false,
+  metricId,
   onFilter,
 }: {
   property: FilterParam;
   items: BreakdownItem[] | undefined;
   changing?: boolean;
+  metricId?: string;
   onFilter: (property: FilterParam, value: string) => void;
 }) {
-  const metricId = useId();
+  const ownMetricId = useId();
   const largest = Math.max(0, ...(items?.map(({ count }) => count) ?? []));
 
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex justify-between gap-3 px-2 text-xs font-medium text-muted-foreground">
-        <span>{FILTER_LABELS[property]}</span>
-        <span id={metricId}>{METRIC_HEADERS[breakdownMetric(property)]}</span>
-      </div>
+    <div className="flex flex-col">
+      {metricId === undefined ? (
+        <div className="flex justify-between gap-3 px-2.5 pb-1 label-caps">
+          <span>{FILTER_LABELS[property]}</span>
+          <span id={ownMetricId}>{METRIC_HEADERS[breakdownMetric(property)]}</span>
+        </div>
+      ) : (
+        // The strip above shows the tab and the metric; a screen reader also hears the column
+        <span className="sr-only">{FILTER_LABELS[property]}</span>
+      )}
       {items === undefined ? (
         <div className="flex flex-col gap-1" aria-busy="true">
           {Array.from({ length: SKELETON_ROWS }, (_row, index) => (
-            <Skeleton key={index} className="h-8 w-full" />
+            <Skeleton key={index} className="h-7 w-full" />
           ))}
         </div>
       ) : (
         <ul
-          className={cn('flex flex-col gap-1 transition-opacity', changing && 'opacity-60')}
+          className={cn('flex flex-col transition-opacity', changing && 'opacity-60')}
           aria-busy={changing}
         >
           {items.map((item) => (
@@ -48,7 +66,7 @@ export function BreakdownList({
               property={property}
               item={item}
               largest={largest}
-              metricId={metricId}
+              metricId={metricId ?? ownMetricId}
               onFilter={onFilter}
             />
           ))}
@@ -73,29 +91,25 @@ function Row({
   onFilter: (property: FilterParam, value: string) => void;
 }) {
   const countId = useId();
-  const isCountry = property === 'country';
-  const shown = displayValue(property, item.value);
-  const flag = isCountry ? flagEmoji(item.value) : '';
+  const shown = rowText(property, item.value);
   const width = largest > 0 ? (item.count / largest) * 100 : 0;
-  const box = 'relative flex h-8 min-w-0 flex-1 items-center rounded-md px-2 text-left text-sm';
+  const box = 'relative flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2.5 text-left';
   const content = (
     <>
-      <span
-        className="absolute inset-y-0 left-0 rounded-md bg-chart-1/15"
-        style={{ width: `${String(width)}%` }}
-        aria-hidden
-      />
-      {flag !== '' && (
-        <span className="relative mr-2 shrink-0" aria-hidden>
-          {flag}
-        </span>
-      )}
-      <span className="relative truncate">{shown}</span>
+      <BreakdownIcon property={property} value={item.value} />
+      <span className={cn('truncate', PATHS.includes(property) && 'font-mono text-[13px]')}>
+        {shown}
+      </span>
     </>
   );
 
   return (
-    <li className="flex items-center gap-3">
+    <li className="relative flex h-8 items-center gap-2 rounded-md hover:bg-accent">
+      <span
+        className="absolute inset-y-0.75 left-0 rounded-sm bg-tint"
+        style={{ width: `${String(width)}%` }}
+        aria-hidden
+      />
       {/* The API's `filters` has no escape for ";": such a value shows, but can't filter */}
       {item.value.includes(';') ? (
         <div className={box} title={`Can't filter by a value with ";"`}>
@@ -104,15 +118,12 @@ function Row({
       ) : (
         <button
           type="button"
-          aria-label={`Add filter: ${filterLabel(property, item.value)}`}
+          aria-label={`Add filter: ${FILTER_LABELS[property]} is ${shown}`}
           aria-describedby={`${countId} ${metricId}`}
           onClick={() => {
             onFilter(property, item.value);
           }}
-          className={cn(
-            box,
-            'outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50',
-          )}
+          className={box}
         >
           {content}
         </button>
@@ -120,7 +131,7 @@ function Row({
       <span
         id={countId}
         title={formatNumber(item.count)}
-        className="shrink-0 pr-2 text-sm tabular-nums"
+        className="relative shrink-0 pr-2.5 font-mono text-sm tabular-nums"
       >
         {formatCompact(item.count)}
       </span>

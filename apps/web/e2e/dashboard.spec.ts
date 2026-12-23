@@ -204,8 +204,10 @@ async function expectPanelRows(
   const rows = panel(page, name).getByRole('button', { name: /^Add filter: / });
   await expect(rows).toHaveCount(results.length);
   for (const [index, row] of results.entries()) {
+    // A direct visit's row reads "Direct / None"; the API's value stays `Direct`
+    const shown = String(row[property]);
     await expect(rows.nth(index)).toHaveAccessibleName(
-      `Add filter: ${label} is ${String(row[property])}`,
+      `Add filter: ${label} is ${property === 'source' && shown === 'Direct' ? 'Direct / None' : shown}`,
     );
     await expect(rows.nth(index)).toHaveAccessibleDescription(holding(Number(row.visitors)));
   }
@@ -302,12 +304,35 @@ for (const theme of ['light', 'dark'] as const) {
     await expectRealtime(page, siteId);
     await checkPage(page, theme);
 
-    // At 320 px the page doesn't scroll sideways, and the Sources tabs wrap inside it
+    // At 320 px the page doesn't scroll sideways, and the Sources tabs stay on one row that
+    // scrolls inside the panel: each tab, reached by the keyboard either way, comes fully into
+    // the tab list's own box, not merely the viewport
     await expectNoSidewaysScroll(page, 320);
     await expect(campaigns).toBeVisible();
-    for (const tab of await sources.getByRole('tab').all()) {
+    const tabs = await sources.getByRole('tab').all();
+    const tops = await Promise.all(tabs.map(async (tab) => (await tab.boundingBox())?.y));
+    expect(new Set(tops).size).toBe(1);
+    const tabList = sources.getByRole('tablist');
+    const expectInList = async (tab: Locator) => {
+      await expect(tab).toBeFocused();
       await expectInside(tab, 320);
+      const list = await tabList.boundingBox();
+      const box = await tab.boundingBox();
+      if (!list || !box) throw new Error('the tab or its list has no box');
+      expect(box.x).toBeGreaterThanOrEqual(list.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(list.x + list.width);
+    };
+    await campaigns.focus();
+    await page.keyboard.press('Home');
+    for (const [index, tab] of tabs.entries()) {
+      if (index > 0) await page.keyboard.press('ArrowRight');
+      await expectInList(tab);
     }
+    for (const tab of tabs.toReversed().slice(1)) {
+      await page.keyboard.press('ArrowLeft');
+      await expectInList(tab);
+    }
+    await expectNoSidewaysScroll(page, 320);
   });
 }
 
