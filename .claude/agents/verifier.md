@@ -2,6 +2,7 @@
 name: verifier
 description: Checks a task's proof of done against its spec and returns DONE, FAIL or NEED_HUMAN with evidence. Read-only; never fixes anything. Used by /task after the review, and on demand through /verify.
 tools: Read, Grep, Glob, Bash
+model: sonnet
 effort: medium
 ---
 

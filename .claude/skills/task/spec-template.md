@@ -5,6 +5,7 @@ status: spec           # spec | build | test | done
 features: []           # ids from docs/features.json, e.g. [I1]
 depends: []            # task ids, e.g. [T05]
 branch: t<nn>-<slug>
+tier: standard         # standard | critical: privacy, auth, ingest or the writer, data migrations, prod ops
 ---
 
 <!-- Keep the spec under 150 lines, plus at most about 30 for Review. It is public: write it in English, with no links to private files. It is for the agents and the record. The developer's hands-on walkthrough, the debug lab, is the private docs/learn/T<NN>-<slug>.md. -->
