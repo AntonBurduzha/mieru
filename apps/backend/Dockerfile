@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:24-slim AS tracker
+FROM node:26-slim AS tracker
 RUN npm install --global pnpm@12.11.2
 WORKDIR /repo/apps/tracker
 COPY apps/tracker/package.json apps/tracker/pnpm-lock.yaml ./
