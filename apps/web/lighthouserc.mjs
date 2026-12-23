@@ -1,22 +1,22 @@
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import process from 'node:process'
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
 
-const BASE = 'http://localhost:3000'
-const LHCI_DIR = path.join(import.meta.dirname, '.lighthouseci')
+const BASE = 'http://localhost:3000';
+const LHCI_DIR = path.join(import.meta.dirname, '.lighthouseci');
 
 function pages() {
   if (process.env.LIGHTHOUSE_PAGES !== 'app') {
-    return { url: [`${BASE}/login`, `${BASE}/register`], extraHeaders: undefined }
+    return { url: [`${BASE}/login`, `${BASE}/register`], extraHeaders: undefined };
   }
-  const stand = JSON.parse(readFileSync(path.join(LHCI_DIR, 'stand.json'), 'utf8'))
+  const stand = JSON.parse(readFileSync(path.join(LHCI_DIR, 'stand.json'), 'utf8'));
   return {
     url: [`${BASE}/sites`, `${BASE}/sites/new`, `${BASE}/sites/${String(stand.siteId)}`],
     extraHeaders: JSON.stringify({ Cookie: stand.cookie }),
-  }
+  };
 }
 
-const { url, extraHeaders } = pages()
+const { url, extraHeaders } = pages();
 
 export default {
   ci: {
@@ -43,4 +43,4 @@ export default {
       outputDir: path.join(LHCI_DIR, 'report'),
     },
   },
-}
+};

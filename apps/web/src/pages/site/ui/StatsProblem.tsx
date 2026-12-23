@@ -1,9 +1,9 @@
-import type { UseQueryResult } from '@tanstack/react-query'
+import type { UseQueryResult } from '@tanstack/react-query';
 
-import { cn } from '@/shared/lib/cn'
-import { Button } from '@/shared/ui/button'
+import { cn } from '@/shared/lib/cn';
+import { Button } from '@/shared/ui/button';
 
-import type { Problem } from '../model/useStatsProblem'
+import type { Problem } from '../model/useStatsProblem';
 
 export function StatsProblem({
   query,
@@ -11,21 +11,21 @@ export function StatsProblem({
   what,
   className,
 }: {
-  query: UseQueryResult
-  problem: Problem
-  what: string
-  className?: string
+  query: UseQueryResult;
+  problem: Problem;
+  what: string;
+  className?: string;
 }) {
   const box = cn(
     'flex flex-wrap items-center justify-center gap-3 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground',
     className,
-  )
+  );
   if (problem === 'busy') {
     return (
       <div className={box} role="status">
         Stats are busy. Retrying…
       </div>
-    )
+    );
   }
   return (
     <div className={box} role="alert">
@@ -39,5 +39,5 @@ export function StatsProblem({
         Retry
       </Button>
     </div>
-  )
+  );
 }

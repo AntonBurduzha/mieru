@@ -1,7 +1,7 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router';
 
-import { AuthLayout } from '@/app/layout/AuthLayout'
-import { RegisterForm } from '@/pages/register'
+import { AuthLayout } from '@/app/layout/AuthLayout';
+import { RegisterForm } from '@/pages/register';
 
 export const Route = createFileRoute('/register')({
   component: () => (
@@ -9,4 +9,4 @@ export const Route = createFileRoute('/register')({
       <RegisterForm />
     </AuthLayout>
   ),
-})
+});

@@ -1,1 +1,1 @@
-export { VerifyEmail } from './ui/VerifyEmail'
+export { VerifyEmail } from './ui/VerifyEmail';

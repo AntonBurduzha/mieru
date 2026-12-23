@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest';
 
-import { safeRedirect } from '@/pages/login'
+import { safeRedirect } from '@/pages/login';
 
 describe('safeRedirect', () => {
   it.each(['/sites/1?period=7d', '/sites', '/settings', '/'])('keeps the path %s', (target) => {
-    expect(safeRedirect(target)).toBe(target)
-  })
+    expect(safeRedirect(target)).toBe(target);
+  });
 
   it.each([
     ['a protocol-relative URL', '//evil.example'],
@@ -18,8 +18,8 @@ describe('safeRedirect', () => {
     ['a tab between the slashes', '/\t/evil.example'],
     ['a newline between the slashes', '/\n/evil.example'],
   ])('turns %s into /', (_name, target) => {
-    expect(safeRedirect(target)).toBe('/')
-  })
+    expect(safeRedirect(target)).toBe('/');
+  });
 
   it.each([
     ['undefined', undefined],
@@ -28,6 +28,6 @@ describe('safeRedirect', () => {
     ['an array holding a path', ['/sites']],
     ['an object', { to: '/sites' }],
   ])('turns %s into /', (_name, target) => {
-    expect(safeRedirect(target)).toBe('/')
-  })
-})
+    expect(safeRedirect(target)).toBe('/');
+  });
+});

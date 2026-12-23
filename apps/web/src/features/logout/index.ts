@@ -1,1 +1,1 @@
-export { useLogout } from './api/useLogout'
+export { useLogout } from './api/useLogout';

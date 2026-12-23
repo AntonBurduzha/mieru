@@ -1,14 +1,14 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useSuspenseQuery } from '@tanstack/react-query';
 
-import { meQuery } from '@/entities/session'
-import { useLogout } from '@/features/logout'
-import { useDocumentTitle } from '@/shared/lib/useDocumentTitle'
-import { Button } from '@/shared/ui/button'
+import { meQuery } from '@/entities/session';
+import { useLogout } from '@/features/logout';
+import { useDocumentTitle } from '@/shared/lib/useDocumentTitle';
+import { Button } from '@/shared/ui/button';
 
 export function SettingsPage() {
-  useDocumentTitle('Settings')
-  const { data: me } = useSuspenseQuery(meQuery)
-  const logout = useLogout()
+  useDocumentTitle('Settings');
+  const { data: me } = useSuspenseQuery(meQuery);
+  const logout = useLogout();
   return (
     <div className="flex max-w-xl flex-col gap-6">
       <h1 className="text-2xl font-semibold">Settings</h1>
@@ -28,12 +28,12 @@ export function SettingsPage() {
           variant="outline"
           disabled={logout.isPending}
           onClick={() => {
-            logout.mutate()
+            logout.mutate();
           }}
         >
           Log out
         </Button>
       </div>
     </div>
-  )
+  );
 }

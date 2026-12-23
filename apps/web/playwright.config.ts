@@ -1,7 +1,7 @@
-import { defineConfig, devices } from '@playwright/test'
+import { defineConfig, devices } from '@playwright/test';
 
-const CI = Boolean(process.env.CI)
-const LIGHTHOUSE = process.env.LIGHTHOUSE === '1'
+const CI = Boolean(process.env.CI);
+const LIGHTHOUSE = process.env.LIGHTHOUSE === '1';
 
 const api = {
   command: 'uv run --directory ../backend uvicorn --factory mieru.api.app:create_app --port 8000',
@@ -10,7 +10,7 @@ const api = {
   // ENV and the database URLs come from the repo's .env locally, from the job in CI
   env: { SESSION_COOKIE_SECURE: 'false' },
   timeout: 60_000,
-}
+};
 
 const preview = {
   // CI has just built the app in an earlier step
@@ -18,7 +18,7 @@ const preview = {
   url: 'http://localhost:3000/login',
   reuseExistingServer: !CI || LIGHTHOUSE,
   timeout: 120_000,
-}
+};
 
 // The journeys run against the real api (Postgres and Redis from `docker compose up -d`)
 // and the built app on :3000, whose proxy sends /api to :8000 as Caddy does in production.
@@ -46,4 +46,4 @@ export default defineConfig({
       : []),
   ],
   webServer: LIGHTHOUSE ? [preview] : [api, preview],
-})
+});

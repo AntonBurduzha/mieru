@@ -1,1 +1,1 @@
-export { SitesPage } from './ui/SitesPage'
+export { SitesPage } from './ui/SitesPage';

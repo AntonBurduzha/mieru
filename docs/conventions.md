@@ -122,8 +122,9 @@ Task ids (`T01`) and feature ids (`T1`, tracking) are different things: a task b
 
 **TypeScript and React** (design: [frontend.md](frontend.md))
 
-- TypeScript `strict` plus `noUncheckedIndexedAccess`. No `any`: use `unknown` and narrow it. TypeScript stays on the newest version typescript-eslint supports, and ESLint on 9 while `eslint-plugin-jsx-a11y` supports no later one.
-- ESLint (typescript-eslint type-checked rules, react-hooks, jsx-a11y, the TanStack Query and Router plugins), Steiger for the layers below, and Prettier with the Tailwind class sorter. knip finds unused files and exports. pnpm, Node LTS.
+- TypeScript `strict` plus `noUncheckedIndexedAccess`. No `any`: use `unknown` and narrow it.
+- oxlint, type-aware through oxlint-tsgolint (the typescript-eslint strict type-checked rules, react-hooks with the React Compiler rules, jsx-a11y, the TanStack Query and Router plugins), Steiger for the layers below, and oxfmt with its Tailwind class sorting ([decision 89](architecture/decisions.md)). `pnpm lint` runs all three, the format check included. knip finds unused files and exports. pnpm, Node LTS.
+- After an oxlint or oxfmt bump, run `bash apps/web/scripts/lint-probe.sh` and `bash apps/web/scripts/format-probe.sh`: they prove the kept rules still fire and the classes still sort. CI doesn't run them.
 - Files: components are `PascalCase.tsx` with one exported component each; hooks are `useThing.ts`; everything else is `camelCase.ts`. Tests sit next to the code as `Thing.test.tsx`. Route files follow TanStack Router's naming (`__root.tsx`, `_app.tsx`, `$siteId`).
 - Named exports only, except a route file's `Route`. Imports use the `@/` alias for `src/`.
 - Feature-Sliced Design 2.1, pages first ([decision 88](architecture/decisions.md); layout in [frontend.md](frontend.md) section 8). The layers, top to bottom: `app`, `pages`, `features`, `entities`, `shared`. A slice imports only from layers below it, and another slice only through its `index.ts`; `app` and `shared` have segments, not slices, which import each other freely. Code stays in its page until a second page or `app` needs it. `pnpm lint` runs Steiger, which fails on a wrong import.

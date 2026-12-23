@@ -1,15 +1,15 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query'
-import { useId, useRef, useState } from 'react'
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useId, useRef, useState } from 'react';
 
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/ui/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/ui/tabs';
 
-import { type Breakdown, breakdownQuery } from '../api/queries'
-import type { Panel, PanelTab } from '../model/panels'
-import type { FilterParam, StatsParams } from '../model/search'
-import { type Problem, useStatsProblem } from '../model/useStatsProblem'
-import { BreakdownDialog } from './BreakdownDialog'
-import { BreakdownList } from './BreakdownList'
-import { StatsProblem } from './StatsProblem'
+import { type Breakdown, breakdownQuery } from '../api/queries';
+import type { Panel, PanelTab } from '../model/panels';
+import type { FilterParam, StatsParams } from '../model/search';
+import { type Problem, useStatsProblem } from '../model/useStatsProblem';
+import { BreakdownDialog } from './BreakdownDialog';
+import { BreakdownList } from './BreakdownList';
+import { StatsProblem } from './StatsProblem';
 
 export function BreakdownPanel({
   siteId,
@@ -19,23 +19,23 @@ export function BreakdownPanel({
   periodPhrase,
   onFilter,
 }: {
-  siteId: number
-  params: StatsParams
-  timezone: string
-  panel: Panel
-  periodPhrase: string
-  onFilter: (property: FilterParam, value: string) => void
+  siteId: number;
+  params: StatsParams;
+  timezone: string;
+  panel: Panel;
+  periodPhrase: string;
+  onFilter: (property: FilterParam, value: string) => void;
 }) {
-  const [first] = panel.tabs
-  const [active, setActive] = useState<FilterParam>(first.property)
-  const tab = panel.tabs.find(({ property }) => property === active) ?? first
-  const query = useQuery(breakdownQuery(siteId, params, tab.property, timezone))
-  const problem = useStatsProblem(query)
-  const [dialogOpen, setDialogOpen] = useState(false)
-  const sectionRef = useRef<HTMLElement>(null)
-  const headingRef = useRef<HTMLHeadingElement>(null)
-  const headingId = useId()
-  const box = 'flex min-w-0 flex-col gap-3 rounded-lg border p-4'
+  const [first] = panel.tabs;
+  const [active, setActive] = useState<FilterParam>(first.property);
+  const tab = panel.tabs.find(({ property }) => property === active) ?? first;
+  const query = useQuery(breakdownQuery(siteId, params, tab.property, timezone));
+  const problem = useStatsProblem(query);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const headingId = useId();
+  const box = 'flex min-w-0 flex-col gap-3 rounded-lg border p-4';
   const rows = (
     <TabRows
       tab={tab}
@@ -44,7 +44,7 @@ export function BreakdownPanel({
       periodPhrase={periodPhrase}
       onFilter={onFilter}
     />
-  )
+  );
   const dialog = (
     <BreakdownDialog
       siteId={siteId}
@@ -58,11 +58,11 @@ export function BreakdownPanel({
       focusAfterFilter={() => {
         const target =
           sectionRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
-          headingRef.current
-        target?.focus()
+          headingRef.current;
+        target?.focus();
       }}
     />
-  )
+  );
 
   if (panel.tabs.length === 1) {
     return (
@@ -74,15 +74,15 @@ export function BreakdownPanel({
         {dialog}
         {tab.property === 'country' && <GeoCredit />}
       </section>
-    )
+    );
   }
   return (
     <section ref={sectionRef} aria-label={panel.name} className={box}>
       <Tabs
         value={tab.property}
         onValueChange={(value) => {
-          const next = panel.tabs.find(({ property }) => property === value)
-          if (next) setActive(next.property)
+          const next = panel.tabs.find(({ property }) => property === value);
+          if (next) setActive(next.property);
         }}
         className="gap-3"
       >
@@ -102,7 +102,7 @@ export function BreakdownPanel({
       </Tabs>
       {dialog}
     </section>
-  )
+  );
 }
 
 // The country database's licence (CC BY 4.0) asks for this credit wherever its data shows
@@ -119,7 +119,7 @@ function GeoCredit() {
         DB-IP
       </a>
     </p>
-  )
+  );
 }
 
 function TabRows({
@@ -129,24 +129,24 @@ function TabRows({
   periodPhrase,
   onFilter,
 }: {
-  tab: PanelTab
-  query: UseQueryResult<Breakdown>
-  problem: Problem | null
-  periodPhrase: string
-  onFilter: (property: FilterParam, value: string) => void
+  tab: PanelTab;
+  query: UseQueryResult<Breakdown>;
+  problem: Problem | null;
+  periodPhrase: string;
+  onFilter: (property: FilterParam, value: string) => void;
 }) {
-  const breakdown = query.data
+  const breakdown = query.data;
 
   // Problem first: a failure after a view change must not show the previous view's rows
   if (problem !== null) {
-    return <StatsProblem query={query} problem={problem} what={tab.noun} className="h-40" />
+    return <StatsProblem query={query} problem={problem} what={tab.noun} className="h-40" />;
   }
   if (breakdown?.rows.length === 0) {
     return (
       <p className="flex h-40 items-center justify-center text-center text-sm text-muted-foreground">
         {`No ${tab.noun} ${periodPhrase}`}
       </p>
-    )
+    );
   }
   return (
     <BreakdownList
@@ -155,5 +155,5 @@ function TabRows({
       changing={query.isPlaceholderData}
       onFilter={onFilter}
     />
-  )
+  );
 }

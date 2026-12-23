@@ -1,17 +1,17 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router';
 
-import { isApiError } from '@/shared/api'
-import { formMessage } from '@/shared/lib/formErrors'
-import { Alert, AlertDescription } from '@/shared/ui/alert'
-import { Button } from '@/shared/ui/button'
+import { isApiError } from '@/shared/api';
+import { formMessage } from '@/shared/lib/formErrors';
+import { Alert, AlertDescription } from '@/shared/ui/alert';
+import { Button } from '@/shared/ui/button';
 
-import { useVerifyEmail } from '../api/useVerifyEmail'
+import { useVerifyEmail } from '../api/useVerifyEmail';
 
 // Only on a click: mail scanners open links, so a request on load would verify for whoever got
 // the link. Then to the login page, since verifying ends every older session
 export function VerifyEmail({ token }: { token: string | undefined }) {
-  const verify = useVerifyEmail()
-  const navigate = useNavigate()
+  const verify = useVerifyEmail();
+  const navigate = useNavigate();
 
   if (token === undefined) {
     return (
@@ -22,15 +22,15 @@ export function VerifyEmail({ token }: { token: string | undefined }) {
         </Link>{' '}
         to get a new one.
       </p>
-    )
+    );
   }
 
   const confirm = () => {
     verify.mutate(token, {
       onSuccess: () => void navigate({ to: '/login', search: { verified: 1 } }),
-    })
-  }
-  const expired = isApiError(verify.error) && verify.error.code === 'invalid_token'
+    });
+  };
+  const expired = isApiError(verify.error) && verify.error.code === 'invalid_token';
 
   return (
     <div className="flex flex-col gap-4">
@@ -48,5 +48,5 @@ export function VerifyEmail({ token }: { token: string | undefined }) {
         Confirm
       </Button>
     </div>
-  )
+  );
 }

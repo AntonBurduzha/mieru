@@ -1,32 +1,32 @@
-import type { UseQueryResult } from '@tanstack/react-query'
-import { useState } from 'react'
+import type { UseQueryResult } from '@tanstack/react-query';
+import { useState } from 'react';
 
-import { formatBucket } from '@/shared/lib/format'
-import { Button } from '@/shared/ui/button'
-import { Skeleton } from '@/shared/ui/skeleton'
+import { formatBucket } from '@/shared/lib/format';
+import { Button } from '@/shared/ui/button';
+import { Skeleton } from '@/shared/ui/skeleton';
 
-import type { TimeseriesPoint } from '../api/queries'
-import { bucketLabel, formatMetric, METRIC_LABELS } from '../lib/labels'
-import type { Metric } from '../model/search'
-import { useStatsProblem } from '../model/useStatsProblem'
-import { type ChartPoint, AreaChart } from './AreaChart'
-import { StatsProblem } from './StatsProblem'
+import type { TimeseriesPoint } from '../api/queries';
+import { bucketLabel, formatMetric, METRIC_LABELS } from '../lib/labels';
+import type { Metric } from '../model/search';
+import { useStatsProblem } from '../model/useStatsProblem';
+import { type ChartPoint, AreaChart } from './AreaChart';
+import { StatsProblem } from './StatsProblem';
 
 export function VisitorsChart({
   timeseries,
   metric,
   periodPhrase,
 }: {
-  timeseries: UseQueryResult<TimeseriesPoint[]>
-  metric: Metric
-  periodPhrase: string
+  timeseries: UseQueryResult<TimeseriesPoint[]>;
+  metric: Metric;
+  periodPhrase: string;
 }) {
   // Local state: the table is a way of reading the chart, not part of the view a link shares
-  const [asTable, setAsTable] = useState(false)
-  const label = METRIC_LABELS[metric]
-  const problem = useStatsProblem(timeseries)
-  const series = timeseries.data
-  const bucketName = bucketNamer(series ?? [])
+  const [asTable, setAsTable] = useState(false);
+  const label = METRIC_LABELS[metric];
+  const problem = useStatsProblem(timeseries);
+  const series = timeseries.data;
+  const bucketName = bucketNamer(series ?? []);
 
   return (
     <section aria-labelledby="chart-heading" className="flex flex-col gap-3 rounded-lg border p-4">
@@ -40,7 +40,7 @@ export function VisitorsChart({
             size="sm"
             aria-pressed={asTable}
             onClick={() => {
-              setAsTable((shown) => !shown)
+              setAsTable((shown) => !shown);
             }}
           >
             {asTable ? 'Show as chart' : 'Show as table'}
@@ -70,14 +70,14 @@ export function VisitorsChart({
         />
       )}
     </section>
-  )
+  );
 }
 
 function bucketNamer(series: TimeseriesPoint[]): (date: string) => string {
-  const first = series[0]?.date ?? ''
-  const last = series.at(-1)?.date ?? ''
-  const hoursOfSeveralDays = first.length > 10 && first.slice(0, 10) !== last.slice(0, 10)
-  return hoursOfSeveralDays ? bucketLabel : formatBucket
+  const first = series[0]?.date ?? '';
+  const last = series.at(-1)?.date ?? '';
+  const hoursOfSeveralDays = first.length > 10 && first.slice(0, 10) !== last.slice(0, 10);
+  return hoursOfSeveralDays ? bucketLabel : formatBucket;
 }
 
 function PointsTable({
@@ -85,11 +85,11 @@ function PointsTable({
   metric,
   bucketName,
 }: {
-  series: TimeseriesPoint[]
-  metric: Metric
-  bucketName: (date: string) => string
+  series: TimeseriesPoint[];
+  metric: Metric;
+  bucketName: (date: string) => string;
 }) {
-  const byHour = series.some((point) => point.date.length > 10)
+  const byHour = series.some((point) => point.date.length > 10);
   return (
     // Focusable, so a keyboard can scroll a year of days (axe: scrollable-region-focusable)
     <div
@@ -122,5 +122,5 @@ function PointsTable({
         </tbody>
       </table>
     </div>
-  )
+  );
 }

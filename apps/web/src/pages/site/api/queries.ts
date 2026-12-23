@@ -1,39 +1,39 @@
-import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query'
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query';
 
-import { api, type components, data, isApiError } from '@/shared/api'
-import { todayIn } from '@/shared/lib/format'
+import { api, type components, data, isApiError } from '@/shared/api';
+import { todayIn } from '@/shared/lib/format';
 
-import { type FilterParam, type Metric, METRICS, type StatsParams } from '../model/search'
+import { type FilterParam, type Metric, METRICS, type StatsParams } from '../model/search';
 
-export type Totals = Record<Metric, number>
-export type TimeseriesPoint = components['schemas']['TimeseriesPoint']
+export type Totals = Record<Metric, number>;
+export type TimeseriesPoint = components['schemas']['TimeseriesPoint'];
 
 // Both ask for all five metrics, so a card click needs no request
-const ALL_METRICS = METRICS.join(',')
-const POLL_MS = 60_000
+const ALL_METRICS = METRICS.join(',');
+const POLL_MS = 60_000;
 // After its retries, `stats_unavailable` asks again on its own, so "Retrying…" stays true
-const BUSY_RETRY_MS = 10_000
+const BUSY_RETRY_MS = 10_000;
 
 export function pollInterval(params: StatsParams, today: string): number | false {
-  if (params.period === 'yesterday') return false
+  if (params.period === 'yesterday') return false;
   if (params.period === 'custom')
-    return params.to !== undefined && params.to >= today ? POLL_MS : false
-  return POLL_MS
+    return params.to !== undefined && params.to >= today ? POLL_MS : false;
+  return POLL_MS;
 }
 
 export function isStatsBusy(error: unknown): boolean {
-  return isApiError(error) && error.code === 'stats_unavailable'
+  return isApiError(error) && error.code === 'stats_unavailable';
 }
 
 // Today is read at each schedule, so a dashboard left open past midnight follows the site's day
 function refetchInterval(params: StatsParams, timezone: string | undefined) {
   return (query: { state: { data: unknown; error: Error | null } }): number | false => {
-    if (query.state.data === undefined && isStatsBusy(query.state.error)) return BUSY_RETRY_MS
-    return timezone === undefined ? false : pollInterval(params, todayIn(timezone))
-  }
+    if (query.state.data === undefined && isStatsBusy(query.state.error)) return BUSY_RETRY_MS;
+    return timezone === undefined ? false : pollInterval(params, todayIn(timezone));
+  };
 }
 
-const STATS_STALE_MS = 30_000
+const STATS_STALE_MS = 30_000;
 
 // What every stats query shares: fresh for 30 s, the previous view kept on screen, the polling
 function statsDefaults(params: StatsParams, timezone: string | undefined) {
@@ -41,7 +41,7 @@ function statsDefaults(params: StatsParams, timezone: string | undefined) {
     staleTime: STATS_STALE_MS,
     placeholderData: keepPreviousData,
     refetchInterval: refetchInterval(params, timezone),
-  }
+  };
 }
 
 export function aggregateQuery(siteId: number, params: StatsParams, timezone?: string) {
@@ -53,22 +53,22 @@ export function aggregateQuery(siteId: number, params: StatsParams, timezone?: s
           params: { path: { site_id: siteId }, query: { ...params, metrics: ALL_METRICS } },
           signal,
         }),
-      )
-      const value = (metric: Metric) => body.results[metric]?.value ?? 0
+      );
+      const value = (metric: Metric) => body.results[metric]?.value ?? 0;
       return {
         visitors: value('visitors'),
         visits: value('visits'),
         pageviews: value('pageviews'),
         bounce_rate: value('bounce_rate'),
         visit_duration: value('visit_duration'),
-      }
+      };
     },
     ...statsDefaults(params, timezone),
-  })
+  });
 }
 
 // Current visitors poll whatever the period, yesterday included
-const REALTIME_POLL_MS = 30_000
+const REALTIME_POLL_MS = 30_000;
 
 export function realtimeQuery(siteId: number) {
   return queryOptions({
@@ -79,29 +79,29 @@ export function realtimeQuery(siteId: number) {
           params: { path: { site_id: siteId } },
           signal,
         }),
-      )
-      return body.visitors
+      );
+      return body.visitors;
     },
     staleTime: 0,
     refetchInterval: REALTIME_POLL_MS,
-  })
+  });
 }
 
 export interface BreakdownItem {
-  value: string
-  count: number
+  value: string;
+  count: number;
 }
 
 export interface Breakdown {
-  rows: BreakdownItem[]
-  nextPage: number | null
+  rows: BreakdownItem[];
+  nextPage: number | null;
 }
 
-const PANEL_ROWS = 10
-const DIALOG_ROWS = 100
+const PANEL_ROWS = 10;
+const DIALOG_ROWS = 100;
 
 export function breakdownMetric(property: FilterParam): 'visitors' | 'visits' {
-  return property === 'entry_page' || property === 'exit_page' ? 'visits' : 'visitors'
+  return property === 'entry_page' || property === 'exit_page' ? 'visits' : 'visitors';
 }
 
 async function fetchBreakdown(
@@ -116,12 +116,12 @@ async function fetchBreakdown(
       params: { path: { site_id: siteId }, query: { ...params, property, ...paging } },
       signal,
     }),
-  )
-  const metric = breakdownMetric(property)
+  );
+  const metric = breakdownMetric(property);
   return {
     rows: body.results.map((row) => ({ value: row[property] ?? '', count: row[metric] ?? 0 })),
     nextPage: body.next_page ?? null,
-  }
+  };
 }
 
 export function breakdownQuery(
@@ -139,7 +139,7 @@ export function breakdownQuery(
     // Old rows stay only for the same property: a tab switch shows a skeleton, not the old tab
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[4] === property ? previous : undefined,
-  })
+  });
 }
 
 export function breakdownPagesQuery(siteId: number, params: StatsParams, property: FilterParam) {
@@ -151,7 +151,7 @@ export function breakdownPagesQuery(siteId: number, params: StatsParams, propert
     getNextPageParam: (last) => last.nextPage,
     // Never polls, since a refetch asks again for every page loaded; it only retries while busy
     ...statsDefaults(params, undefined),
-  })
+  });
 }
 
 export function timeseriesQuery(siteId: number, params: StatsParams, timezone?: string) {
@@ -163,9 +163,9 @@ export function timeseriesQuery(siteId: number, params: StatsParams, timezone?: 
           params: { path: { site_id: siteId }, query: { ...params, metrics: ALL_METRICS } },
           signal,
         }),
-      )
-      return body.results
+      );
+      return body.results;
     },
     ...statsDefaults(params, timezone),
-  })
+  });
 }

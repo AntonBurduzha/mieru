@@ -1,17 +1,17 @@
-import type { Site } from '@/entities/site'
+import type { Site } from '@/entities/site';
 
-import { DateRangePicker, type PeriodChoice } from './DateRangePicker'
-import { RealtimeBadge } from './RealtimeBadge'
-import { SiteSwitcher } from './SiteSwitcher'
+import { DateRangePicker, type PeriodChoice } from './DateRangePicker';
+import { RealtimeBadge } from './RealtimeBadge';
+import { SiteSwitcher } from './SiteSwitcher';
 
 export function DashboardHeader({
   site,
   period,
   onPeriodChange,
 }: {
-  site: Site
-  period: PeriodChoice
-  onPeriodChange: (choice: PeriodChoice) => void
+  site: Site;
+  period: PeriodChoice;
+  onPeriodChange: (choice: PeriodChoice) => void;
 }) {
   return (
     <header className="flex flex-wrap items-center gap-x-2 gap-y-3">
@@ -24,5 +24,5 @@ export function DashboardHeader({
       <RealtimeBadge siteId={site.id} />
       <DateRangePicker value={period} timezone={site.timezone} onChange={onPeriodChange} />
     </header>
-  )
+  );
 }

@@ -1,21 +1,21 @@
 // Its own chunk: react-day-picker loads only when the custom range opens
-import { useState } from 'react'
-import type { DateRange } from 'react-day-picker'
+import { useState } from 'react';
+import type { DateRange } from 'react-day-picker';
 
-import { Button } from '@/shared/ui/button'
-import { Calendar } from '@/shared/ui/calendar'
+import { Button } from '@/shared/ui/button';
+import { Calendar } from '@/shared/ui/calendar';
 
-import { MAX_RANGE_DAYS, rangeDays } from '../model/search'
+import { MAX_RANGE_DAYS, rangeDays } from '../model/search';
 
 // Local time, not UTC: the calendar counts days in local time
 function toDate(day: string): Date {
-  const [year = 1970, month = 1, date = 1] = day.split('-').map(Number)
-  return new Date(year, month - 1, date)
+  const [year = 1970, month = 1, date = 1] = day.split('-').map(Number);
+  return new Date(year, month - 1, date);
 }
 
 function toDay(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 export default function CustomRange({
@@ -24,19 +24,19 @@ export default function CustomRange({
   to,
   onApply,
 }: {
-  today: string
-  from?: string
-  to?: string
-  onApply: (from: string, to: string) => void
+  today: string;
+  from?: string;
+  to?: string;
+  onApply: (from: string, to: string) => void;
 }) {
   const [range, setRange] = useState<DateRange | undefined>(
     from !== undefined && to !== undefined ? { from: toDate(from), to: toDate(to) } : undefined,
-  )
-  const last = toDate(today)
-  const start = range?.from === undefined ? undefined : toDay(range.from)
-  const end = range?.to === undefined ? start : toDay(range.to)
-  const days = start === undefined || end === undefined ? 0 : rangeDays(start, end)
-  const tooLong = days > MAX_RANGE_DAYS
+  );
+  const last = toDate(today);
+  const start = range?.from === undefined ? undefined : toDay(range.from);
+  const end = range?.to === undefined ? start : toDay(range.to);
+  const days = start === undefined || end === undefined ? 0 : rangeDays(start, end);
+  const tooLong = days > MAX_RANGE_DAYS;
 
   return (
     <div className="flex flex-col gap-3">
@@ -62,12 +62,12 @@ export default function CustomRange({
           size="sm"
           disabled={start === undefined || end === undefined || tooLong}
           onClick={() => {
-            if (start !== undefined && end !== undefined) onApply(start, end)
+            if (start !== undefined && end !== undefined) onApply(start, end);
           }}
         >
           Apply
         </Button>
       </div>
     </div>
-  )
+  );
 }

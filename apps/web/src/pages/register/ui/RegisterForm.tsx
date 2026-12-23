@@ -1,14 +1,14 @@
-import { zodResolver } from '@hookform/resolvers/zod'
-import { Link } from '@tanstack/react-router'
-import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod';
+import { Link } from '@tanstack/react-router';
+import { useForm } from 'react-hook-form';
 // zod/mini, not zod: the full one would push the page over its size budget
-import * as z from 'zod/mini'
+import * as z from 'zod/mini';
 
-import { showApiError } from '@/shared/lib/formErrors'
-import { Button } from '@/shared/ui/button'
-import { FormField, FormRootError } from '@/shared/ui/FormField'
+import { showApiError } from '@/shared/lib/formErrors';
+import { Button } from '@/shared/ui/button';
+import { FormField, FormRootError } from '@/shared/ui/FormField';
 
-import { useRegister } from '../api/useRegister'
+import { useRegister } from '../api/useRegister';
 
 // The API checks the rest; the length is checked here too, so the most usual mistake shows
 // before a request
@@ -20,26 +20,26 @@ const schema = z.object({
       z.minLength(10, 'Password must have at least 10 characters'),
       z.maxLength(1024, 'Password must have at most 1,024 characters'),
     ),
-})
-type Values = z.infer<typeof schema>
-const FIELDS = ['email', 'password'] as const
-const PASSWORD_REASONS = { too_short: 'password', too_common: 'password' } as const
+});
+type Values = z.infer<typeof schema>;
+const FIELDS = ['email', 'password'] as const;
+const PASSWORD_REASONS = { too_short: 'password', too_common: 'password' } as const;
 
 export function RegisterForm() {
-  const register = useRegister()
+  const register = useRegister();
   const form = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: { email: '', password: '' },
-  })
-  const { errors, isSubmitting } = form.formState
+  });
+  const { errors, isSubmitting } = form.formState;
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      await register.mutateAsync(values)
+      await register.mutateAsync(values);
     } catch (error) {
-      showApiError(error, form.setError, FIELDS, PASSWORD_REASONS)
+      showApiError(error, form.setError, FIELDS, PASSWORD_REASONS);
     }
-  })
+  });
 
   // The same answer for a new and a known email, so nobody can learn who has an account
   if (register.isSuccess) {
@@ -52,7 +52,7 @@ export function RegisterForm() {
           confirm your email, then log in.
         </p>
       </div>
-    )
+    );
   }
 
   return (
@@ -82,5 +82,5 @@ export function RegisterForm() {
         </Link>
       </p>
     </form>
-  )
+  );
 }

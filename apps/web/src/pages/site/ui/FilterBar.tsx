@@ -1,28 +1,28 @@
-import { XIcon } from 'lucide-react'
+import { XIcon } from 'lucide-react';
 
-import { filterLabel } from '../lib/labels'
-import { type DashboardSearch, FILTER_PARAMS, type FilterParam } from '../model/search'
+import { filterLabel } from '../lib/labels';
+import { type DashboardSearch, FILTER_PARAMS, type FilterParam } from '../model/search';
 
 // The removed chip held focus: without a new target the keyboard falls back to the page's top
 function moveFocusFrom(button: HTMLButtonElement): void {
-  const chip = button.closest('li')
-  const neighbour = chip?.nextElementSibling ?? chip?.previousElementSibling
-  const target = neighbour?.querySelector('button') ?? document.querySelector('h1')
-  target?.focus()
+  const chip = button.closest('li');
+  const neighbour = chip?.nextElementSibling ?? chip?.previousElementSibling;
+  const target = neighbour?.querySelector('button') ?? document.querySelector('h1');
+  target?.focus();
 }
 
 export function FilterBar({
   search,
   onRemove,
 }: {
-  search: DashboardSearch
-  onRemove: (property: FilterParam) => void
+  search: DashboardSearch;
+  onRemove: (property: FilterParam) => void;
 }) {
   const active = FILTER_PARAMS.flatMap((property) => {
-    const value = search[property]
-    return value === undefined ? [] : [{ property, label: filterLabel(property, value) }]
-  })
-  if (active.length === 0) return null
+    const value = search[property];
+    return value === undefined ? [] : [{ property, label: filterLabel(property, value) }];
+  });
+  if (active.length === 0) return null;
   return (
     <ul className="flex flex-wrap items-center gap-2" aria-label="Filters">
       {active.map(({ property, label }) => (
@@ -38,8 +38,8 @@ export function FilterBar({
             type="button"
             aria-label={`Remove filter: ${label}`}
             onClick={(event) => {
-              moveFocusFrom(event.currentTarget)
-              onRemove(property)
+              moveFocusFrom(event.currentTarget);
+              onRemove(property);
             }}
             className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
           >
@@ -48,5 +48,5 @@ export function FilterBar({
         </li>
       ))}
     </ul>
-  )
+  );
 }

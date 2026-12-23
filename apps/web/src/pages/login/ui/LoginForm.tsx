@@ -1,45 +1,45 @@
-import { zodResolver } from '@hookform/resolvers/zod'
-import { Link } from '@tanstack/react-router'
-import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod';
+import { Link } from '@tanstack/react-router';
+import { useForm } from 'react-hook-form';
 // zod/mini, not zod: the full one would push the page over its size budget
-import * as z from 'zod/mini'
+import * as z from 'zod/mini';
 
-import { isApiError } from '@/shared/api'
-import { showApiError } from '@/shared/lib/formErrors'
-import { Alert, AlertDescription } from '@/shared/ui/alert'
-import { Button } from '@/shared/ui/button'
-import { FormField, FormRootError } from '@/shared/ui/FormField'
+import { isApiError } from '@/shared/api';
+import { showApiError } from '@/shared/lib/formErrors';
+import { Alert, AlertDescription } from '@/shared/ui/alert';
+import { Button } from '@/shared/ui/button';
+import { FormField, FormRootError } from '@/shared/ui/FormField';
 
-import { useLogin } from '../api/useLogin'
+import { useLogin } from '../api/useLogin';
 
 // Only "is it filled in": the API decides the rest, with one answer for every wrong login
 const schema = z.object({
   email: z.string().check(z.trim(), z.minLength(1, 'Enter your email')),
   password: z.string().check(z.minLength(1, 'Enter your password')),
-})
-type Values = z.infer<typeof schema>
-const FIELDS = ['email', 'password'] as const
+});
+type Values = z.infer<typeof schema>;
+const FIELDS = ['email', 'password'] as const;
 
 export function LoginForm({ verified, onLoggedIn }: { verified: boolean; onLoggedIn: () => void }) {
-  const login = useLogin()
+  const login = useLogin();
   const form = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: { email: '', password: '' },
-  })
-  const { errors, isSubmitting } = form.formState
+  });
+  const { errors, isSubmitting } = form.formState;
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      await login.mutateAsync(values)
-      onLoggedIn()
+      await login.mutateAsync(values);
+      onLoggedIn();
     } catch (error) {
       if (isApiError(error) && error.status === 401) {
-        form.setError('root.server', { message: 'Invalid email or password' })
+        form.setError('root.server', { message: 'Invalid email or password' });
       } else {
-        showApiError(error, form.setError, FIELDS)
+        showApiError(error, form.setError, FIELDS);
       }
     }
-  })
+  });
 
   return (
     <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
@@ -73,5 +73,5 @@ export function LoginForm({ verified, onLoggedIn }: { verified: boolean; onLogge
         </Link>
       </p>
     </form>
-  )
+  );
 }

@@ -1,16 +1,16 @@
-import { useEffect } from 'react'
+import { useEffect } from 'react';
 
-import { isApiError } from '@/shared/api'
-import { useDocumentTitle } from '@/shared/lib/useDocumentTitle'
-import { Button } from '@/shared/ui/button'
+import { isApiError } from '@/shared/api';
+import { useDocumentTitle } from '@/shared/lib/useDocumentTitle';
+import { Button } from '@/shared/ui/button';
 
 export function ErrorState({ error }: { error: unknown }) {
-  useDocumentTitle('Something went wrong')
-  const requestId = isApiError(error) ? error.requestId : null
-  const offline = isApiError(error) && error.code === 'network_error'
+  useDocumentTitle('Something went wrong');
+  const requestId = isApiError(error) ? error.requestId : null;
+  const offline = isApiError(error) && error.code === 'network_error';
   useEffect(() => {
-    console.error('route_error', { requestId, error })
-  }, [requestId, error])
+    console.error('route_error', { requestId, error });
+  }, [requestId, error]);
   return (
     <main className="mx-auto flex max-w-md flex-col items-start gap-4 px-4 py-16">
       <h1 className="text-2xl font-semibold" tabIndex={-1}>
@@ -28,11 +28,11 @@ export function ErrorState({ error }: { error: unknown }) {
       )}
       <Button
         onClick={() => {
-          window.location.reload()
+          window.location.reload();
         }}
       >
         Reload
       </Button>
     </main>
-  )
+  );
 }

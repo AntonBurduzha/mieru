@@ -6,355 +6,355 @@
 export interface paths {
   '/health': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * Liveness
      * @description The process is up and serving
      */
-    get: operations['liveness_health_get']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    get: operations['liveness_health_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/health/ready': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * Readiness
      * @description Postgres, Redis and ClickHouse all answer; 503 lists the ones that do not
      */
-    get: operations['readiness_health_ready_get']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    get: operations['readiness_health_ready_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/health/pipeline': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * Pipeline
      * @description The stream's length and its oldest entry's age; 503 when that age passes 30 s or Redis
      *     doesn't answer. Apart from /health/ready, so a writer that is behind never fails a deploy
      */
-    get: operations['pipeline_health_pipeline_get']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    get: operations['pipeline_health_pipeline_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/version': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * Version
      * @description The git commit this process was built from
      */
-    get: operations['version_api_v1_version_get']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    get: operations['version_api_v1_version_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/auth/register': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
     /**
      * Register
      * @description Create an account and email a verification link; the same answer for a known email.
      */
-    post: operations['register_api_v1_auth_register_post']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    post: operations['register_api_v1_auth_register_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/auth/verify-email': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
     /**
      * Verify Email
      * @description Use the emailed link's token once.
      */
-    post: operations['verify_email_api_v1_auth_verify_email_post']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    post: operations['verify_email_api_v1_auth_verify_email_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/auth/login': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
     /**
      * Login
      * @description Open a session and set its cookie; answer as /me does.
      */
-    post: operations['login_api_v1_auth_login_post']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    post: operations['login_api_v1_auth_login_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/auth/logout': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
     /**
      * Logout
      * @description End the session, if there is one, and clear the cookie either way.
      */
-    post: operations['logout_api_v1_auth_logout_post']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    post: operations['logout_api_v1_auth_logout_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/me': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * Me
      * @description The logged-in user and their organizations.
      */
-    get: operations['me_api_v1_me_get']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    get: operations['me_api_v1_me_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sites': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * List Sites
      * @description The sites of the caller's organizations, oldest first.
      */
-    get: operations['list_sites_api_v1_sites_get']
-    put?: never
+    get: operations['list_sites_api_v1_sites_get'];
+    put?: never;
     /**
      * Add Site
      * @description Add a site to the caller's organization; the answer carries the snippet.
      */
-    post: operations['add_site_api_v1_sites_post']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    post: operations['add_site_api_v1_sites_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sites/{site_id}': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * Get Site
      * @description One site of the caller's organizations.
      */
-    get: operations['get_site_api_v1_sites__site_id__get']
-    put?: never
-    post?: never
+    get: operations['get_site_api_v1_sites__site_id__get'];
+    put?: never;
+    post?: never;
     /**
      * Delete Site
      * @description Delete the site. Ingest stops counting its events within about a second.
      */
-    delete: operations['delete_site_api_v1_sites__site_id__delete']
-    options?: never
-    head?: never
+    delete: operations['delete_site_api_v1_sites__site_id__delete'];
+    options?: never;
+    head?: never;
     /**
      * Update Site
      * @description Change the domain or the timezone; only the fields given change.
      */
-    patch: operations['update_site_api_v1_sites__site_id__patch']
-    trace?: never
-  }
+    patch: operations['update_site_api_v1_sites__site_id__patch'];
+    trace?: never;
+  };
   '/api/v1/sites/{site_id}/verify': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * Verify Site
      * @description Is it installed? True once any event of the site has reached ClickHouse.
      */
-    get: operations['verify_site_api_v1_sites__site_id__verify_get']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    get: operations['verify_site_api_v1_sites__site_id__verify_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sites/{site_id}/stats/aggregate': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * Aggregate
      * @description Headline numbers for a period: each metric asked for, in that order.
      */
-    get: operations['aggregate_api_v1_sites__site_id__stats_aggregate_get']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    get: operations['aggregate_api_v1_sites__site_id__stats_aggregate_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sites/{site_id}/stats/timeseries': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * Timeseries
      * @description The trend for a period, one point per hour or day, zeros included.
      */
-    get: operations['timeseries_api_v1_sites__site_id__stats_timeseries_get']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    get: operations['timeseries_api_v1_sites__site_id__stats_timeseries_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sites/{site_id}/stats/breakdown': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * Breakdown
      * @description The top values of a property for a period, one page at a time.
      */
-    get: operations['breakdown_api_v1_sites__site_id__stats_breakdown_get']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    get: operations['breakdown_api_v1_sites__site_id__stats_breakdown_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sites/{site_id}/stats/realtime': {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     /**
      * Realtime
      * @description Current visitors: anyone with an event in the last 5 minutes.
      */
-    get: operations['realtime_api_v1_sites__site_id__stats_realtime_get']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
+    get: operations['realtime_api_v1_sites__site_id__stats_realtime_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
-export type webhooks = Record<string, never>
+export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     /** AggregateOut */
     AggregateOut: {
       /** Results */
       results: {
-        [key: string]: components['schemas']['MetricValue']
-      }
-    }
+        [key: string]: components['schemas']['MetricValue'];
+      };
+    };
     /** BreakdownOut */
     BreakdownOut: {
       /** Results */
-      results: components['schemas']['BreakdownRow'][]
+      results: components['schemas']['BreakdownRow'][];
       /** Next Page */
-      next_page?: number | null
-    }
+      next_page?: number | null;
+    };
     /**
      * BreakdownRow
      * @description One value of the property broken down by, and the metrics asked for.
@@ -363,60 +363,60 @@ export interface components {
      */
     BreakdownRow: {
       /** Source */
-      source?: string | null
+      source?: string | null;
       /** Utm Source */
-      utm_source?: string | null
+      utm_source?: string | null;
       /** Utm Medium */
-      utm_medium?: string | null
+      utm_medium?: string | null;
       /** Utm Campaign */
-      utm_campaign?: string | null
+      utm_campaign?: string | null;
       /** Page */
-      page?: string | null
+      page?: string | null;
       /** Entry Page */
-      entry_page?: string | null
+      entry_page?: string | null;
       /** Exit Page */
-      exit_page?: string | null
+      exit_page?: string | null;
       /** Country */
-      country?: string | null
+      country?: string | null;
       /** Device */
-      device?: string | null
+      device?: string | null;
       /** Browser */
-      browser?: string | null
+      browser?: string | null;
       /** Os */
-      os?: string | null
+      os?: string | null;
       /** Visitors */
-      visitors?: number | null
+      visitors?: number | null;
       /** Visits */
-      visits?: number | null
+      visits?: number | null;
       /** Pageviews */
-      pageviews?: number | null
+      pageviews?: number | null;
       /** Events */
-      events?: number | null
+      events?: number | null;
       /** Bounce Rate */
-      bounce_rate?: number | null
+      bounce_rate?: number | null;
       /** Visit Duration */
-      visit_duration?: number | null
-    }
+      visit_duration?: number | null;
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
-      detail?: components['schemas']['ValidationError'][]
-    }
+      detail?: components['schemas']['ValidationError'][];
+    };
     /**
      * InstallCheck
      * @description Has any event of the site reached ClickHouse yet?
      */
     InstallCheck: {
       /** Installed */
-      installed: boolean
-    }
+      installed: boolean;
+    };
     /** LoginRequest */
     LoginRequest: {
       /** Email */
-      email: string
+      email: string;
       /** Password */
-      password: string
-    }
+      password: string;
+    };
     /**
      * Me
      * @description The logged-in user: what the dashboard needs to start.
@@ -426,33 +426,33 @@ export interface components {
        * Id
        * Format: uuid
        */
-      id: string
+      id: string;
       /** Email */
-      email: string
+      email: string;
       /** Email Verified */
-      email_verified: boolean
+      email_verified: boolean;
       /** Organizations */
-      organizations: components['schemas']['OrganizationOut'][]
-    }
+      organizations: components['schemas']['OrganizationOut'][];
+    };
     /** MetricValue */
     MetricValue: {
       /** Value */
-      value: number
+      value: number;
       /** Change */
-      change?: number | null
-    }
+      change?: number | null;
+    };
     /** OrganizationOut */
     OrganizationOut: {
       /**
        * Id
        * Format: uuid
        */
-      id: string
+      id: string;
       /** Name */
-      name: string
+      name: string;
       /** Role */
-      role: string
-    }
+      role: string;
+    };
     /**
      * PipelineHealth
      * @description The stream between ingest and the writer: its length and the age of its oldest entry.
@@ -465,666 +465,666 @@ export interface components {
        * Status
        * @enum {string}
        */
-      status: 'ok' | 'behind' | 'error'
+      status: 'ok' | 'behind' | 'error';
       /** Stream Length */
-      stream_length: number | null
+      stream_length: number | null;
       /** Oldest Age S */
-      oldest_age_s: number | null
-    }
+      oldest_age_s: number | null;
+    };
     /** RealtimeOut */
     RealtimeOut: {
       /** Visitors */
-      visitors: number
-    }
+      visitors: number;
+    };
     /** RegisterRequest */
     RegisterRequest: {
       /**
        * Email
        * Format: email
        */
-      email: string
+      email: string;
       /** Password */
-      password: string
-    }
+      password: string;
+    };
     /** SiteCreate */
     SiteCreate: {
       /** Domain */
-      domain: string
+      domain: string;
       /**
        * Timezone
        * @default UTC
        */
-      timezone: string
-    }
+      timezone: string;
+    };
     /**
      * SiteOut
      * @description A site as the dashboard sees it, with the snippet its owner pastes.
      */
     SiteOut: {
       /** Id */
-      id: number
+      id: number;
       /**
        * Organization Id
        * Format: uuid
        */
-      organization_id: string
+      organization_id: string;
       /** Domain */
-      domain: string
+      domain: string;
       /** Timezone */
-      timezone: string
+      timezone: string;
       /** Status */
-      status: string
+      status: string;
       /**
        * Created At
        * Format: date-time
        */
-      created_at: string
+      created_at: string;
       /** Snippet */
-      snippet: string
-    }
+      snippet: string;
+    };
     /**
      * SiteUpdate
      * @description Only the fields given change.
      */
     SiteUpdate: {
       /** Domain */
-      domain?: string | null
+      domain?: string | null;
       /** Timezone */
-      timezone?: string | null
-    }
+      timezone?: string | null;
+    };
     /** StatusResponse */
     StatusResponse: {
       /**
        * Status
        * @enum {string}
        */
-      status: 'check_inbox' | 'verified'
-    }
+      status: 'check_inbox' | 'verified';
+    };
     /** TimeseriesOut */
     TimeseriesOut: {
       /** Results */
-      results: components['schemas']['TimeseriesPoint'][]
-    }
+      results: components['schemas']['TimeseriesPoint'][];
+    };
     /**
      * TimeseriesPoint
      * @description One bucket. Only the metrics asked for are set; the route leaves out the rest.
      */
     TimeseriesPoint: {
       /** Date */
-      date: string
+      date: string;
       /** Visitors */
-      visitors?: number | null
+      visitors?: number | null;
       /** Visits */
-      visits?: number | null
+      visits?: number | null;
       /** Pageviews */
-      pageviews?: number | null
+      pageviews?: number | null;
       /** Events */
-      events?: number | null
+      events?: number | null;
       /** Bounce Rate */
-      bounce_rate?: number | null
+      bounce_rate?: number | null;
       /** Visit Duration */
-      visit_duration?: number | null
-    }
+      visit_duration?: number | null;
+    };
     /** ValidationError */
     ValidationError: {
       /** Location */
-      loc: (string | number)[]
+      loc: (string | number)[];
       /** Message */
-      msg: string
+      msg: string;
       /** Error Type */
-      type: string
+      type: string;
       /** Input */
-      input?: unknown
+      input?: unknown;
       /** Context */
-      ctx?: Record<string, never>
-    }
+      ctx?: Record<string, never>;
+    };
     /** VerifyEmailRequest */
     VerifyEmailRequest: {
       /** Token */
-      token: string
-    }
-  }
-  responses: never
-  parameters: never
-  requestBodies: never
-  headers: never
-  pathItems: never
+      token: string;
+    };
+  };
+  responses: never;
+  parameters: never;
+  requestBodies: never;
+  headers: never;
+  pathItems: never;
 }
-export type $defs = Record<string, never>
+export type $defs = Record<string, never>;
 export interface operations {
   liveness_health_get: {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
           'application/json': {
-            [key: string]: string
-          }
-        }
-      }
-    }
-  }
+            [key: string]: string;
+          };
+        };
+      };
+    };
+  };
   readiness_health_ready_get: {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
           'application/json': {
-            [key: string]: 'ok' | 'error'
-          }
-        }
-      }
-    }
-  }
+            [key: string]: 'ok' | 'error';
+          };
+        };
+      };
+    };
+  };
   pipeline_health_pipeline_get: {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['PipelineHealth']
-        }
-      }
+          'application/json': components['schemas']['PipelineHealth'];
+        };
+      };
       /** @description Service Unavailable */
       503: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['PipelineHealth']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['PipelineHealth'];
+        };
+      };
+    };
+  };
   version_api_v1_version_get: {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
           'application/json': {
-            [key: string]: string
-          }
-        }
-      }
-    }
-  }
+            [key: string]: string;
+          };
+        };
+      };
+    };
+  };
   register_api_v1_auth_register_post: {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     requestBody: {
       content: {
-        'application/json': components['schemas']['RegisterRequest']
-      }
-    }
+        'application/json': components['schemas']['RegisterRequest'];
+      };
+    };
     responses: {
       /** @description Successful Response */
       202: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['StatusResponse']
-        }
-      }
+          'application/json': components['schemas']['StatusResponse'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   verify_email_api_v1_auth_verify_email_post: {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     requestBody: {
       content: {
-        'application/json': components['schemas']['VerifyEmailRequest']
-      }
-    }
+        'application/json': components['schemas']['VerifyEmailRequest'];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['StatusResponse']
-        }
-      }
+          'application/json': components['schemas']['StatusResponse'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   login_api_v1_auth_login_post: {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
     requestBody: {
       content: {
-        'application/json': components['schemas']['LoginRequest']
-      }
-    }
+        'application/json': components['schemas']['LoginRequest'];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['Me']
-        }
-      }
+          'application/json': components['schemas']['Me'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   logout_api_v1_auth_logout_post: {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
+      query?: never;
+      header?: never;
+      path?: never;
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
-    requestBody?: never
+        mieru_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       204: {
         headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   me_api_v1_me_get: {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
+      query?: never;
+      header?: never;
+      path?: never;
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
-    requestBody?: never
+        mieru_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['Me']
-        }
-      }
+          'application/json': components['schemas']['Me'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   list_sites_api_v1_sites_get: {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
+      query?: never;
+      header?: never;
+      path?: never;
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
-    requestBody?: never
+        mieru_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['SiteOut'][]
-        }
-      }
+          'application/json': components['schemas']['SiteOut'][];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   add_site_api_v1_sites_post: {
     parameters: {
-      query?: never
-      header?: never
-      path?: never
+      query?: never;
+      header?: never;
+      path?: never;
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
+        mieru_session?: string | null;
+      };
+    };
     requestBody: {
       content: {
-        'application/json': components['schemas']['SiteCreate']
-      }
-    }
+        'application/json': components['schemas']['SiteCreate'];
+      };
+    };
     responses: {
       /** @description Successful Response */
       201: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['SiteOut']
-        }
-      }
+          'application/json': components['schemas']['SiteOut'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   get_site_api_v1_sites__site_id__get: {
     parameters: {
-      query?: never
-      header?: never
+      query?: never;
+      header?: never;
       path: {
-        site_id: number
-      }
+        site_id: number;
+      };
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
-    requestBody?: never
+        mieru_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['SiteOut']
-        }
-      }
+          'application/json': components['schemas']['SiteOut'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   delete_site_api_v1_sites__site_id__delete: {
     parameters: {
-      query?: never
-      header?: never
+      query?: never;
+      header?: never;
       path: {
-        site_id: number
-      }
+        site_id: number;
+      };
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
-    requestBody?: never
+        mieru_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       204: {
         headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   update_site_api_v1_sites__site_id__patch: {
     parameters: {
-      query?: never
-      header?: never
+      query?: never;
+      header?: never;
       path: {
-        site_id: number
-      }
+        site_id: number;
+      };
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
+        mieru_session?: string | null;
+      };
+    };
     requestBody: {
       content: {
-        'application/json': components['schemas']['SiteUpdate']
-      }
-    }
+        'application/json': components['schemas']['SiteUpdate'];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['SiteOut']
-        }
-      }
+          'application/json': components['schemas']['SiteOut'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   verify_site_api_v1_sites__site_id__verify_get: {
     parameters: {
-      query?: never
-      header?: never
+      query?: never;
+      header?: never;
       path: {
-        site_id: number
-      }
+        site_id: number;
+      };
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
-    requestBody?: never
+        mieru_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['InstallCheck']
-        }
-      }
+          'application/json': components['schemas']['InstallCheck'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   aggregate_api_v1_sites__site_id__stats_aggregate_get: {
     parameters: {
       query?: {
-        period?: 'today' | 'yesterday' | '7d' | '30d' | 'month' | '12mo' | 'custom'
-        from?: string | null
-        to?: string | null
-        metrics?: string | null
-        filters?: string | null
-      }
-      header?: never
+        period?: 'today' | 'yesterday' | '7d' | '30d' | 'month' | '12mo' | 'custom';
+        from?: string | null;
+        to?: string | null;
+        metrics?: string | null;
+        filters?: string | null;
+      };
+      header?: never;
       path: {
-        site_id: number
-      }
+        site_id: number;
+      };
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
-    requestBody?: never
+        mieru_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['AggregateOut']
-        }
-      }
+          'application/json': components['schemas']['AggregateOut'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   timeseries_api_v1_sites__site_id__stats_timeseries_get: {
     parameters: {
       query?: {
-        period?: 'today' | 'yesterday' | '7d' | '30d' | 'month' | '12mo' | 'custom'
-        from?: string | null
-        to?: string | null
-        metrics?: string | null
-        filters?: string | null
-        interval?: ('hour' | 'day') | null
-      }
-      header?: never
+        period?: 'today' | 'yesterday' | '7d' | '30d' | 'month' | '12mo' | 'custom';
+        from?: string | null;
+        to?: string | null;
+        metrics?: string | null;
+        filters?: string | null;
+        interval?: ('hour' | 'day') | null;
+      };
+      header?: never;
       path: {
-        site_id: number
-      }
+        site_id: number;
+      };
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
-    requestBody?: never
+        mieru_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['TimeseriesOut']
-        }
-      }
+          'application/json': components['schemas']['TimeseriesOut'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   breakdown_api_v1_sites__site_id__stats_breakdown_get: {
     parameters: {
       query?: {
@@ -1142,76 +1142,76 @@ export interface operations {
               | 'browser'
               | 'os'
             )
-          | null
-        period?: 'today' | 'yesterday' | '7d' | '30d' | 'month' | '12mo' | 'custom'
-        from?: string | null
-        to?: string | null
-        metrics?: string | null
-        filters?: string | null
-        limit?: number
-        page?: number
-      }
-      header?: never
+          | null;
+        period?: 'today' | 'yesterday' | '7d' | '30d' | 'month' | '12mo' | 'custom';
+        from?: string | null;
+        to?: string | null;
+        metrics?: string | null;
+        filters?: string | null;
+        limit?: number;
+        page?: number;
+      };
+      header?: never;
       path: {
-        site_id: number
-      }
+        site_id: number;
+      };
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
-    requestBody?: never
+        mieru_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['BreakdownOut']
-        }
-      }
+          'application/json': components['schemas']['BreakdownOut'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
   realtime_api_v1_sites__site_id__stats_realtime_get: {
     parameters: {
-      query?: never
-      header?: never
+      query?: never;
+      header?: never;
       path: {
-        site_id: number
-      }
+        site_id: number;
+      };
       cookie?: {
-        mieru_session?: string | null
-      }
-    }
-    requestBody?: never
+        mieru_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['RealtimeOut']
-        }
-      }
+          'application/json': components['schemas']['RealtimeOut'];
+        };
+      };
       /** @description Validation Error */
       422: {
         headers: {
-          [name: string]: unknown
-        }
+          [name: string]: unknown;
+        };
         content: {
-          'application/json': components['schemas']['HTTPValidationError']
-        }
-      }
-    }
-  }
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
 }
