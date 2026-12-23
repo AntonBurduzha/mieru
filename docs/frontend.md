@@ -205,9 +205,81 @@ Feature-Sliced Design 2.1, pages first: code stays in its page until a second pa
 
 `shared/ui` holds the shadcn components, added with the shadcn CLI (`components.json` points it there) and owned by the repo. They are edited only to change the design system, never for one feature, and keep the exports the app doesn't use yet. Import them file by file (`@/shared/ui/button`).
 
-**Design tokens.** Colours, radii and chart colours are CSS variables in `src/app/styles.css`, with light and dark values (Tailwind v4 `@theme`). Components use the tokens, never raw colours. Text uses the system font stack, with no web-font download. Numbers use `tabular-nums`, so digits don't shift as values update.
+**Design tokens.** Colours, radii and chart colours are CSS variables in `src/app/styles.css`, with light and dark values (Tailwind v4 `@theme`). Components use the tokens, never raw colours. The values, the fonts and the rules are in "Visual design" below. Numbers use `tabular-nums`, so digits don't shift as values update.
 
-**Formatting** (`src/shared/lib/format.ts`, all through `Intl`): compact numbers (`12.3k`) with the exact value in the tooltip, percentages, durations (`2m 31s`), country names through `Intl.DisplayNames`, and flags as emoji from the country code. The app never loads images from outside, so no favicons of referring sites: Mieru never fetches URLs that users supply.
+**Formatting** (`src/shared/lib/format.ts`, all through `Intl`): compact numbers (`12.3k`) with the exact value in the tooltip, percentages, durations (`2m 31s`) and country names through `Intl.DisplayNames`. Flags, browser, OS and source icons are the app's own SVGs ("Visual design", "Icons"). The app never loads images from outside: Mieru never fetches URLs that users supply.
+
+## Visual design
+
+A calm, dense instrument with one hot accent: neutral greys carry the page, and amber marks what is primary or selected. Chosen on 2026-12-23 from four mockup directions (calm, warm, editorial, dense technical): the calm base, with the dense direction's logo and accent.
+
+### Colour
+
+The tokens keep shadcn's names, so the components need no renaming. shadcn's `--accent` stays the neutral hover surface; the brand colour is `--primary`.
+
+| Token | Light | Dark | For |
+|---|---|---|---|
+| `--background` | `#f6f7f9` | `#0b0c0f` | The page |
+| `--card`, `--popover` | `#ffffff` | `#121419` | Panels, the header, popovers |
+| `--border`, `--input` | `#e3e6ea` | `#23272e` | Hairlines, field borders |
+| `--grid` | `#eceef1` | `#1b1e24` | Chart gridlines |
+| `--foreground` | `#0e1014` | `#eceef2` | Text |
+| `--muted-foreground` | `#5b626d` | `#9aa1ad` | Labels, secondary text, the previous period |
+| `--accent` | `#f1f3f6` | `#181b21` | Hover surface |
+| `--primary` | `oklch(73.3% 0.158 68.6)` (`#e8930c`) | `oklch(78.2% 0.158 72.3)` (`#f5a524`) | The primary button, the selected metric's underline, the chart series |
+| `--primary-hover` | `oklch(66.9% 0.148 65.8)` | `oklch(82.3% 0.141 76.9)` | The primary button's hover and press |
+| `--primary-foreground` | `#0d1117` | `#0b0c0f` | Text on `--primary`, never white |
+| `--primary-text` | `oklch(53.6% 0.128 58.1)` | as `--primary` | Links and accent text: 5.4:1 on white, where `--primary` is 2.4:1 |
+| `--tint` | `oklch(96% 0.03 78.8)` | `oklch(25.5% 0.03 70)` | Breakdown bars, a selected row |
+| `--ring` | as `--primary-text` | as `--primary` | The focus ring: 2 px, offset 2 px |
+| `--up`, `--down` | `#16794a`, `#c0352b` | `#4cc38a`, `#ff7b70` | A change that is good, bad |
+| `--live` | `#1f9d5a` | `#4cc38a` | The realtime dot |
+| `--chart-1`, `--chart-2` | `--primary`, `--muted-foreground` | the same | The period (area at 12% in light, 7% in dark), the previous period (dashed) |
+
+- Amber is rare: one primary button a screen, the selected metric, the chart series, the logo's dot. Text in amber on a light ground uses `--primary-text`.
+- A change shows an arrow for its direction and a colour for good or bad: bounce rate down 3 pts is a down arrow in `--up`. The arrow keeps it readable without colour.
+- Live is green, and waiting ("Waiting for the first event") is grey: amber means primary, never a warning.
+- Every pair passes WCAG AA in both themes, the 11 px labels included.
+
+### Type
+
+Geist for the interface, Geist Mono for numbers, paths, axis labels and deltas. Both are SIL OFL, self-hosted as variable `woff2` with the Latin subset, `font-display: swap`, and Geist preloaded, so the LCP budget holds. Weights 400, 500 and 600.
+
+| Role | Style |
+|---|---|
+| Label (stat names, column heads, "Filters") | 11 px, 500, uppercase, letter-spacing 0.06em, `--muted-foreground` |
+| Small (footer, hints, legend) | 12 to 13 px |
+| Body, rows, controls | 14 px, line height 1.4 |
+| Page heading (the domain, form titles) | 16 to 20 px, 600 |
+| Stat value | 28 px, 600, letter-spacing -0.02em |
+
+### Shape and space
+
+- Radius: 4 px for controls, chips, rows and the focus ring; 6 px for panels and cards; 3 px for bars; 2 px for flags.
+- 1 px hairlines in `--border`; no shadows, except on popovers and the tooltip.
+- A 4 px spacing grid. The content is at most 1280 px wide, with 24 px side padding (12 px under 640 px).
+- Controls and breakdown rows are 32 px tall, tabs 40 px.
+
+### Pieces
+
+- **Header:** the logo, a `/`, `SiteSwitcher` and `RealtimeBadge` on the left; `DateRangePicker` and `ThemeToggle` on the right. It wraps at phone width.
+- **Stat cards** share one panel with the chart. Each has its label above, and the value with its delta beside it on one baseline; the delta drops below when the card is narrow. The selected card has a 2 px `--primary` underline and a `--foreground` label. Under 640 px the cards go two a row, the first across both.
+- **Chart:** the period as a `--primary` line over a faint area, the previous period as a dashed `--muted-foreground` line, gridlines in `--grid`, axis labels in Geist Mono. The tooltip is dark in both themes and sits clear of the line.
+- **Breakdown rows:** the 16 px icon, the name (cut with an ellipsis), a `--tint` bar behind the row sized against the largest value, and the count on the right in Geist Mono.
+- **Forms** (login, register, password reset, add site): a centred column 360 to 400 px wide, its heading and subheading centred above it; labels and fields stay left-aligned, the primary button spans the column, and secondary links sit centred below it. In-app forms keep the app header above.
+- **Footer** on every page: a hairline above, `© <year> Mieru` with links to the pages that exist (Docs, Privacy, Terms, Contact once they do), in `--muted-foreground`. The dashboard adds "Times in <site timezone>" on the right. On a short page it stays at the bottom of the window.
+
+### Logo
+
+A viewfinder mark (four corner brackets in `--foreground` around a `--primary` dot) beside the wordmark "mieru" in Geist Mono 600. The mark alone is the favicon (SVG, with PNG fallbacks) and reads at 16 px.
+
+### Icons
+
+- **Interface:** `lucide-react` stroke icons, at 16 px.
+- **Sources:** a bundled set of SVG marks for the common referrers (search engines, social networks, forums and code hosts), matched by domain; any other source gets a neutral globe and "Direct / None" a link glyph. Nothing is fetched, so the set grows by a code change.
+- **Browsers and OS:** a bundled SVG for each common one, a generic glyph for the rest.
+- **Countries:** SVG flags 16 × 12 px, loaded by country code when shown; `ZZ` (unknown) gets a neutral glyph.
+- They are decorative next to their names (`aria-hidden`), and they load with the breakdown's chunk, never on first paint.
 
 ## The dashboard
 
