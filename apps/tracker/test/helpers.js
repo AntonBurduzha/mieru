@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 
 export const ORIGIN = "http://127.0.0.1:5180";
+export const PAGE = `${ORIGIN}/page.html`;
 
 export const DIST_SCRIPT = fileURLToPath(
   new URL("../dist/p.js", import.meta.url),

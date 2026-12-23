@@ -141,7 +141,7 @@ jobs:
           cache-dependency-path: apps/web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: The API types match the backend's schema
-        run: pnpm api:types && git diff --exit-code src/api/schema.d.ts
+        run: pnpm api:types && git diff --exit-code src/shared/api/schema.d.ts
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test

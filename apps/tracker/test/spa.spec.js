@@ -1,7 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ORIGIN, pageview, sent, track } from "./helpers.js";
-
-const PAGE = `${ORIGIN}/page.html`;
+import { ORIGIN, PAGE, pageview, sent, track } from "./helpers.js";
 
 // Resolves after the next popstate has reached every listener, the script's included:
 // the script listens from load, so its listener runs before this one.

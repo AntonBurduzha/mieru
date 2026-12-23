@@ -10,8 +10,13 @@ const proxy = { '/api': { target: 'http://localhost:8000' } }
 
 export default defineConfig({
   plugins: [
-    // Before the React plugin: it writes src/routeTree.gen.ts and splits each route's code
-    tanstackRouter({ target: 'react', autoCodeSplitting: true }),
+    // Before the React plugin: it writes src/app/routeTree.gen.ts and splits each route's code
+    tanstackRouter({
+      target: 'react',
+      autoCodeSplitting: true,
+      routesDirectory: './src/app/routes',
+      generatedRouteTree: './src/app/routeTree.gen.ts',
+    }),
     react(),
     tailwindcss(),
   ],

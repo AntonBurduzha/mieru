@@ -1,35 +1,12 @@
-import { randomInt, randomUUID } from 'node:crypto'
-
 import { expect, test } from '@playwright/test'
 
-import { verifyLink } from './outbox'
+import { logInNewUser } from './stand'
 
 // Focus after a navigation lands on the new page's <h1> (frontend.md section 4). Checked in a
 // real browser: jsdom closes a Radix menu in another order and can't show the menu case
 test('focus: choosing Settings in the account menu puts focus on its <h1>', async ({ page }) => {
-  const email = `focus-${randomUUID()}@example.com`
-  const password = `pw-${randomUUID()}`
-  const headers = { 'X-Real-IP': `203.0.113.${String(randomInt(1, 255))}` }
-  await page.setExtraHTTPHeaders(headers)
-
   // A verified user, made through the API: this test is about the menu, not the sign-up
-  const register = await page.request.post('/api/v1/auth/register', {
-    data: { email, password },
-    headers,
-  })
-  expect(register.status()).toBe(202)
-  const token = new URL(await verifyLink(email), 'http://localhost').searchParams.get('token')
-  const verify = await page.request.post('/api/v1/auth/verify-email', {
-    data: { token },
-    headers,
-  })
-  expect(verify.status()).toBe(200)
-
-  await page.goto('/login')
-  await page.getByLabel('Email', { exact: true }).fill(email)
-  await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.getByText('No sites yet')).toBeVisible()
+  await logInNewUser(page, 'focus')
 
   // The keyboard path of criterion 10: open the menu, choose Settings
   await page.getByRole('button', { name: 'Account' }).focus()

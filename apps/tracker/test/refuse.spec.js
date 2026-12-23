@@ -1,7 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { ORIGIN, calls, event, pageview, sent, track } from "./helpers.js";
+import { PAGE, calls, event, pageview, sent, track } from "./helpers.js";
 
-const PAGE = `${ORIGIN}/page.html`;
 const FILE_PAGE = new URL("fixtures/file.html", import.meta.url).href;
 
 // On the queue page, the stub keeps its calls in mieru.q. A mieru without q is the

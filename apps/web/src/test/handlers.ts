@@ -1,6 +1,6 @@
 import { http, HttpResponse, type PathParams } from 'msw'
 
-import type { components, operations } from '@/api/schema'
+import type { components, operations } from '@/shared/api'
 
 // Bodies are typed from the generated schema, so a backend change breaks the tests' typecheck
 type Schemas = components['schemas']
@@ -129,7 +129,7 @@ export function visitorsHandler(counts: Record<number, number>) {
 type TimeseriesOut = Schemas['TimeseriesOut']
 export type TimeseriesPoint = Schemas['TimeseriesPoint']
 
-export const DASHBOARD_METRICS = [
+const DASHBOARD_METRICS = [
   'visitors',
   'visits',
   'pageviews',
@@ -172,68 +172,69 @@ export type StatsAnswer<T> = T | ((query: URLSearchParams) => T | HttpResponse<E
 export const statsUnavailable = () => errorResponse(503, 'stats_unavailable', 'Stats are busy')
 export const internalError = () => errorResponse(500, 'internal_error', 'Internal server error')
 
+// One stats endpoint: records each request in `requests`, then answers it with `respond`
+function statsRoute(
+  kind: 'aggregate' | 'timeseries' | 'realtime' | 'breakdown',
+  requests: StatsRequest[],
+  respond: (query: URLSearchParams) => Response | Promise<Response>,
+) {
+  return http.get<{ siteId: string }>(
+    `/api/v1/sites/:siteId/stats/${kind}`,
+    ({ params, request }) => {
+      const query = new URL(request.url).searchParams
+      requests.push({ siteId: Number(params.siteId), query })
+      return respond(query)
+    },
+  )
+}
+
 function asksForAllFive(query: URLSearchParams): boolean {
   const asked = (query.get('metrics') ?? '').split(',').sort()
   return JSON.stringify(asked) === JSON.stringify([...DASHBOARD_METRICS].sort())
 }
 
 export function aggregateHandler(answer: StatsAnswer<Totals>, requests: StatsRequest[] = []) {
-  return http.get<{ siteId: string }>(
-    '/api/v1/sites/:siteId/stats/aggregate',
-    ({ params, request }) => {
-      const query = new URL(request.url).searchParams
-      requests.push({ siteId: Number(params.siteId), query })
-      if (!asksForAllFive(query)) {
-        return errorResponse(422, 'validation_failed', 'Unexpected stats metrics')
-      }
-      const totals = typeof answer === 'function' ? answer(query) : answer
-      if (totals instanceof HttpResponse) return totals
-      const results = Object.fromEntries(
-        DASHBOARD_METRICS.map((metric) => [metric, { value: totals[metric], change: null }]),
-      )
-      const body: AggregateOut = { results }
-      return HttpResponse.json(body)
-    },
-  )
+  return statsRoute('aggregate', requests, (query) => {
+    if (!asksForAllFive(query)) {
+      return errorResponse(422, 'validation_failed', 'Unexpected stats metrics')
+    }
+    const totals = typeof answer === 'function' ? answer(query) : answer
+    if (totals instanceof HttpResponse) return totals
+    const results = Object.fromEntries(
+      DASHBOARD_METRICS.map((metric) => [metric, { value: totals[metric], change: null }]),
+    )
+    const body: AggregateOut = { results }
+    return HttpResponse.json(body)
+  })
 }
 
 export function timeseriesHandler(
   answer: StatsAnswer<TimeseriesPoint[]>,
   requests: StatsRequest[] = [],
 ) {
-  return http.get<{ siteId: string }>(
-    '/api/v1/sites/:siteId/stats/timeseries',
-    ({ params, request }) => {
-      const query = new URL(request.url).searchParams
-      requests.push({ siteId: Number(params.siteId), query })
-      if (!asksForAllFive(query)) {
-        return errorResponse(422, 'validation_failed', 'Unexpected stats metrics')
-      }
-      const points = typeof answer === 'function' ? answer(query) : answer
-      if (points instanceof HttpResponse) return points
-      const body: TimeseriesOut = { results: points }
-      return HttpResponse.json(body)
-    },
-  )
+  return statsRoute('timeseries', requests, (query) => {
+    if (!asksForAllFive(query)) {
+      return errorResponse(422, 'validation_failed', 'Unexpected stats metrics')
+    }
+    const points = typeof answer === 'function' ? answer(query) : answer
+    if (points instanceof HttpResponse) return points
+    const body: TimeseriesOut = { results: points }
+    return HttpResponse.json(body)
+  })
 }
 
 type RealtimeOut = Schemas['RealtimeOut']
 
 export function realtimeHandler(answer: StatsAnswer<number>, requests: StatsRequest[] = []) {
-  return http.get<{ siteId: string }>(
-    '/api/v1/sites/:siteId/stats/realtime',
-    ({ params, request }) => {
-      const query = new URL(request.url).searchParams
-      requests.push({ siteId: Number(params.siteId), query })
-      if ([...query.keys()].length > 0) {
-        return errorResponse(422, 'validation_failed', 'Realtime takes no parameters')
-      }
-      const visitors = typeof answer === 'function' ? answer(query) : answer
-      if (visitors instanceof HttpResponse) return visitors
-      const body: RealtimeOut = { visitors }
-      return HttpResponse.json(body)
-    },
-  )
+  return statsRoute('realtime', requests, (query) => {
+    if ([...query.keys()].length > 0) {
+      return errorResponse(422, 'validation_failed', 'Realtime takes no parameters')
+    }
+    const visitors = typeof answer === 'function' ? answer(query) : answer
+    if (visitors instanceof HttpResponse) return visitors
+    const body: RealtimeOut = { visitors }
+    return HttpResponse.json(body)
+  })
 }
 
 type BreakdownOut = Schemas['BreakdownOut']
@@ -266,7 +267,7 @@ export interface BreakdownItem {
   count: number
 }
 
-export function orderingMetric(property: BreakdownProperty): 'visitors' | 'visits' {
+function orderingMetric(property: BreakdownProperty): 'visitors' | 'visits' {
   return property === 'entry_page' || property === 'exit_page' ? 'visits' : 'visitors'
 }
 
@@ -282,41 +283,36 @@ export type BreakdownAnswer =
       | Promise<BreakdownItem[] | HttpResponse<ErrorBody>>)
 
 export function breakdownHandler(answer: BreakdownAnswer, requests: StatsRequest[] = []) {
-  return http.get<{ siteId: string }>(
-    '/api/v1/sites/:siteId/stats/breakdown',
-    async ({ params, request }) => {
-      const query = new URL(request.url).searchParams
-      requests.push({ siteId: Number(params.siteId), query })
-      const property = query.get('property')
-      if (!isBreakdownProperty(property)) {
-        return errorResponse(422, 'validation_failed', 'Unknown breakdown property')
-      }
-      if (query.has('metrics')) {
-        return errorResponse(422, 'validation_failed', 'Unexpected breakdown metrics')
-      }
-      const limit = Number(query.get('limit') ?? '10')
-      const page = Number(query.get('page') ?? '1')
-      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-        return errorResponse(422, 'validation_failed', 'Unexpected breakdown limit')
-      }
-      if (!Number.isInteger(page) || page < 1) {
-        return errorResponse(422, 'validation_failed', 'Unexpected breakdown page')
-      }
-      const items = typeof answer === 'function' ? await answer(property, query) : answer
-      if (items instanceof HttpResponse) return items
-      const metric = orderingMetric(property)
-      const start = (page - 1) * limit
-      const results = items.slice(start, start + limit).map(({ value, count }) => {
-        const row: BreakdownRow = {}
-        row[property] = value
-        row[metric] = count
-        return row
-      })
-      const body: BreakdownOut =
-        start + limit < items.length ? { results, next_page: page + 1 } : { results }
-      return HttpResponse.json(body)
-    },
-  )
+  return statsRoute('breakdown', requests, async (query) => {
+    const property = query.get('property')
+    if (!isBreakdownProperty(property)) {
+      return errorResponse(422, 'validation_failed', 'Unknown breakdown property')
+    }
+    if (query.has('metrics')) {
+      return errorResponse(422, 'validation_failed', 'Unexpected breakdown metrics')
+    }
+    const limit = Number(query.get('limit') ?? '10')
+    const page = Number(query.get('page') ?? '1')
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      return errorResponse(422, 'validation_failed', 'Unexpected breakdown limit')
+    }
+    if (!Number.isInteger(page) || page < 1) {
+      return errorResponse(422, 'validation_failed', 'Unexpected breakdown page')
+    }
+    const items = typeof answer === 'function' ? await answer(property, query) : answer
+    if (items instanceof HttpResponse) return items
+    const metric = orderingMetric(property)
+    const start = (page - 1) * limit
+    const results = items.slice(start, start + limit).map(({ value, count }) => {
+      const row: BreakdownRow = {}
+      row[property] = value
+      row[metric] = count
+      return row
+    })
+    const body: BreakdownOut =
+      start + limit < items.length ? { results, next_page: page + 1 } : { results }
+    return HttpResponse.json(body)
+  })
 }
 
 export function sessionHandlers(me: Me = makeMe()) {

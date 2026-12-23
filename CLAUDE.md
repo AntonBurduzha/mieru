@@ -72,7 +72,7 @@ From the repo root:
 - `pnpm --dir apps/web typecheck`, `lint`, `test`: strict types, ESLint, the Vitest tests (no services needed)
 - `pnpm --dir apps/web build && pnpm --dir apps/web size`: the build, then the gzipped sizes against the budgets of `docs/frontend.md` section 2
 - `pnpm --dir apps/web test:e2e`: the Playwright journeys; starts the api and `vite preview` on :3000 itself, needs `docker compose up -d` (once: `pnpm --dir apps/web exec playwright install chromium`)
-- `pnpm --dir apps/web api:types`: regenerates `src/api/schema.d.ts` from the api's schema (`python -m mieru.tools.openapi`); commit the result
+- `pnpm --dir apps/web api:types`: regenerates `src/shared/api/schema.d.ts` from the api's schema (`python -m mieru.tools.openapi`); commit the result
 - `ops/drills/deploy-under-traffic.sh`: the deploy drill, a deploy under traffic, then sent and stored counts compared; needs `MIERU_HOST` and `MIERU_DOMAIN`, or `--local` for the prod stack rehearsed on the Mac (`README.md`)
 
 ## When compacting

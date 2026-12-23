@@ -3,8 +3,8 @@ import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { render } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 
-import { setUnauthorizedHandler } from '@/api/client'
-import { createAppRouter, sessionExpired } from '@/router'
+import { createAppRouter, sessionExpired } from '@/app/router'
+import { setUnauthorizedHandler } from '@/shared/api'
 
 // No retries: a failure shows at once instead of after backoff
 export function createTestQueryClient(): QueryClient {
