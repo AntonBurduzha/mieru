@@ -1,4 +1,4 @@
-// The size budgets of frontend.md section 2, read from the last `vite build`.
+// The size budgets of frontend.md "Quality bar", read from the last `vite build`.
 // For a route: the gzipped JS a first load of it downloads, which is the entry chunk, the
 // lazy chunks of the route and of its layouts, and every chunk they import statically.
 // Prints one line per budget and exits 1 when one is over.

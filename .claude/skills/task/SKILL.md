@@ -60,7 +60,7 @@ This file is the procedure. `docs/workflow.md` explains the same flow to people;
 2. **Check the dependencies.** If one isn't `done` in the roadmap, name it and stop, unless the developer confirms they want to go ahead.
 3. **Read,** long docs by section (`grep -n '^#' <doc>`, then Read with `offset` and `limit`):
    - the feature entries in `docs/features.json`, and their stories in `docs/product.md`;
-   - `docs/architecture/README.md`, then only the topic files the task touches, and the `decisions.md` index (a full row in `decisions/<topic>.md` only when its reason matters);
+   - `docs/architecture/README.md`, then only the topic files the task touches;
    - `docs/conventions.md`, and `docs/reference/backend-names.md` for backend interfaces;
    - `docs/frontend.md`, the sections the web work touches;
    - the code the task changes, and the installed versions.

@@ -19,7 +19,7 @@ from mieru.stats.breakdowns import (
 from mieru.stats.filters import FILTER_PROPERTIES
 from mieru.stats.metrics import METRICS
 
-# The conventions' order (section 5, Stats API)
+# The order of the Stats API's breakdown properties
 ELEVEN: list[BreakdownProperty] = [
   "source",
   "utm_source",

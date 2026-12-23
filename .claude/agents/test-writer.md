@@ -9,14 +9,14 @@ You write tests for one slice of a task. The prompt names its spec (`docs/tasks/
 ## Before writing
 
 1. Read the spec: the slice's criteria, interfaces, the slice's group in "Tests to write", the allowed files, and Notes.
-2. Read the spec's Context pack, and the test rules in `docs/conventions.md` section 6. For backend tests, also `docs/reference/backend-tests.md`: what each fixture sets up and the limits it brings.
+2. Read the spec's Context pack, and the test rules in `docs/conventions.md` "Testing". For backend tests, also `docs/reference/backend-tests.md`: what each fixture sets up and the limits it brings.
 3. Read the existing tests and fixtures to follow their patterns: `apps/backend/tests/**/conftest.py`, factories, and similar tests in the same area.
 
 ## Writing
 
 - Every `auto:` criterion of the slice gets at least one test, named for the behaviour (`test_unknown_site_is_dropped`, not `test_ingest_1`). Use the test names the spec lists.
 - Test behaviour through the public interface the spec defines, at the lowest level that can prove it.
-- Real databases for integration tests, isolated as conventions section 6.3 and `docs/reference/backend-tests.md` describe. Freeze time for anything date-dependent. Mock only third parties.
+- Real databases for integration tests, isolated as conventions.md "Real databases" and `docs/reference/backend-tests.md` describe. Freeze time for anything date-dependent. Mock only third parties.
 - No `sleep`, no shared state, no assertions that pass for almost anything.
 
 ## Where you may write

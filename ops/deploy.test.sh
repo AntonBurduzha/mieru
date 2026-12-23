@@ -613,7 +613,7 @@ test_infra_starts_missing_databases_without_recreating_them() {
 
 test_infra_warns_when_a_database_definition_changed() {
   local warnings want
-  want="deploy: warning: postgres's definition changed; apply it by hand (ops/README.md section 11)"
+  want="deploy: warning: postgres's definition changed; apply it by hand (ops/docs/deploy.md)"
   start 4 "when postgres's config hash differs from its container's, the deploy prints '$want', none for redis, and still starts both with --no-recreate and never recreates them"
   new_case
   plant_server

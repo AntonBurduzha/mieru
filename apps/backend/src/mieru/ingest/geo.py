@@ -1,4 +1,4 @@
-"""The country of an IP address, from DB-IP's free country file (decision 51).
+"""The country of an IP address, from DB-IP's free country file.
 
 Looked up for kept events only, inside ingest, before the IP is discarded.
 """

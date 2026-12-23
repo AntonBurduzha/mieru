@@ -48,7 +48,7 @@ Every run makes exactly one commit, never a series, so a branch rolls back in on
 
 ## 4. Write the message
 
-Use conventional commits (`docs/conventions.md` section 8).
+Use conventional commits (`docs/conventions.md` "Git").
 
 - **Format:** `type(scope): subject`.
   - Types: `feat`, `fix`, `test`, `refactor`, `perf`, `docs`, `chore`, `ci`, `build`.

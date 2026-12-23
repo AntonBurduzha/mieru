@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { logInNewUser } from './stand';
 
-// Focus after a navigation lands on the new page's <h1> (frontend.md section 4). Checked in a
+// Focus after a navigation lands on the new page's <h1> (frontend.md "Routes"). Checked in a
 // real browser: jsdom closes a Radix menu in another order and can't show the menu case
 test('focus: choosing Settings in the account menu puts focus on its <h1>', async ({ page }) => {
   // A verified user, made through the API: this test is about the menu, not the sign-up

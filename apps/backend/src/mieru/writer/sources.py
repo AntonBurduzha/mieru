@@ -1,4 +1,4 @@
-"""The traffic source and UTM tags of an event, from its URL and its referrer (decision 53)."""
+"""The traffic source and UTM tags of an event, from its URL and its referrer."""
 
 import re
 from dataclasses import dataclass

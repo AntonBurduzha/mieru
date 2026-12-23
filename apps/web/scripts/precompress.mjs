@@ -1,5 +1,5 @@
 // Writes a gzip copy beside every text file of the build, which Caddy serves as is
-// (`file_server { precompressed gzip }`, frontend.md section 3). Level 9: each file is
+// (`file_server { precompressed gzip }`, frontend.md "Rendering and deploy"). Level 9: each file is
 // compressed once, at build time, so the slowest level costs nothing at request time.
 // dist/.vite/ holds the manifest for scripts/size.mjs and is never served.
 import { readdir, readFile, writeFile } from 'node:fs/promises';

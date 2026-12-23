@@ -346,7 +346,7 @@
         "@tanstack/query/mutation-property-order": "error",
         "@tanstack/router/create-route-property-order": "warn",
         "@tanstack/router/route-param-names": "error",
-        // Visitor text is shown as text, never as HTML (frontend.md section 8). oxlint has no
+        // Visitor text is shown as text, never as HTML (frontend.md "The dashboard"). oxlint has no
         // no-restricted-syntax, so react/no-danger guards dangerouslySetInnerHTML.
         "react/no-danger": "error",
         "typescript/only-throw-error": [
