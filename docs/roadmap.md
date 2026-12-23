@@ -4,7 +4,7 @@
 
 ## Now
 
-**Next:** T26: the security pass checks the CSP against the self-hosted fonts.
+**Next:** T38: comparison and the sites table, then T39, then T26 (the security pass checks the CSP against the self-hosted fonts).
 
 **Open questions:**
 
@@ -30,7 +30,9 @@
 | ID | Task | Features | Depends | Status |
 |---|---|---|---|---|
 | T37 | **Visual design.** The design of [frontend.md](frontend.md), "Visual design", across the app: the tokens and self-hosted fonts, the logo and favicon, the header, stat cards, chart, breakdown rows with the bundled icons and SVG flags, the centred forms and the footer, in both themes | | T34, T36 | done |
-| T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30, T31, T35, T37 | todo |
+| T38 | **Comparison and the sites table.** `compare=previous_period` on the aggregate and timeseries endpoints fills `change`; the stat cards show their change; the chart draws the previous period dashed, with a legend, the subtitle, the tooltip's previous value and a table column; `/sites` becomes a table: a letter avatar, a 30-day sparkline, visitors and change per site (one query per row through the existing endpoints), "Waiting for the first event" and an install callout for a site without events, the site count in the footer; "+ Add filter" picks a property, then a value from its breakdown | | T37 | todo |
+| T39 | **Password reset.** "Forgot password?" on login: a reset link by email through `email_tokens` with a new purpose `reset_password` (a CHECK migration), request and confirm endpoints with rate limits like register's, the two forms; a reset ends every session | | T37 | todo |
+| T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30, T31, T35, T37, T38, T39 | todo |
 
 ## After the MVP
 
@@ -40,7 +42,7 @@ Planned after the launch, roughly in this order. Each gets a task id when it's n
 2. OAuth for MCP connectors (D9), so claude.ai and ChatGPT connect
 3. Goals and custom-property breakdowns (D5)
 4. Shared links (D7)
-5. Comparison and CSV export (D8)
+5. CSV export (D8; the comparison with the previous period is built in T38)
 6. Plans, quotas and usage (A3)
 7. Stripe in test mode (A4)
 8. Email alerts and the weekly report (A5, A6)
