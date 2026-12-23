@@ -6,7 +6,6 @@ Every app of the run shares the one in-memory provider of tests/conftest.py. Its
 are cumulative, so each test reads a value before the action and compares after it.
 """
 
-from collections.abc import Mapping
 from pathlib import Path
 
 import httpx
@@ -14,21 +13,22 @@ import pytest
 import structlog
 from opentelemetry.sdk.metrics.export import HistogramDataPoint
 from opentelemetry.trace import SpanKind
-from opentelemetry.util.types import AttributeValue
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 from structlog.testing import capture_logs
-from tests.conftest import TelemetryProbe
+from tests.conftest import SpyCounter, TelemetryProbe
 from tests.integration.api.conftest import (
   DEFAULT_IP,
   PASSWORD,
   REGISTER,
-  RegisterVerified,
+  Caller,
   auth_settings_for,
   build_auth_app,
   fresh_email,
+  get_stats,
+  site_of,
+  stats_path,
 )
-from tests.integration.api.test_stats import Member, get_stats, new_member, site_of, stats_path
 from tests.integration.conftest import serve
 
 from mieru.core.config import Settings
@@ -47,23 +47,6 @@ STATS_QUERIES = [
   pytest.param("realtime", {}, id="realtime"),
 ]
 KINDS = ("aggregate", "timeseries", "breakdown", "realtime")
-
-
-@pytest.fixture
-async def member(
-  auth_client: httpx.AsyncClient, register_verified: RegisterVerified, db_session: AsyncSession
-) -> Member:
-  return await new_member(auth_client, register_verified, db_session)
-
-
-class SpyCounter:
-  """Stands in for a counter and keeps every add, so a test sees the ones of one app."""
-
-  def __init__(self) -> None:
-    self.adds: list[tuple[float, dict[str, AttributeValue]]] = []
-
-  def add(self, amount: float, attributes: Mapping[str, AttributeValue] | None = None) -> None:
-    self.adds.append((amount, dict(attributes or {})))
 
 
 def readings(telemetry: TelemetryProbe) -> dict[str, float]:
@@ -85,18 +68,18 @@ def change(before: dict[str, float], after: dict[str, float]) -> dict[str, float
 async def test_cache_miss_then_hit_and_query_duration_by_kind(
   telemetry: TelemetryProbe,
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   endpoint: str,
   params: dict[str, str],
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   nothing = dict.fromkeys(["hit", "miss", *KINDS], 0.0)
 
   before = readings(telemetry)
-  first = await get_stats(auth_client, member, site.id, endpoint, params)
+  first = await get_stats(auth_client, caller, site.id, endpoint, params)
   after_first = readings(telemetry)
-  repeat = await get_stats(auth_client, member, site.id, endpoint, params)
+  repeat = await get_stats(auth_client, caller, site.id, endpoint, params)
   after_repeat = readings(telemetry)
 
   assert (first.status_code, repeat.status_code) == (200, 200), (first.text, repeat.text)
@@ -117,14 +100,14 @@ async def test_cache_miss_then_hit_and_query_duration_by_kind(
 async def test_api_span_uses_route_template(
   telemetry: TelemetryProbe,
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   template = "/api/v1/sites/{site_id}/stats/aggregate"
   raw_path = stats_path(site.id, "aggregate")
 
-  response = await get_stats(auth_client, member, site.id, "aggregate", {"period": "today"})
+  response = await get_stats(auth_client, caller, site.id, "aggregate", {"period": "today"})
 
   assert response.status_code == 200, response.text
   spans = telemetry.spans()

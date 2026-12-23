@@ -1,46 +1,36 @@
-import json
-from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 import httpx
 import pytest
 import time_machine
 from fastapi import FastAPI
-from pydantic import RedisDsn, Secret
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 from structlog.testing import capture_logs
 from tests.factories import make_site
 from tests.integration.conftest import serve
-from tests.integration.ingest.conftest import Refresh, stream_fields
+from tests.integration.ingest.conftest import (
+  CURL,
+  NOON,
+  Refresh,
+  event,
+  load_caches,
+  post_event,
+  redis_down,
+  stream_entries,
+  stream_fields,
+)
 
-from mieru.core import clock, redis
 from mieru.core.config import Settings
 from mieru.ingest.app import create_app
 from mieru.ingest.pipeline import MAX_BODY_BYTES
-from mieru.ingest.refresh import refresh_once
-from mieru.ingest.stream import StreamEntry
 
 pytestmark = pytest.mark.integration
 
-NOON = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
 PRIVACY_IP = "203.0.113.77"  # a documentation range, never a real visitor
 
-
-def event(domain: str, **fields: object) -> bytes:
-  return json.dumps({"n": "pageview", "d": domain, "u": f"https://{domain}/"} | fields).encode()
-
-
-async def post(
-  client: httpx.AsyncClient, body: bytes, ip: str = PRIVACY_IP, **headers: str
-) -> httpx.Response:
-  # Content-Type as the tracker sends it: text/plain needs no CORS preflight
-  base = {"Content-Type": "text/plain", "User-Agent": "MieruTest/1.0", "X-Real-IP": ip}
-  return await client.post("/api/event", content=body, headers=base | headers)
-
-
-async def entries(redis_db: Redis) -> list[StreamEntry]:
-  return [StreamEntry.from_fields(fields) for fields in await stream_fields(redis_db)]
+post = partial(post_event, ip=PRIVACY_IP, user_agent="MieruTest/1.0")
 
 
 async def test_accepted_event_is_appended_to_the_stream(
@@ -54,7 +44,7 @@ async def test_accepted_event_is_appended_to_the_stream(
 
   assert response.status_code == 202
   assert "x-mieru-dropped" not in response.headers
-  [entry] = await entries(redis_db)
+  [entry] = await stream_entries(redis_db)
   assert (entry.v, entry.site_id, entry.org_id) == (1, site.id, site.organization_id)
   assert entry.ts == 1_794_657_600_000  # NOON in milliseconds
   assert (entry.n, entry.u, entry.r, entry.p) == (
@@ -107,7 +97,7 @@ async def test_unknown_site_check_matches_www_and_capitals(
   await refresh()
   response = await post(client, event("WWW.Spelled.EXAMPLE"))
   assert "x-mieru-dropped" not in response.headers
-  assert len(await entries(redis_db)) == 1
+  assert len(await stream_entries(redis_db)) == 1
 
 
 async def test_ip_from_x_real_ip_decides_the_visitor_and_forwarded_headers_do_not(
@@ -120,7 +110,7 @@ async def test_ip_from_x_real_ip_decides_the_visitor_and_forwarded_headers_do_no
   await post(client, body, **{"X-Forwarded-For": "198.51.100.1", "Forwarded": "for=198.51.100.1"})
   await post(client, body, ip="198.51.100.2")
 
-  first, forwarded, other_ip = await entries(redis_db)
+  first, forwarded, other_ip = await stream_entries(redis_db)
   assert forwarded.vid == first.vid
   assert other_ip.vid != first.vid
 
@@ -147,18 +137,12 @@ async def test_redis_unavailable_still_answers_202(
   await make_site(db_session, domain="redis-down.example")
   await refresh()
   delivery = ingest_app.state.delivery
-  # Port 1 has nothing listening: the connection is refused at once
-  down = settings.model_copy(update={"redis_url": Secret(RedisDsn("redis://127.0.0.1:1/0"))})
-  working, delivery.redis = delivery.redis, redis.connect(down)
-  try:
+  async with redis_down(delivery, settings):
     with capture_logs() as logs:
       response = await post(client, event("redis-down.example"))
     # Checked before Redis comes back, so the background drain can't have run yet
     held = list(delivery.queue.oldest(10))
     stored = await stream_fields(redis_db)
-  finally:
-    dead, delivery.redis = delivery.redis, working
-    await dead.aclose()
   # Held, not dropped: the answer is the same as for a kept event
   assert response.status_code == 202
   assert "x-mieru-dropped" not in response.headers
@@ -172,12 +156,6 @@ async def test_redis_unavailable_still_answers_202(
 
 NL_IP = "198.51.100.7"  # in 198.51.100.0/24, which the test file maps to NL
 DE_IP = "2001:db8::1"  # in 2001:db8::/32, which it maps to DE
-CURL = "curl/8.7.1"
-
-
-async def load_caches(app: FastAPI, db_session: AsyncSession) -> None:
-  """What the refresh fixture does, for an app the test built with its own settings"""
-  await refresh_once(db_session, app.state.sites, app.state.salts, today=clock.today())
 
 
 @pytest.mark.parametrize(("ip", "country"), [(NL_IP, "NL"), (DE_IP, "DE")], ids=["ipv4", "ipv6"])
@@ -195,7 +173,7 @@ async def test_country_of_an_event_comes_from_its_ip(
 
   assert response.status_code == 202
   assert "x-mieru-dropped" not in response.headers
-  [entry] = await entries(redis_db)
+  [entry] = await stream_entries(redis_db)
   assert entry.cc == country
 
 
@@ -269,5 +247,5 @@ async def test_country_file_unavailable_is_logged_and_events_get_zz(
   assert startup["geoip"] is None
   assert response.status_code == 202
   assert "x-mieru-dropped" not in response.headers
-  [entry] = await entries(redis_db)
+  [entry] = await stream_entries(redis_db)
   assert entry.cc == "ZZ"

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
+from tests.factories import count_events
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings
@@ -39,13 +40,6 @@ def argv(site_id: int, *, events: int, days: int = 5, seed: int = 3) -> list[str
   ]
 
 
-async def count_rows(ch: AsyncClient, site_id: int) -> int:
-  result = await ch.query(
-    "SELECT count() FROM events WHERE site_id = {site_id:UInt32}", parameters={"site_id": site_id}
-  )
-  return int(result.result_rows[0][0])
-
-
 async def stored_rows(ch: AsyncClient, site_id: int) -> list[tuple[object, ...]]:
   result = await ch.query(
     "SELECT toUnixTimestamp(timestamp), name, pathname, visitor_id, session_id"
@@ -77,7 +71,7 @@ async def test_seed_stores_more_than_one_block_in_full(
 
   assert code == 0
   assert capsys.readouterr().out == f"inserted 25000 events for site {site_id}\n"
-  assert await count_rows(ch, site_id) == 25_000
+  assert await count_events(ch, site_id) == 25_000
 
 
 async def test_a_second_identical_run_stores_nothing_new(
@@ -88,7 +82,7 @@ async def test_a_second_identical_run_stores_nothing_new(
   assert await run(parse_args(args), clickhouse, env="test") == 0
   assert await run(parse_args(args), clickhouse, env="test") == 0
 
-  assert await count_rows(ch, site_id) == 12_000
+  assert await count_events(ch, site_id) == 12_000
 
 
 async def test_another_seed_is_another_set_of_rows(
@@ -97,7 +91,7 @@ async def test_another_seed_is_another_set_of_rows(
   assert await run(parse_args(argv(site_id, events=200, seed=1)), clickhouse, env="test") == 0
   assert await run(parse_args(argv(site_id, events=200, seed=2)), clickhouse, env="test") == 0
 
-  assert await count_rows(ch, site_id) == 400
+  assert await count_events(ch, site_id) == 400
 
 
 async def test_in_prod_the_seed_exits_1_and_stores_nothing(
@@ -107,4 +101,4 @@ async def test_in_prod_the_seed_exits_1_and_stores_nothing(
 
   assert code == 1
   assert "inserted" not in capsys.readouterr().out
-  assert await count_rows(ch, site_id) == 0
+  assert await count_events(ch, site_id) == 0

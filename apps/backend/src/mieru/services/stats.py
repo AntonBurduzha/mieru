@@ -1,7 +1,6 @@
 """Stats for a site the user can read: the membership check, the cache, then ClickHouse."""
 
 from collections.abc import Sequence
-from datetime import date
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -10,16 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mieru.core import clock
 from mieru.core.clickhouse import ClickHouse
-from mieru.core.errors import NotFound
 from mieru.models import Site
-from mieru.repositories.sites import get_site_for_user
 from mieru.schemas.stats import (
   AggregateOut,
   BreakdownOut,
   MetricValue,
   RealtimeOut,
+  StatsRange,
   TimeseriesOut,
 )
+from mieru.services.sites import site_for
 from mieru.stats import queries
 from mieru.stats.breakdowns import BreakdownProperty, parse_breakdown_metrics
 from mieru.stats.cache import REALTIME_TTL_S, cached, range_ttl, stats_key
@@ -28,7 +27,6 @@ from mieru.stats.metrics import AGGREGATE_DEFAULT, TIMESERIES_DEFAULT, Metric, p
 from mieru.stats.periods import (
   DateRange,
   Interval,
-  Period,
   choose_interval,
   invalid,
   resolve_period,
@@ -42,18 +40,13 @@ async def get_aggregate(
   ch: ClickHouse,
   user_id: UUID,
   site_id: int,
-  *,
-  period: Period,
-  date_from: date | None,
-  date_to: date | None,
-  metrics: str | None,
-  filters: str | None,
+  stats_range: StatsRange,
 ) -> AggregateOut:
   """The site's headline numbers for a period, in the site's timezone."""
   site = await readable_site(session, user_id, site_id)
-  dates = resolve_period(period, local_today(site.timezone), date_from=date_from, date_to=date_to)
-  asked = parse_metrics(metrics, default=AGGREGATE_DEFAULT)
-  parsed = parse_filters(filters)
+  dates = resolve_dates(stats_range, site.timezone)
+  asked = parse_metrics(stats_range.metrics, default=AGGREGATE_DEFAULT)
+  parsed = parse_filters(stats_range.filters)
 
   async def compute() -> AggregateOut:
     values = await queries.aggregate(
@@ -71,20 +64,16 @@ async def get_timeseries(
   ch: ClickHouse,
   user_id: UUID,
   site_id: int,
+  stats_range: StatsRange,
   *,
-  period: Period,
-  date_from: date | None,
-  date_to: date | None,
-  metrics: str | None,
-  filters: str | None,
   interval: Interval | None,
 ) -> TimeseriesOut:
   """The site's trend for a period, by hour or by day, in the site's timezone."""
   site = await readable_site(session, user_id, site_id)
-  dates = resolve_period(period, local_today(site.timezone), date_from=date_from, date_to=date_to)
+  dates = resolve_dates(stats_range, site.timezone)
   chosen = choose_interval(dates, interval)
-  asked = parse_metrics(metrics, default=TIMESERIES_DEFAULT)
-  parsed = parse_filters(filters)
+  asked = parse_metrics(stats_range.metrics, default=TIMESERIES_DEFAULT)
+  parsed = parse_filters(stats_range.filters)
 
   async def compute() -> TimeseriesOut:
     points = await queries.timeseries(
@@ -110,13 +99,9 @@ async def get_breakdown(
   ch: ClickHouse,
   user_id: UUID,
   site_id: int,
+  stats_range: StatsRange,
   *,
-  period: Period,
-  date_from: date | None,
-  date_to: date | None,
   by: BreakdownProperty | None,
-  metrics: str | None,
-  filters: str | None,
   limit: int,
   page: int,
 ) -> BreakdownOut:
@@ -125,9 +110,9 @@ async def get_breakdown(
   # Checked after the membership, as the other parameters are: a foreign site is a 404
   if by is None:
     raise invalid("property_required")
-  dates = resolve_period(period, local_today(site.timezone), date_from=date_from, date_to=date_to)
-  asked = parse_breakdown_metrics(metrics, by)
-  parsed = parse_filters(filters)
+  dates = resolve_dates(stats_range, site.timezone)
+  asked = parse_breakdown_metrics(stats_range.metrics, by)
+  parsed = parse_filters(stats_range.filters)
 
   async def compute() -> BreakdownOut:
     return await queries.breakdown(
@@ -194,15 +179,16 @@ def range_entry(
 
 
 async def readable_site(session: AsyncSession, user_id: UUID, site_id: int) -> Site:
-  """A site of one of the user's organizations; 404 for any other id, so none can be probed."""
-  site = await get_site_for_user(session, user_id, site_id)
-  if site is None:
-    raise NotFound("Site not found")
+  """The site as site_for finds it, with the Postgres transaction ended."""
+  site = await site_for(session, user_id, site_id)
   # End the transaction first: a slow ClickHouse must not hold a Postgres connection
   await session.commit()
   return site
 
 
-def local_today(timezone: str) -> date:
-  """Today's date where the site is: the periods count from it."""
-  return clock.now().astimezone(ZoneInfo(timezone)).date()
+def resolve_dates(stats_range: StatsRange, timezone: str) -> DateRange:
+  """The dates of the range asked; the periods count from today where the site is."""
+  today = clock.now().astimezone(ZoneInfo(timezone)).date()
+  return resolve_period(
+    stats_range.period, today, date_from=stats_range.date_from, date_to=stats_range.date_to
+  )

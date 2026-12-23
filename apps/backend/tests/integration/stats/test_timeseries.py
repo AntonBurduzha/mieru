@@ -11,8 +11,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
-from tests.factories import insert_events, make_event
-from tests.integration.stats.conftest import entry_of, exit_of, expected_metrics, visits_of
+from tests.factories import insert_events, make_event, page_view
+from tests.integration.stats.conftest import KYIV, entry_of, exit_of, expected_metrics, visits_of
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.schemas.stats import TimeseriesPoint
@@ -24,7 +24,6 @@ from mieru.writer.enrich import EventRow
 
 pytestmark = pytest.mark.integration
 
-KYIV = "Europe/Kyiv"
 ALL: list[Metric] = ["visitors", "visits", "pageviews", "events", "bounce_rate", "visit_duration"]
 
 FALL_BACK_HOURS = [f"2026-10-25T{hour:02d}:00:00+03:00" for hour in range(4)] + [
@@ -33,11 +32,6 @@ FALL_BACK_HOURS = [f"2026-10-25T{hour:02d}:00:00+03:00" for hour in range(4)] + 
 SPRING_FORWARD_HOURS = [f"2026-03-29T{hour:02d}:00:00+02:00" for hour in range(3)] + [
   f"2026-03-29T{hour:02d}:00:00+03:00" for hour in range(4, 24)
 ]
-
-
-def page_view(site_id: int, at: datetime) -> dict[str, object]:
-  """A one-view visit at that instant."""
-  return make_event(site_id, timestamp=at, session_start=at)
 
 
 def series(points: list[TimeseriesPoint], metric: str) -> list[tuple[str, int]]:

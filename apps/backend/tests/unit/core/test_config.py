@@ -233,3 +233,45 @@ def test_endpoint_unset_by_default(value: str | None, monkeypatch: pytest.Monkey
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", value)
 
   assert required().otel_exporter_otlp_endpoint is None
+
+
+# Origins (T33): the base URLs with no trailing "/", for headers, links and exporters
+
+
+def test_origin_defaults_have_no_trailing_slash() -> None:
+  settings = required()
+
+  assert settings.app_origin == "http://localhost:3000"
+  assert settings.ingest_origin == "http://localhost:8001"
+
+
+@pytest.mark.parametrize(
+  ("url", "origin"),
+  [
+    ("https://mieru.io", "https://mieru.io"),
+    ("https://mieru.io/", "https://mieru.io"),
+    ("http://localhost:3000/", "http://localhost:3000"),
+  ],
+)
+def test_origin_strips_the_trailing_slash(url: str, origin: str) -> None:
+  settings = required(app_base_url=url, ingest_base_url=url)
+
+  assert settings.app_origin == origin
+  assert settings.ingest_origin == origin
+
+
+def test_origin_otlp_base_is_none_when_the_endpoint_is_unset() -> None:
+  assert required().otlp_base is None
+
+
+@pytest.mark.parametrize("endpoint", ["http://lgtm:4318", "http://lgtm:4318/"])
+def test_origin_otlp_base_strips_the_trailing_slash(endpoint: str) -> None:
+  assert required(otel_exporter_otlp_endpoint=endpoint).otlp_base == "http://lgtm:4318"
+
+
+def test_origin_properties_are_not_settings() -> None:
+  # derived from the base URLs: no env var of their own, and not in the dump
+  dumped = required().model_dump()
+
+  assert {"app_origin", "ingest_origin", "otlp_base"}.isdisjoint(dumped)
+  assert {"app_base_url", "ingest_base_url"} <= dumped.keys()

@@ -23,6 +23,28 @@ class Query:
   parameters: dict[str, object]
 
 
+@dataclass(frozen=True)
+class Scope:
+  """What every stats query reads: one site, [start, end) in UTC, its timezone, the filters."""
+
+  site_id: int
+  timezone: str
+  start: datetime
+  end: datetime
+  filters: tuple[Filter, ...]
+
+  def parameters(self) -> dict[str, object]:
+    """The values of every placeholder; a filter's goes under its property's name."""
+    values: dict[str, object] = {
+      "site_id": self.site_id,
+      "start": self.start,
+      "end": self.end,
+      "tz": self.timezone,
+    }
+    values.update((item.property, item.value) for item in self.filters)
+    return values
+
+
 # One site, one period. The sort key starts with site_id and the date, so ClickHouse
 # reads only the site's slice of those days
 EVENTS_SCOPE: Final = (
@@ -35,16 +57,20 @@ SESSIONS_SCOPE: Final = (
 )
 
 # The session properties: the same column in events (copied onto every event) and in
-# sessions. Each placeholder is named after its property, which comes from this list
+# sessions, read as text by a breakdown. country is a FixedString(2), read as a String
+SESSION_COLUMN_VALUES: Final[dict[str, str]] = {
+  "source": "source",
+  "utm_source": "utm_source",
+  "utm_medium": "utm_medium",
+  "utm_campaign": "utm_campaign",
+  "country": "toString(country)",
+  "device": "device",
+  "browser": "browser",
+  "os": "os",
+}
+# Each placeholder is named after its property, which comes from the table above
 SESSION_FILTERS: Final[dict[str, str]] = {
-  "source": "source = {source:String}",
-  "utm_source": "utm_source = {utm_source:String}",
-  "utm_medium": "utm_medium = {utm_medium:String}",
-  "utm_campaign": "utm_campaign = {utm_campaign:String}",
-  "country": "country = {country:String}",
-  "device": "device = {device:String}",
-  "browser": "browser = {browser:String}",
-  "os": "os = {os:String}",
+  prop: prop + " = {" + prop + ":String}" for prop in SESSION_COLUMN_VALUES
 }
 PAGE_ON_EVENTS: Final = "pathname = {page:String}"
 # A visit "has" a page when one of its page views in the period is that path
@@ -56,28 +82,9 @@ PAGE_ON_SESSIONS: Final = (
 
 # A visit's entry and exit page live only in sessions, as states merged per session. The
 # merged value gets its own alias, so it can't be mistaken for the stored state
-VISIT_PAGE_MERGES: Final[dict[str, str]] = {
-  "entry_page": "argMinMerge(entry_page) AS entry_path",
-  "exit_page": "argMaxMerge(exit_page) AS exit_path",
-}
-VISIT_PAGE_ALIASES: Final[dict[str, str]] = {"entry_page": "entry_path", "exit_page": "exit_path"}
-# On merged visits: the visits with that entry or exit page
-VISIT_PAGE_ON_SESSIONS: Final[dict[str, str]] = {
-  "entry_page": "entry_path = {entry_page:String}",
-  "exit_page": "exit_path = {exit_page:String}",
-}
-# On events: the events of those visits, among the visits started in the range
-VISIT_PAGE_ON_EVENTS: Final[dict[str, str]] = {
-  "entry_page": (
-    "session_id IN (SELECT session_id FROM sessions WHERE "  # noqa: S608 (constants only)
-    + SESSIONS_SCOPE
-    + " GROUP BY session_id HAVING argMinMerge(entry_page) = {entry_page:String})"
-  ),
-  "exit_page": (
-    "session_id IN (SELECT session_id FROM sessions WHERE "  # noqa: S608 (constants only)
-    + SESSIONS_SCOPE
-    + " GROUP BY session_id HAVING argMaxMerge(exit_page) = {exit_page:String})"
-  ),
+VISIT_PAGE_MERGES: Final[dict[str, tuple[str, str]]] = {
+  "entry_page": ("argMinMerge", "entry_path"),
+  "exit_page": ("argMaxMerge", "exit_path"),
 }
 
 EVENT_COUNTS: Final = (
@@ -93,27 +100,6 @@ SESSION_COUNTS: Final = (
   "count() AS visits, countIf(pageviews = 1) AS bounces, sum(duration) AS duration"
 )
 
-# A bucket's key: the Unix time of the local hour's start, or the local date
-EVENT_BUCKETS: Final[dict[Interval, str]] = {
-  "hour": "toUnixTimestamp(toStartOfHour(timestamp, {tz:String}))",
-  "day": "toDate(timestamp, {tz:String})",
-}
-SESSION_BUCKETS: Final[dict[Interval, str]] = {
-  "hour": "toUnixTimestamp(toStartOfHour(session_start, {tz:String}))",
-  "day": "toDate(session_start, {tz:String})",
-}
-
-# What a breakdown groups by, as text. country is a FixedString(2), read as a String
-SESSION_COLUMN_VALUES: Final[dict[str, str]] = {
-  "source": "source",
-  "utm_source": "utm_source",
-  "utm_medium": "utm_medium",
-  "utm_campaign": "utm_campaign",
-  "country": "toString(country)",
-  "device": "device",
-  "browser": "browser",
-  "os": "os",
-}
 EVENT_BREAKDOWN_VALUES: Final[dict[str, str]] = {**SESSION_COLUMN_VALUES, "page": "pathname"}
 # Rows most first, then by value, so a page always holds the same rows
 EVENTS_ORDER: Final = " ORDER BY visitors DESC, value ASC"
@@ -129,79 +115,52 @@ REALTIME: Final = (
 )
 
 
-def events_query(
-  site_id: int,
-  *,
-  start: datetime,
-  end: datetime,
-  timezone: str,
-  filters: Sequence[Filter],
-  interval: Interval | None = None,
-) -> Query:
+def events_query(scope: Scope, *, interval: Interval | None = None) -> Query:
   """Visitors, page views and events in [start, end): one row, or one per bucket."""
-  where = " AND ".join(event_conditions(filters))
-  if interval is None:
-    sql = f"SELECT {EVENT_COUNTS} FROM events WHERE {where}"  # noqa: S608 (constants only)
-  else:
-    bucket = EVENT_BUCKETS[interval]
-    sql = f"SELECT {bucket} AS bucket, {EVENT_COUNTS} FROM events WHERE {where} GROUP BY bucket"  # noqa: S608 (constants only)
-  return Query(sql, parameters(site_id, start, end, timezone, filters))
+  where = " AND ".join(event_conditions(scope.filters))
+  return counts_query(EVENT_COUNTS, f"events WHERE {where}", "timestamp", scope, interval)
 
 
-def sessions_query(
-  site_id: int,
-  *,
-  start: datetime,
-  end: datetime,
-  timezone: str,
-  filters: Sequence[Filter],
-  interval: Interval | None = None,
-) -> Query:
+def sessions_query(scope: Scope, *, interval: Interval | None = None) -> Query:
   """Visits, bounces and their total length, for sessions started in [start, end)."""
-  merged, outer = merged_sessions(filters)
+  merged, outer = merged_sessions(scope.filters)
   where = f" WHERE {' AND '.join(outer)}" if outer else ""
-  if interval is None:
-    sql = f"SELECT {SESSION_COUNTS} FROM ({merged}){where}"  # noqa: S608 (constants only)
-  else:
-    bucket = SESSION_BUCKETS[interval]
-    sql = f"SELECT {bucket} AS bucket, {SESSION_COUNTS} FROM ({merged}){where} GROUP BY bucket"  # noqa: S608 (constants only)
-  return Query(sql, parameters(site_id, start, end, timezone, filters))
+  return counts_query(SESSION_COUNTS, f"({merged}){where}", "session_start", scope, interval)
 
 
-def events_breakdown_query(
-  site_id: int,
-  *,
-  by: str,
-  start: datetime,
-  end: datetime,
-  timezone: str,
-  filters: Sequence[Filter],
-  limit: int,
-  offset: int,
+def counts_query(
+  counts: str, source: str, time: str, scope: Scope, interval: Interval | None
 ) -> Query:
+  """The counts over a source: one row, or one per bucket of its time column.
+
+  A bucket's key is the Unix time of the local hour's start, or the local date.
+  """
+  if interval is None:
+    return Query(f"SELECT {counts} FROM {source}", scope.parameters())  # noqa: S608 (constants only)
+  local = time + ", {tz:String}"
+  bucket = f"toUnixTimestamp(toStartOfHour({local}))" if interval == "hour" else f"toDate({local})"
+  sql = f"SELECT {bucket} AS bucket, {counts} FROM {source} GROUP BY bucket"  # noqa: S608 (constants only)
+  return Query(sql, scope.parameters())
+
+
+def events_breakdown_query(scope: Scope, *, by: str, limit: int, offset: int) -> Query:
   """One page of (value, visitors, pageviews, events) rows, most visitors first."""
   value = EVENT_BREAKDOWN_VALUES.get(by)
   if value is None:
     raise ValueError(f"not an events breakdown: {by!r}")
   # An empty value (no UTM tag) is no row
-  where = " AND ".join([*event_conditions(filters), f"{value} != ''"])
+  where = " AND ".join([*event_conditions(scope.filters), f"{value} != ''"])
   sql = (
     f"SELECT {value} AS value, {EVENT_COUNTS} FROM events WHERE {where}"  # noqa: S608 (constants only)
     f" GROUP BY value{EVENTS_ORDER}{PAGING}"
   )
-  values = parameters(site_id, start, end, timezone, filters)
-  values.update(row_limit=limit, row_offset=offset)
-  return Query(sql, values)
+  return Query(sql, {**scope.parameters(), "row_limit": limit, "row_offset": offset})
 
 
 def sessions_breakdown_query(
-  site_id: int,
+  scope: Scope,
   *,
   by: str,
-  start: datetime,
-  end: datetime,
-  timezone: str,
-  filters: Sequence[Filter],
   limit: int | None = None,
   offset: int | None = None,
   keys: Sequence[str] | None = None,
@@ -216,16 +175,17 @@ def sessions_breakdown_query(
     if keys is not None:
       inner.append(column + IN_KEYS)
   elif by in VISIT_PAGE_MERGES:
-    value = f"{VISIT_PAGE_ALIASES[by]} AS value"
+    alias = VISIT_PAGE_MERGES[by][1]
+    value = f"{alias} AS value"
     if keys is not None:
-      outer.append(VISIT_PAGE_ALIASES[by] + IN_KEYS)
+      outer.append(alias + IN_KEYS)
   else:
     raise ValueError(f"not a sessions breakdown: {by!r}")
-  merged, conditions = merged_sessions(filters, extra=inner, value=value, by=by)
+  merged, conditions = merged_sessions(scope.filters, extra=inner, value=value, by=by)
   # A visit without a page view has no entry page: no row
   where = " AND ".join([*conditions, *outer, "value != ''"])
   sql = f"SELECT value, {SESSION_COUNTS} FROM ({merged}) WHERE {where} GROUP BY value"  # noqa: S608 (constants only)
-  values = parameters(site_id, start, end, timezone, filters)
+  values = scope.parameters()
   if keys is not None:
     values["keys"] = list(keys)
   elif limit is None or offset is None:
@@ -242,13 +202,20 @@ def realtime_query(site_id: int, *, since: datetime) -> Query:
 
 
 def event_conditions(filters: Sequence[Filter]) -> list[str]:
-  """The WHERE conditions of an events query: its scope, then one per filter."""
+  """The WHERE conditions of an events query: its scope, then one per filter.
+
+  An entry or exit page keeps the events of the visits started in the range with that page.
+  """
   conditions = [EVENTS_SCOPE]
   for item in filters:
     if item.property == "page":
       conditions.append(PAGE_ON_EVENTS)
-    elif item.property in VISIT_PAGE_ON_EVENTS:
-      conditions.append(VISIT_PAGE_ON_EVENTS[item.property])
+    elif item.property in VISIT_PAGE_MERGES:
+      page, (merge, _) = item.property, VISIT_PAGE_MERGES[item.property]
+      conditions.append(
+        "session_id IN (SELECT session_id FROM sessions WHERE "  # noqa: S608 (constants only)
+        f"{SESSIONS_SCOPE} GROUP BY session_id HAVING {merge}({page}) = {{{page}:String}})"
+      )
     else:
       conditions.append(session_filter(item))
   return conditions
@@ -273,13 +240,16 @@ def merged_sessions(
   for item in filters:
     if item.property == "page":
       conditions.append(PAGE_ON_SESSIONS)
-    elif item.property in VISIT_PAGE_ON_SESSIONS:
-      outer.append(VISIT_PAGE_ON_SESSIONS[item.property])
+    elif item.property in VISIT_PAGE_MERGES:
+      outer.append(VISIT_PAGE_MERGES[item.property][1] + " = {" + item.property + ":String}")
       pages.add(item.property)
     else:
       conditions.append(session_filter(item))
   conditions.extend(extra)
-  columns = [SESSION_COLUMNS, *(VISIT_PAGE_MERGES[page] for page in sorted(pages))]
+  columns = [SESSION_COLUMNS]
+  for page in sorted(pages):
+    merge, alias = VISIT_PAGE_MERGES[page]
+    columns.append(f"{merge}({page}) AS {alias}")
   if value is not None:
     columns.append(value)
   sql = f"SELECT {', '.join(columns)} FROM sessions WHERE {' AND '.join(conditions)}{SESSION_GROUP}"  # noqa: S608 (constants only)
@@ -292,13 +262,3 @@ def session_filter(item: Filter) -> str:
   if condition is None:
     raise ValueError(f"not a filter property: {item.property!r}")
   return condition
-
-
-def parameters(
-  site_id: int, start: datetime, end: datetime, timezone: str, filters: Sequence[Filter]
-) -> dict[str, object]:
-  """The values of every placeholder; a filter's goes under its property's name."""
-  values: dict[str, object] = {"site_id": site_id, "start": start, "end": end, "tz": timezone}
-  for item in filters:
-    values[item.property] = item.value
-  return values

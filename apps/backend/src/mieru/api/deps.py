@@ -1,4 +1,3 @@
-import hashlib
 from collections.abc import AsyncIterator
 from typing import Annotated
 
@@ -9,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings
 from mieru.core.email import Mailer
+from mieru.core.security import short_hash
 from mieru.services.auth import CurrentSession, authenticate
 
 SESSION_COOKIE = "mieru_session"
@@ -48,7 +48,7 @@ def client_key(request: Request) -> str:
   """A short hash of the caller's IP, for the limiter keys; the raw IP goes no further."""
   # X-Real-IP is set by Caddy; without Caddy (a local run) the TCP peer is the caller
   ip = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
-  return hashlib.sha256(ip.encode()).hexdigest()[:16]
+  return short_hash(ip)
 
 
 DbSession = Annotated[AsyncSession, Depends(get_session)]

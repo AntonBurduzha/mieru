@@ -1,5 +1,7 @@
 import socket
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import structlog
@@ -15,8 +17,8 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
-from opentelemetry.trace import SpanKind, Status, StatusCode
-from opentelemetry.util.types import AttributeValue
+from opentelemetry.trace import Span, SpanKind, Status, StatusCode
+from opentelemetry.util.types import Attributes, AttributeValue
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from mieru.core.config import Settings
@@ -85,11 +87,7 @@ def setup_telemetry(
       "deployment.environment": settings.env,
     }
   )
-  base = (
-    str(settings.otel_exporter_otlp_endpoint).rstrip("/")
-    if settings.otel_exporter_otlp_endpoint is not None
-    else None
-  )
+  base = settings.otlp_base
   # The SDK's own metrics about its exporters stay out of the app's series
   quiet = NoOpMeterProvider()
 
@@ -123,7 +121,39 @@ def setup_telemetry(
   return _installed
 
 
-tracer = trace.get_tracer(__name__)
+_tracer = trace.get_tracer(__name__)
+
+
+@contextmanager
+def error_span(
+  name: str,
+  *,
+  tracer: trace.Tracer | None = None,
+  kind: SpanKind = SpanKind.INTERNAL,
+  attributes: Attributes = None,
+) -> Iterator[Span]:
+  """The current span of work that may fail: ERROR when it raises, the error re-raised.
+  Given the caller's tracer, the span keeps the caller's module as its scope."""
+  # No exception event and no description: an error's message can hold a visitor's values
+  with (tracer or _tracer).start_as_current_span(
+    name,
+    kind=kind,
+    attributes=attributes,
+    record_exception=False,
+    set_status_on_exception=False,
+  ) as span:
+    try:
+      yield span
+    except Exception:
+      span.set_status(Status(StatusCode.ERROR))
+      raise
+
+
+def start_at_zero(counter: Counter, *attribute_sets: Attributes) -> None:
+  """Export the counter from startup, once per attribute set: its first increase is then one
+  that an alert's increase() or rate() sees, never a series that appears out of nothing."""
+  for attributes in attribute_sets or (None,):
+    counter.add(0, attributes)
 
 
 class TelemetryMiddleware:
@@ -157,8 +187,9 @@ class TelemetryMiddleware:
         status = message["status"]
       await send(message)
 
-    # No exception event: its message and stack trace can hold a request's values
-    with tracer.start_as_current_span(
+    # No exception event: its message and stack trace can hold a request's values. Not
+    # error_span: the status comes from the response's, set below
+    with _tracer.start_as_current_span(
       method,
       kind=SpanKind.SERVER,
       attributes={"http.request.method": method},

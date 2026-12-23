@@ -1,61 +1,23 @@
-import asyncio
 import time
-from collections.abc import AsyncIterator
 
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
 from clickhouse_connect.driver.exceptions import OperationalError
-from pydantic import AnyHttpUrl, Secret
 from redis.asyncio import Redis
 from structlog.testing import capture_logs
-from tests.factories import make_entry
+from tests.factories import count_events, make_entry
+from tests.integration.writer.conftest import append, clickhouse_down, cycle, pending
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings
 from mieru.ingest import stream
-from mieru.ingest.stream import STREAM, StreamEntry
-from mieru.writer.consumer import GROUP, ensure_group, run_once
+from mieru.ingest.stream import STREAM
+from mieru.writer.consumer import ensure_group
 from mieru.writer.sessions import session_id
 
 pytestmark = pytest.mark.integration
 
 PROBE_UA = "MieruPrivacyProbe/1.0"
-# Nothing listens on port 1, so every connection is refused at once
-CLICKHOUSE_DOWN = "http://mieru:mieru@127.0.0.1:1/mieru_test"
-
-
-@pytest.fixture
-async def clickhouse(settings: Settings) -> AsyncIterator[ClickHouse]:
-  """The writer's lazy client for mieru_test"""
-  client = ClickHouse(settings)
-  yield client
-  await client.close()
-
-
-async def cycle(
-  redis_db: Redis, clickhouse: ClickHouse, *, batch_max: int = 100, flush_ms: int = 100
-) -> int:
-  """One writer cycle with fast settings, and no stop request"""
-  return await run_once(
-    redis_db, clickhouse, batch_max=batch_max, flush_ms=flush_ms, stop=asyncio.Event()
-  )
-
-
-async def append(redis_db: Redis, entries: list[StreamEntry]) -> None:
-  for entry in entries:
-    await stream.append(redis_db, entry)
-
-
-async def count_rows(ch: AsyncClient, site_id: int) -> int:
-  result = await ch.query(
-    "SELECT count() FROM events WHERE site_id = {site_id:UInt32}", parameters={"site_id": site_id}
-  )
-  return int(result.result_rows[0][0])
-
-
-async def pending(redis_db: Redis) -> int:
-  summary = await redis_db.xpending(STREAM, GROUP)
-  return int(summary["pending"])
 
 
 async def test_entries_are_stored_and_removed_from_redis(
@@ -108,7 +70,7 @@ async def test_a_batch_by_size_stops_at_batch_max(
   assert await cycle(redis_db, clickhouse, batch_max=3, flush_ms=5000) == 3
   assert time.monotonic() - started < 1
   assert await cycle(redis_db, clickhouse, batch_max=3) == 2
-  assert await count_rows(ch, site_id) == 5
+  assert await count_events(ch, site_id) == 5
 
 
 async def test_a_batch_by_time_waits_flush_ms_for_more(
@@ -134,21 +96,19 @@ async def test_an_empty_stream_gives_an_empty_cycle(
 async def test_a_failed_insert_leaves_every_entry_pending(
   redis_db: Redis, ch: AsyncClient, clickhouse: ClickHouse, settings: Settings, site_id: int
 ) -> None:
-  down = ClickHouse(
-    settings.model_copy(update={"clickhouse_url": Secret(AnyHttpUrl(CLICKHOUSE_DOWN))})
-  )
+  down = clickhouse_down(settings)
   await ensure_group(redis_db)
   await append(redis_db, [make_entry(site_id) for _ in range(3)])
 
   with pytest.raises(OperationalError):
     await cycle(redis_db, down)
-  assert await count_rows(ch, site_id) == 0
+  assert await count_events(ch, site_id) == 0
   assert await pending(redis_db) == 3
   assert await redis_db.xlen(STREAM) == 3
 
   # ClickHouse is back: the pending entries are read first, and stored once
   assert await cycle(redis_db, clickhouse) == 3
-  assert await count_rows(ch, site_id) == 3
+  assert await count_events(ch, site_id) == 3
   assert await pending(redis_db) == 0
 
 
@@ -159,7 +119,7 @@ async def test_entries_from_before_group_creation_are_read(
   await ensure_group(redis_db)
 
   assert await cycle(redis_db, clickhouse) == 2
-  assert await count_rows(ch, site_id) == 2
+  assert await count_events(ch, site_id) == 2
 
 
 async def test_a_deleted_stream_gets_its_group_back(
@@ -170,7 +130,7 @@ async def test_a_deleted_stream_gets_its_group_back(
   await append(redis_db, [make_entry(site_id)])
 
   assert await cycle(redis_db, clickhouse) == 1
-  assert await count_rows(ch, site_id) == 1
+  assert await count_events(ch, site_id) == 1
 
 
 async def test_an_invalid_entry_is_dropped_and_logged_without_its_fields(
@@ -188,6 +148,6 @@ async def test_an_invalid_entry_is_dropped_and_logged_without_its_fields(
     {"event": "entry_invalid", "entry_id": bad_id, "error_type": "KeyError", "log_level": "warning"}
   ]
   assert PROBE_UA not in str(logs)
-  assert await count_rows(ch, site_id) == 2
+  assert await count_events(ch, site_id) == 2
   assert await redis_db.xlen(STREAM) == 0
   assert await pending(redis_db) == 0

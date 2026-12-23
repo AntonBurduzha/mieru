@@ -37,12 +37,6 @@ query_duration = meter.create_histogram(
 )
 
 
-def start_cache_counter() -> None:
-  """Export both results from startup, so the first hit and the first miss are increases."""
-  for result in ("hit", "miss"):
-    cache_counter.add(0, {"result": result})
-
-
 def stats_key(kind: str, site_id: int, parts: Mapping[str, object]) -> str:
   """The key of one answer: the prefix and a SHA-256 of the query, so no value shows in it."""
   query = dict(parts)

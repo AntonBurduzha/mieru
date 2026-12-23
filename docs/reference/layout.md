@@ -69,7 +69,7 @@ mieru/
     │   ├── data/             # dbip-country-lite.mmdb, from ops/fetch-geoip.sh, gitignored; the image copies it
     │   ├── .outbox/          # the dev email outbox: one .eml per email (EMAIL_OUTBOX_DIR), gitignored
     │   ├── src/mieru/
-    │   │   ├── core/         # config, logging, errors, clock, redis, clickhouse, health, security (+ common_passwords.txt), email, ratelimit
+    │   │   ├── core/         # config, logging, errors, clock, redis, clickhouse, health, security (+ common_passwords.txt), email, ratelimit, urls, lifecycle
     │   │   ├── db/           # SQLAlchemy engine and sessions
     │   │   ├── models/       # SQLAlchemy tables: the database shape
     │   │   ├── schemas/      # Pydantic models: the API shape
@@ -82,7 +82,7 @@ mieru/
     │   │   ├── worker/       # __main__, rotation (the hourly salt rotation); later more tasks
     │   │   └── tools/        # command-line tools: create_site.py, ch_migrate.py, seed.py, openapi.py (the api's schema, for the web app's types)
     │   └── tests/
-    │       ├── factories.py  # make_organization, make_site, make_user, make_membership, make_event, make_entry: valid objects with overridable defaults
+    │       ├── factories.py  # make_organization, make_site, make_user, make_membership, make_event, page_view, make_entry: valid objects with overridable defaults; insert_events, count_events
     │       ├── unit/         # no I/O, milliseconds
     │       ├── integration/  # real Postgres, Redis and ClickHouse from compose
     │       └── e2e/          # the whole pipeline: payload -> ClickHouse -> the stats API

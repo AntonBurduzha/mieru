@@ -12,6 +12,7 @@ from mieru.core.security import (
   is_common_password,
   needs_rehash,
   new_token,
+  short_hash,
   verify_password,
 )
 
@@ -115,3 +116,12 @@ def test_common_passwords_file_names_its_source_and_holds_only_long_entries() ->
   # The 10+ character entries of the NCSC 100k list number in the thousands
   assert len(listed) > 1000
   assert [entry for entry in listed if len(entry) < 10] == []
+
+
+@pytest.mark.parametrize(
+  ("value", "expected"),
+  [("203.0.113.1", "a1ceb3dc7b127ea2"), ("user@example.com", "b4c9a289323b21a0")],
+)
+def test_short_hash_is_the_sha256_prefix_in_limiter_keys(value: str, expected: str) -> None:
+  # sha256(value)[:16]: the rl: Redis keys keep this part, so it must never change
+  assert short_hash(value) == expected

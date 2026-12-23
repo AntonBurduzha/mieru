@@ -3,7 +3,6 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Response, status
 
 from mieru.api.deps import AppSettings, ClickHouseDep, CurrentUser, DbSession, RedisClient
-from mieru.core.config import Settings
 from mieru.schemas.sites import InstallCheck, SiteCreate, SiteOut, SiteUpdate
 from mieru.services import sites
 
@@ -13,16 +12,12 @@ router = APIRouter(prefix="/api/v1", tags=["sites"])
 SiteId = Annotated[int, Path(ge=1, le=2**31 - 1)]
 
 
-def _ingest_url(settings: Settings) -> str:
-  return str(settings.ingest_base_url).rstrip("/")
-
-
 @router.get("/sites")
 async def list_sites(
   current: CurrentUser, session: DbSession, settings: AppSettings
 ) -> list[SiteOut]:
   """The sites of the caller's organizations, oldest first."""
-  return await sites.list_sites(session, current.user_id, ingest_base_url=_ingest_url(settings))
+  return await sites.list_sites(session, current.user_id, ingest_base_url=settings.ingest_origin)
 
 
 @router.post("/sites", status_code=status.HTTP_201_CREATED)
@@ -40,7 +35,7 @@ async def add_site(
     current.user_id,
     domain=body.domain,
     timezone=body.timezone,
-    ingest_base_url=_ingest_url(settings),
+    ingest_base_url=settings.ingest_origin,
   )
 
 
@@ -50,7 +45,7 @@ async def get_site(
 ) -> SiteOut:
   """One site of the caller's organizations."""
   return await sites.get_site(
-    session, current.user_id, site_id, ingest_base_url=_ingest_url(settings)
+    session, current.user_id, site_id, ingest_base_url=settings.ingest_origin
   )
 
 
@@ -71,7 +66,7 @@ async def update_site(
     site_id,
     domain=body.domain,
     timezone=body.timezone,
-    ingest_base_url=_ingest_url(settings),
+    ingest_base_url=settings.ingest_origin,
   )
 
 

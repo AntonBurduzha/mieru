@@ -1,7 +1,7 @@
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from mieru.core.errors import error_response
+from mieru.core.errors import BadOrigin, error_response
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
@@ -22,7 +22,9 @@ class OriginCheckMiddleware:
       origin = Headers(scope=scope).get("origin")
       if origin is not None and origin != self.allowed_origin:
         # Middleware sits outside the app's exception handlers, so it answers itself
-        response = error_response(403, "bad_origin", "Request from another origin")
+        response = error_response(
+          BadOrigin.status_code, BadOrigin.code, "Request from another origin"
+        )
         await response(scope, receive, send)
         return
     await self.app(scope, receive, send)

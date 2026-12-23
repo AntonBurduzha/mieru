@@ -1,19 +1,15 @@
 """python -m mieru.writer as Docker runs it: a process of its own, stopped by a signal."""
 
 import asyncio
-import os
 import signal
-import sys
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from pathlib import Path
+from functools import partial
 
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
 from redis.asyncio import Redis
-from tests.factories import make_entry
-from tests.integration.conftest import eventually
-from tests.integration.writer.test_consumer import cycle, pending
+from tests.factories import count_events, make_entry
+from tests.integration.conftest import entry_point, eventually, stop
+from tests.integration.writer.conftest import T, cycle, pending
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings
@@ -24,49 +20,7 @@ from mieru.writer.sessions import SessionRecord, session_id, session_key
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
-BACKEND_DIR = Path(__file__).resolve().parents[3]
-T = 1_795_262_400_000  # 2026-11-21 12:00:00 UTC, in milliseconds since the epoch
-
-
-@asynccontextmanager
-async def writer(settings: Settings, **env: str) -> AsyncIterator[asyncio.subprocess.Process]:
-  """The writer in a subprocess, on the test databases; killed if a test leaves it running"""
-  test_env = {
-    "ENV": "test",
-    "DATABASE_URL": str(settings.database_url.get_secret_value()),
-    "REDIS_URL": str(settings.redis_url.get_secret_value()),
-    "CLICKHOUSE_URL": str(settings.clickhouse_url.get_secret_value()),
-  }
-  process = await asyncio.create_subprocess_exec(
-    sys.executable,
-    "-m",
-    "mieru.writer",
-    cwd=BACKEND_DIR,
-    env=os.environ | test_env | env,
-    stdout=asyncio.subprocess.PIPE,
-    stderr=asyncio.subprocess.PIPE,
-  )
-  try:
-    yield process
-  finally:
-    if process.returncode is None:
-      process.kill()
-      await process.wait()
-
-
-async def stop(process: asyncio.subprocess.Process, *, timeout_s: float = 3) -> str:
-  """Send SIGTERM and return the log, failing if the process outlives the timeout"""
-  process.send_signal(signal.SIGTERM)
-  async with asyncio.timeout(timeout_s):
-    _stdout, stderr = await process.communicate()
-  return stderr.decode()
-
-
-async def count_rows(ch: AsyncClient, site_id: int) -> int:
-  result = await ch.query(
-    "SELECT count() FROM events WHERE site_id = {site_id:UInt32}", parameters={"site_id": site_id}
-  )
-  return int(result.result_rows[0][0])
+writer = partial(entry_point, "mieru.writer")
 
 
 async def sessions_of(ch: AsyncClient, site_id: int) -> list[tuple[int, int, int, int]]:
@@ -108,7 +62,7 @@ async def test_sigterm_stores_the_batch_being_collected(
 
   assert process.returncode == 0, log
   assert "shutdown_complete" in log
-  assert await count_rows(ch, site_id) == 3
+  assert await count_events(ch, site_id) == 3
   assert await redis_db.xlen(STREAM) == 0
 
 
@@ -162,7 +116,7 @@ async def test_a_crash_after_the_insert_stores_each_event_once(
   log = stderr.decode()
   assert process.returncode == -signal.SIGKILL, log
   assert "crash_after_insert" in log
-  assert await count_rows(ch, site_id) == 4
+  assert await count_events(ch, site_id) == 4
   assert await pending(redis_db) == 4
   assert await redis_db.keys("sess:*") == []
 
@@ -178,7 +132,7 @@ async def test_a_crash_after_the_insert_stores_each_event_once(
 
   # Each event once, and each session once: page views and events are not doubled
   first_sid, second_sid = session_id(ids[0]), session_id(ids[1])
-  assert await count_rows(ch, site_id) == 4
+  assert await count_events(ch, site_id) == 4
   assert await sessions_of(ch, site_id) == sorted(
     [(first.vid, first_sid, 2, 3), (second.vid, second_sid, 1, 1)]
   )

@@ -1,6 +1,25 @@
-from pydantic import BaseModel
+from datetime import date
+
+from pydantic import BaseModel, Field
 
 from mieru.stats.metrics import Metric
+from mieru.stats.periods import Period
+
+# The dates ClickHouse's DateTime can hold (1970 to early 2106). Outside them a date is
+# FastAPI's own 422; at year 1 or 9999 the period arithmetic would overflow into a 500
+FIRST_DATE = date(1970, 1, 1)
+LAST_DATE = date(2105, 12, 31)
+
+
+class StatsRange(BaseModel):
+  """The query parameters of every ranged stats route."""
+
+  period: Period = "30d"
+  # from is a Python keyword, so the field has another name and from as its alias
+  date_from: date | None = Field(None, alias="from", ge=FIRST_DATE, le=LAST_DATE)
+  date_to: date | None = Field(None, alias="to", ge=FIRST_DATE, le=LAST_DATE)
+  metrics: str | None = None
+  filters: str | None = None
 
 
 class MetricValue(BaseModel):
@@ -13,10 +32,7 @@ class AggregateOut(BaseModel):
   results: dict[Metric, MetricValue]
 
 
-class TimeseriesPoint(BaseModel):
-  """One bucket. Only the metrics asked for are set; the route leaves out the rest."""
-
-  date: str
+class MetricFields(BaseModel):
   visitors: int | None = None
   visits: int | None = None
   pageviews: int | None = None
@@ -25,16 +41,11 @@ class TimeseriesPoint(BaseModel):
   visit_duration: int | None = None
 
 
-class TimeseriesOut(BaseModel):
-  results: list[TimeseriesPoint]
+class BucketField(BaseModel):
+  date: str
 
 
-class BreakdownRow(BaseModel):
-  """One value of the property broken down by, and the metrics asked for.
-
-  Only those are set; the route leaves out the rest.
-  """
-
+class PropertyFields(BaseModel):
   source: str | None = None
   utm_source: str | None = None
   utm_medium: str | None = None
@@ -46,12 +57,22 @@ class BreakdownRow(BaseModel):
   device: str | None = None
   browser: str | None = None
   os: str | None = None
-  visitors: int | None = None
-  visits: int | None = None
-  pageviews: int | None = None
-  events: int | None = None
-  bounce_rate: int | None = None
-  visit_duration: int | None = None
+
+
+# Fields come from the last base first, so the metrics stay after the date or the property
+class TimeseriesPoint(MetricFields, BucketField):
+  """One bucket. Only the metrics asked for are set; the route leaves out the rest."""
+
+
+class TimeseriesOut(BaseModel):
+  results: list[TimeseriesPoint]
+
+
+class BreakdownRow(MetricFields, PropertyFields):
+  """One value of the property broken down by, and the metrics asked for.
+
+  Only those are set; the route leaves out the rest.
+  """
 
 
 class BreakdownOut(BaseModel):

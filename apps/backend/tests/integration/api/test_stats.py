@@ -8,134 +8,67 @@ site, so its 404 comes from the tenant check, not from a route that isn't there.
 """
 
 import re
-from collections.abc import AsyncIterator, Mapping
-from dataclasses import dataclass
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
-import time_machine
 from clickhouse_connect.driver.asyncclient import AsyncClient
 from fastapi import FastAPI
 from pydantic import AnyHttpUrl, Secret
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.factories import insert_events, make_event, make_membership, make_organization, make_site
+from tests.factories import (
+  insert_events,
+  make_event,
+  make_membership,
+  make_organization,
+  make_site,
+  page_view,
+)
 from tests.integration.api.conftest import (
-  ME,
+  NOW,
   SITES,
+  UNKNOWN_SITE_ID,
+  Caller,
   RegisterVerified,
   auth_settings_for,
   build_auth_app,
-  cookie,
-  fresh_ip,
-  log_in,
+  error,
+  get_stats,
+  logged_in,
+  site_of,
 )
-from tests.integration.conftest import serve
+from tests.integration.conftest import DEAD_READER_URL, serve
 from tests.integration.test_tenant_isolation import guarded_calls
 
 from mieru.core.config import Settings
-from mieru.models import Organization, Site, User
 
 pytestmark = pytest.mark.integration
 
-NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 KYIV = "Europe/Kyiv"
-# The largest id a sites row can hold (int4): the sequence never gets near it
-UNKNOWN_SITE_ID = 2**31 - 1
-# Nothing listens on port 1
-DEAD_READER_URL = "http://mieru_reader:mieru@127.0.0.1:1/mieru_test"
 HEADLINE = ["visitors", "visits", "pageviews", "bounce_rate", "visit_duration"]
-ENDPOINTS = [
-  pytest.param("aggregate", id="aggregate"),
-  pytest.param("timeseries", id="timeseries"),
+FOUR_ENDPOINTS = [
+  pytest.param("aggregate", {"period": "today"}, id="aggregate"),
+  pytest.param("timeseries", {"period": "today"}, id="timeseries"),
+  pytest.param("breakdown", {"property": "source", "period": "today"}, id="breakdown"),
+  pytest.param("realtime", {}, id="realtime"),
 ]
-
-
-@dataclass(frozen=True)
-class Member:
-  """A verified user, logged in, who owns the organization they got at signup."""
-
-  token: str
-  organization: Organization
-
-  @property
-  def headers(self) -> dict[str, str]:
-    return cookie(self.token)
-
-
-@pytest.fixture
-async def member(
-  auth_client: httpx.AsyncClient, register_verified: RegisterVerified, db_session: AsyncSession
-) -> Member:
-  return await new_member(auth_client, register_verified, db_session)
-
-
-async def new_member(
-  auth_client: httpx.AsyncClient, register_verified: RegisterVerified, db_session: AsyncSession
-) -> Member:
-  """A verified user, logged in, with the organization they got at signup."""
-  account = await register_verified()
-  token = await log_in(auth_client, account.email, account.password, ip=fresh_ip())
-  response = await auth_client.get(ME, headers=cookie(token))
-  assert response.status_code == 200, response.text
-  organization = await db_session.get(Organization, UUID(response.json()["organizations"][0]["id"]))
-  assert organization is not None
-  return Member(token=token, organization=organization)
-
-
-async def site_of(session: AsyncSession, member: Member, *, timezone: str = "UTC") -> Site:
-  """A committed site of the member's organization."""
-  site = await make_site(session, organization=member.organization, timezone=timezone)
-  await session.commit()
-  return site
-
-
-def stats_path(site_id: int, endpoint: str) -> str:
-  return f"{SITES}/{site_id}/stats/{endpoint}"
-
-
-async def get_stats(
-  client: httpx.AsyncClient,
-  member: Member,
-  site_id: int,
-  endpoint: str,
-  params: Mapping[str, str] | None = None,
-  *,
-  at: datetime = NOW,
-) -> httpx.Response:
-  """The stats request, with time frozen at NOW, or at another moment when asked."""
-  with time_machine.travel(at, tick=False):
-    return await client.get(
-      stats_path(site_id, endpoint), params=params or {}, headers=member.headers
-    )
-
-
-def page_view(site_id: int, at: datetime, **overrides: object) -> dict[str, object]:
-  """A one-view visit at that instant."""
-  return make_event(site_id, timestamp=at, session_start=at, **overrides)
 
 
 def value(number: int) -> dict[str, object]:
   return {"value": number, "change": None}
 
 
-def error(response: httpx.Response) -> dict[str, object]:
-  body = response.json()["error"]
-  assert isinstance(body, dict)
-  return body
-
-
 # Both shapes
 
 
 async def test_aggregate_answers_the_metrics_asked_in_their_order(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   start = NOW - timedelta(hours=2)
   await insert_events(
     ch,
@@ -158,7 +91,7 @@ async def test_aggregate_answers_the_metrics_asked_in_their_order(
 
   response = await get_stats(
     auth_client,
-    member,
+    caller,
     site.id,
     "aggregate",
     {"period": "today", "metrics": "pageviews,visitors,visits"},
@@ -172,9 +105,9 @@ async def test_aggregate_answers_the_metrics_asked_in_their_order(
 
 
 async def test_timeseries_answers_one_point_per_day_with_only_the_metrics_asked(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   await insert_events(
     ch,
     [
@@ -185,7 +118,7 @@ async def test_timeseries_answers_one_point_per_day_with_only_the_metrics_asked(
   )
 
   response = await get_stats(
-    auth_client, member, site.id, "timeseries", {"period": "7d", "metrics": "pageviews,visitors"}
+    auth_client, caller, site.id, "timeseries", {"period": "7d", "metrics": "pageviews,visitors"}
   )
 
   assert response.status_code == 200, response.text
@@ -202,9 +135,9 @@ async def test_timeseries_answers_one_point_per_day_with_only_the_metrics_asked(
 
 
 async def test_aggregate_applies_the_filters(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   today = NOW - timedelta(hours=1)
   await insert_events(
     ch,
@@ -218,7 +151,7 @@ async def test_aggregate_applies_the_filters(
 
   response = await get_stats(
     auth_client,
-    member,
+    caller,
     site.id,
     "aggregate",
     {
@@ -233,9 +166,9 @@ async def test_aggregate_applies_the_filters(
 
 
 async def test_custom_reads_from_and_to_inclusive_in_the_sites_timezone(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member, timezone=KYIV)
+  site = await site_of(db_session, caller, timezone=KYIV)
   await insert_events(
     ch,
     [
@@ -248,7 +181,7 @@ async def test_custom_reads_from_and_to_inclusive_in_the_sites_timezone(
 
   response = await get_stats(
     auth_client,
-    member,
+    caller,
     site.id,
     "aggregate",
     {"period": "custom", "from": "2026-11-01", "to": "2026-11-03", "metrics": "pageviews"},
@@ -262,9 +195,9 @@ async def test_custom_reads_from_and_to_inclusive_in_the_sites_timezone(
 
 
 async def test_aggregate_defaults_to_30d_and_the_five_headline_metrics(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   await insert_events(
     ch,
     [
@@ -275,7 +208,7 @@ async def test_aggregate_defaults_to_30d_and_the_five_headline_metrics(
     ],
   )
 
-  response = await get_stats(auth_client, member, site.id, "aggregate")
+  response = await get_stats(auth_client, caller, site.id, "aggregate")
 
   assert response.status_code == 200, response.text
   results = response.json()["results"]
@@ -290,12 +223,12 @@ async def test_aggregate_defaults_to_30d_and_the_five_headline_metrics(
 
 
 async def test_timeseries_defaults_to_30_days_of_visitors(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   await insert_events(ch, [page_view(site.id, datetime(2026, 10, 22, 8, tzinfo=UTC))])
 
-  response = await get_stats(auth_client, member, site.id, "timeseries")
+  response = await get_stats(auth_client, caller, site.id, "timeseries")
 
   assert response.status_code == 200, response.text
   first = datetime(2026, 10, 22, tzinfo=UTC).date()
@@ -306,13 +239,13 @@ async def test_timeseries_defaults_to_30_days_of_visitors(
 
 
 async def test_timeseries_for_today_defaults_to_hourly_buckets_in_the_sites_timezone(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member, timezone=KYIV)
+  site = await site_of(db_session, caller, timezone=KYIV)
   # 10:15 in Kyiv; NOW is 14:00 there
   await insert_events(ch, [page_view(site.id, datetime(2026, 11, 20, 8, 15, tzinfo=UTC))])
 
-  response = await get_stats(auth_client, member, site.id, "timeseries", {"period": "today"})
+  response = await get_stats(auth_client, caller, site.id, "timeseries", {"period": "today"})
 
   assert response.status_code == 200, response.text
   assert response.json() == {
@@ -324,13 +257,13 @@ async def test_timeseries_for_today_defaults_to_hourly_buckets_in_the_sites_time
 
 
 async def test_timeseries_for_today_by_day_when_asked(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   await insert_events(ch, [page_view(site.id, NOW - timedelta(hours=1))])
 
   response = await get_stats(
-    auth_client, member, site.id, "timeseries", {"period": "today", "interval": "day"}
+    auth_client, caller, site.id, "timeseries", {"period": "today", "interval": "day"}
   )
 
   assert response.status_code == 200, response.text
@@ -446,15 +379,15 @@ async def test_timeseries_for_today_by_day_when_asked(
 )
 async def test_each_refusal_is_422_validation_failed_with_its_reason(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   endpoint: str,
   params: dict[str, str],
   reason: str,
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
 
-  response = await get_stats(auth_client, member, site.id, endpoint, params)
+  response = await get_stats(auth_client, caller, site.id, endpoint, params)
 
   assert response.status_code == 422, response.text
   assert error(response)["code"] == "validation_failed"
@@ -490,15 +423,15 @@ async def test_each_refusal_is_422_validation_failed_with_its_reason(
 )
 async def test_an_unknown_period_or_interval_or_a_bad_date_is_fastapis_own_422(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   endpoint: str,
   params: dict[str, str],
   field: str,
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
 
-  response = await get_stats(auth_client, member, site.id, endpoint, params)
+  response = await get_stats(auth_client, caller, site.id, endpoint, params)
 
   assert response.status_code == 422, response.text
   body = error(response)
@@ -520,15 +453,15 @@ async def test_an_unknown_period_or_interval_or_a_bad_date_is_fastapis_own_422(
 )
 async def test_dates_outside_1970_to_2105_are_fastapis_own_422(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   dates: dict[str, str],
   timezone: str,
 ) -> None:
-  site = await site_of(db_session, member, timezone=timezone)
+  site = await site_of(db_session, caller, timezone=timezone)
 
   response = await get_stats(
-    auth_client, member, site.id, "aggregate", {"period": "custom", **dates}
+    auth_client, caller, site.id, "aggregate", {"period": "custom", **dates}
   )
 
   assert response.status_code == 422, response.text
@@ -544,55 +477,57 @@ async def test_dates_outside_1970_to_2105_are_fastapis_own_422(
 
 
 async def test_a_member_who_is_not_the_owner_reads_the_stats(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  user_id = UUID((await auth_client.get(ME, headers=member.headers)).json()["id"])
   organization = await make_organization(db_session)
-  user = await db_session.get(User, user_id)
-  assert user is not None
-  await make_membership(db_session, user=user, organization=organization, role="member")
+  await make_membership(db_session, user=caller.user, organization=organization, role="member")
   site = await make_site(db_session, organization=organization)
   await db_session.commit()
   await insert_events(ch, [page_view(site.id, NOW - timedelta(hours=1))])
 
   response = await get_stats(
-    auth_client, member, site.id, "aggregate", {"period": "today", "metrics": "visitors"}
+    auth_client, caller, site.id, "aggregate", {"period": "today", "metrics": "visitors"}
   )
 
   assert response.status_code == 200, response.text
   assert response.json() == {"results": {"visitors": value(1)}}
 
 
-@pytest.mark.parametrize("endpoint", ENDPOINTS)
+@pytest.mark.parametrize(("endpoint", "params"), FOUR_ENDPOINTS)
 async def test_stats_of_another_organizations_site_answer_404(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   ch: AsyncClient,
   endpoint: str,
+  params: dict[str, str],
 ) -> None:
-  own = await site_of(db_session, member)
+  own = await site_of(db_session, caller)
   foreign = await make_site(db_session)
   await db_session.commit()
-  await insert_events(ch, [page_view(foreign.id, NOW - timedelta(hours=1))])
-  control = await get_stats(auth_client, member, own.id, endpoint)
+  await insert_events(ch, [page_view(foreign.id, NOW - timedelta(minutes=1))])
+  control = await get_stats(auth_client, caller, own.id, endpoint, params)
   assert control.status_code == 200, control.text
 
-  response = await get_stats(auth_client, member, foreign.id, endpoint)
+  response = await get_stats(auth_client, caller, foreign.id, endpoint, params)
 
   assert response.status_code == 404, response.text
   assert error(response)["code"] == "not_found"
 
 
-@pytest.mark.parametrize("endpoint", ENDPOINTS)
+@pytest.mark.parametrize(("endpoint", "params"), FOUR_ENDPOINTS)
 async def test_stats_of_an_unknown_site_answer_404(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, endpoint: str
+  auth_client: httpx.AsyncClient,
+  caller: Caller,
+  db_session: AsyncSession,
+  endpoint: str,
+  params: dict[str, str],
 ) -> None:
-  own = await site_of(db_session, member)
-  control = await get_stats(auth_client, member, own.id, endpoint)
+  own = await site_of(db_session, caller)
+  control = await get_stats(auth_client, caller, own.id, endpoint, params)
   assert control.status_code == 200, control.text
 
-  response = await get_stats(auth_client, member, UNKNOWN_SITE_ID, endpoint)
+  response = await get_stats(auth_client, caller, UNKNOWN_SITE_ID, endpoint, params)
 
   assert response.status_code == 404, response.text
   assert error(response)["code"] == "not_found"
@@ -613,16 +548,17 @@ async def dead_reader_client(
     yield client
 
 
-@pytest.mark.parametrize("endpoint", ENDPOINTS)
+@pytest.mark.parametrize(("endpoint", "params"), FOUR_ENDPOINTS)
 async def test_stats_answer_503_stats_unavailable_when_clickhouse_is_unavailable(
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   dead_reader_client: httpx.AsyncClient,
   endpoint: str,
+  params: dict[str, str],
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
 
-  response = await get_stats(dead_reader_client, member, site.id, endpoint)
+  response = await get_stats(dead_reader_client, caller, site.id, endpoint, params)
 
   assert response.status_code == 503, response.text
   body = error(response)
@@ -631,17 +567,6 @@ async def test_stats_answer_503_stats_unavailable_when_clickhouse_is_unavailable
 
 
 # T19: breakdown and realtime
-
-BREAKDOWN_AND_REALTIME = [
-  pytest.param("breakdown", {"property": "source"}, id="breakdown"),
-  pytest.param("realtime", {}, id="realtime"),
-]
-FOUR_ENDPOINTS = [
-  pytest.param("aggregate", {"period": "today"}, id="aggregate"),
-  pytest.param("timeseries", {"period": "today"}, id="timeseries"),
-  pytest.param("breakdown", {"property": "source", "period": "today"}, id="breakdown"),
-  pytest.param("realtime", {}, id="realtime"),
-]
 
 
 def three_visits(site_id: int) -> list[dict[str, object]]:
@@ -665,9 +590,9 @@ def three_visits(site_id: int) -> list[dict[str, object]]:
 
 
 async def test_breakdown_answers_rows_with_the_property_and_the_metrics_asked(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   start = NOW - timedelta(hours=2)
   await insert_events(
     ch,
@@ -693,7 +618,7 @@ async def test_breakdown_answers_rows_with_the_property_and_the_metrics_asked(
 
   response = await get_stats(
     auth_client,
-    member,
+    caller,
     site.id,
     "breakdown",
     {"property": "source", "period": "today", "metrics": "pageviews,visitors"},
@@ -709,9 +634,9 @@ async def test_breakdown_answers_rows_with_the_property_and_the_metrics_asked(
 
 
 async def test_breakdown_defaults_to_30d_visitors_and_ten_rows(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   await insert_events(
     ch,
     [
@@ -726,9 +651,9 @@ async def test_breakdown_defaults_to_30d_visitors_and_ten_rows(
     ],
   )
 
-  first = await get_stats(auth_client, member, site.id, "breakdown", {"property": "source"})
+  first = await get_stats(auth_client, caller, site.id, "breakdown", {"property": "source"})
   second = await get_stats(
-    auth_client, member, site.id, "breakdown", {"property": "source", "page": "2"}
+    auth_client, caller, site.id, "breakdown", {"property": "source", "page": "2"}
   )
 
   assert first.status_code == 200, first.text
@@ -765,17 +690,17 @@ async def test_breakdown_defaults_to_30d_visitors_and_ten_rows(
 )
 async def test_breakdown_of_a_page_property_defaults_to_its_order_metric(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   ch: AsyncClient,
   prop: str,
   expected: list[dict[str, object]],
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   await insert_events(ch, three_visits(site.id))
 
   response = await get_stats(
-    auth_client, member, site.id, "breakdown", {"property": prop, "period": "today"}
+    auth_client, caller, site.id, "breakdown", {"property": prop, "period": "today"}
   )
 
   assert response.status_code == 200, response.text
@@ -783,9 +708,9 @@ async def test_breakdown_of_a_page_property_defaults_to_its_order_metric(
 
 
 async def test_breakdown_pages_with_limit_and_page(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   # A has 5 visitors, B 4, C 3, D 2, E 1
   await insert_events(
     ch,
@@ -799,7 +724,7 @@ async def test_breakdown_pages_with_limit_and_page(
   pages = [
     await get_stats(
       auth_client,
-      member,
+      caller,
       site.id,
       "breakdown",
       {"property": "source", "period": "today", "limit": "2", "page": str(number)},
@@ -817,9 +742,9 @@ async def test_breakdown_pages_with_limit_and_page(
 
 
 async def test_breakdown_applies_the_filters(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   today = NOW - timedelta(hours=1)
   await insert_events(
     ch,
@@ -833,7 +758,7 @@ async def test_breakdown_applies_the_filters(
 
   response = await get_stats(
     auth_client,
-    member,
+    caller,
     site.id,
     "breakdown",
     {
@@ -884,26 +809,26 @@ async def test_breakdown_applies_the_filters(
 )
 async def test_each_endpoint_applies_entry_and_exit_page_filters(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   ch: AsyncClient,
   endpoint: str,
   params: dict[str, str],
   expected: dict[str, object],
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   await insert_events(ch, three_visits(site.id))
 
-  response = await get_stats(auth_client, member, site.id, endpoint, {"period": "today", **params})
+  response = await get_stats(auth_client, caller, site.id, endpoint, {"period": "today", **params})
 
   assert response.status_code == 200, response.text
   assert response.json() == expected
 
 
 async def test_realtime_answers_the_visitors_of_the_last_5_minutes(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, ch: AsyncClient
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, ch: AsyncClient
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   await insert_events(
     ch,
     [
@@ -915,68 +840,10 @@ async def test_realtime_answers_the_visitors_of_the_last_5_minutes(
     ],
   )
 
-  response = await get_stats(auth_client, member, site.id, "realtime")
+  response = await get_stats(auth_client, caller, site.id, "realtime")
 
   assert response.status_code == 200, response.text
   assert response.json() == {"visitors": 2}
-
-
-@pytest.mark.parametrize(("endpoint", "params"), BREAKDOWN_AND_REALTIME)
-async def test_breakdown_and_realtime_of_another_organizations_site_answer_404(
-  auth_client: httpx.AsyncClient,
-  member: Member,
-  db_session: AsyncSession,
-  ch: AsyncClient,
-  endpoint: str,
-  params: dict[str, str],
-) -> None:
-  own = await site_of(db_session, member)
-  foreign = await make_site(db_session)
-  await db_session.commit()
-  await insert_events(ch, [page_view(foreign.id, NOW - timedelta(minutes=1))])
-  control = await get_stats(auth_client, member, own.id, endpoint, params)
-  assert control.status_code == 200, control.text
-
-  response = await get_stats(auth_client, member, foreign.id, endpoint, params)
-
-  assert response.status_code == 404, response.text
-  assert error(response)["code"] == "not_found"
-
-
-@pytest.mark.parametrize(("endpoint", "params"), BREAKDOWN_AND_REALTIME)
-async def test_breakdown_and_realtime_of_an_unknown_site_answer_404(
-  auth_client: httpx.AsyncClient,
-  member: Member,
-  db_session: AsyncSession,
-  endpoint: str,
-  params: dict[str, str],
-) -> None:
-  own = await site_of(db_session, member)
-  control = await get_stats(auth_client, member, own.id, endpoint, params)
-  assert control.status_code == 200, control.text
-
-  response = await get_stats(auth_client, member, UNKNOWN_SITE_ID, endpoint, params)
-
-  assert response.status_code == 404, response.text
-  assert error(response)["code"] == "not_found"
-
-
-@pytest.mark.parametrize(("endpoint", "params"), BREAKDOWN_AND_REALTIME)
-async def test_breakdown_and_realtime_answer_503_stats_unavailable_when_clickhouse_is_unavailable(
-  member: Member,
-  db_session: AsyncSession,
-  dead_reader_client: httpx.AsyncClient,
-  endpoint: str,
-  params: dict[str, str],
-) -> None:
-  site = await site_of(db_session, member)
-
-  response = await get_stats(dead_reader_client, member, site.id, endpoint, params)
-
-  assert response.status_code == 503, response.text
-  body = error(response)
-  assert body["code"] == "stats_unavailable"
-  assert set(body) == {"code", "message", "details"}
 
 
 async def test_the_tenant_isolation_test_reaches_breakdown_and_realtime(auth_app: FastAPI) -> None:
@@ -1031,11 +898,11 @@ async def cache_keys(redis: Redis) -> list[str]:
 
 
 async def test_the_cache_is_where_the_spec_puts_it(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, redis_db: Redis
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, redis_db: Redis
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
 
-  response = await get_stats(auth_client, member, site.id, "aggregate", {"period": "today"})
+  response = await get_stats(auth_client, caller, site.id, "aggregate", {"period": "today"})
 
   assert response.status_code == 200, response.text
   keys = await cache_keys(redis_db)
@@ -1047,7 +914,7 @@ async def test_the_cache_is_where_the_spec_puts_it(
 @pytest.mark.parametrize(("endpoint", "params", "other", "other_body"), CACHE_CASES)
 async def test_a_repeat_within_the_ttl_answers_from_the_cache_and_another_query_does_not(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   ch: AsyncClient,
   redis_db: Redis,
@@ -1056,9 +923,9 @@ async def test_a_repeat_within_the_ttl_answers_from_the_cache_and_another_query_
   other: dict[str, str] | None,
   other_body: dict[str, object] | None,
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   await insert_events(ch, [page_view(site.id, NOW - timedelta(minutes=1), source="Google")])
-  first = await get_stats(auth_client, member, site.id, endpoint, params)
+  first = await get_stats(auth_client, caller, site.id, endpoint, params)
   assert first.status_code == 200, first.text
   assert first.json() == visitors_body(endpoint, 1)
   keys = await cache_keys(redis_db)
@@ -1066,34 +933,34 @@ async def test_a_repeat_within_the_ttl_answers_from_the_cache_and_another_query_
   # A second visitor arrives after the answer was cached
   await insert_events(ch, [page_view(site.id, NOW - timedelta(minutes=1), source="Google")])
 
-  repeat = await get_stats(auth_client, member, site.id, endpoint, params)
+  repeat = await get_stats(auth_client, caller, site.id, endpoint, params)
 
   assert repeat.status_code == 200, repeat.text
   assert repeat.json() == visitors_body(endpoint, 1)
   if other is not None:
-    fresh = await get_stats(auth_client, member, site.id, endpoint, other)
+    fresh = await get_stats(auth_client, caller, site.id, endpoint, other)
     assert fresh.status_code == 200, fresh.text
     assert fresh.json() == other_body
   # Without its key, the same query is read from ClickHouse again
   await redis_db.delete(*keys)
-  again = await get_stats(auth_client, member, site.id, endpoint, params)
+  again = await get_stats(auth_client, caller, site.id, endpoint, params)
   assert again.json() == visitors_body(endpoint, 2)
 
 
 async def test_the_cache_key_ignores_the_filter_order_and_holds_no_filter_value(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   ch: AsyncClient,
   redis_db: Redis,
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   await insert_events(
     ch, [page_view(site.id, NOW - timedelta(minutes=1), source="Google", country="DE")]
   )
   params = {"period": "today", "metrics": "visitors"}
   first = await get_stats(
-    auth_client, member, site.id, "aggregate", params | {"filters": "source==Google;country==DE"}
+    auth_client, caller, site.id, "aggregate", params | {"filters": "source==Google;country==DE"}
   )
   assert first.json() == {"results": {"visitors": value(1)}}
   await insert_events(
@@ -1101,7 +968,7 @@ async def test_the_cache_key_ignores_the_filter_order_and_holds_no_filter_value(
   )
 
   swapped = await get_stats(
-    auth_client, member, site.id, "aggregate", params | {"filters": "country==DE;source==Google"}
+    auth_client, caller, site.id, "aggregate", params | {"filters": "country==DE;source==Google"}
   )
 
   assert swapped.json() == {"results": {"visitors": value(1)}}
@@ -1151,7 +1018,7 @@ DAY_S = 86_400
 )
 async def test_the_cache_keeps_each_answer_for_its_ttl(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   redis_db: Redis,
   endpoint: str,
@@ -1160,9 +1027,9 @@ async def test_the_cache_keeps_each_answer_for_its_ttl(
   at: datetime,
   ttl_s: int,
 ) -> None:
-  site = await site_of(db_session, member, timezone=timezone)
+  site = await site_of(db_session, caller, timezone=timezone)
 
-  response = await get_stats(auth_client, member, site.id, endpoint, params, at=at)
+  response = await get_stats(auth_client, caller, site.id, endpoint, params, at=at)
 
   assert response.status_code == 200, response.text
   keys = await cache_keys(redis_db)
@@ -1172,10 +1039,10 @@ async def test_the_cache_keeps_each_answer_for_its_ttl(
 
 
 async def test_a_refused_query_stores_nothing_in_the_cache(
-  auth_client: httpx.AsyncClient, member: Member, db_session: AsyncSession, redis_db: Redis
+  auth_client: httpx.AsyncClient, caller: Caller, db_session: AsyncSession, redis_db: Redis
 ) -> None:
-  site = await site_of(db_session, member)
-  control = await get_stats(auth_client, member, site.id, "aggregate", {"period": "today"})
+  site = await site_of(db_session, caller)
+  control = await get_stats(auth_client, caller, site.id, "aggregate", {"period": "today"})
   assert control.status_code == 200, control.text
   stored = await cache_keys(redis_db)
   assert len(stored) == 1, stored
@@ -1189,7 +1056,7 @@ async def test_a_refused_query_stores_nothing_in_the_cache(
   ]
 
   statuses = [
-    (await get_stats(auth_client, member, site.id, endpoint, params)).status_code
+    (await get_stats(auth_client, caller, site.id, endpoint, params)).status_code
     for endpoint, params in refused
   ]
 
@@ -1200,24 +1067,24 @@ async def test_a_refused_query_stores_nothing_in_the_cache(
 @pytest.mark.parametrize(("endpoint", "params"), FOUR_ENDPOINTS)
 async def test_a_404_stores_nothing_in_the_cache(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   ch: AsyncClient,
   redis_db: Redis,
   endpoint: str,
   params: dict[str, str],
 ) -> None:
-  own = await site_of(db_session, member)
+  own = await site_of(db_session, caller)
   foreign = await make_site(db_session)
   await db_session.commit()
   await insert_events(ch, [page_view(foreign.id, NOW - timedelta(minutes=1))])
-  control = await get_stats(auth_client, member, own.id, endpoint, params)
+  control = await get_stats(auth_client, caller, own.id, endpoint, params)
   assert control.status_code == 200, control.text
   stored = await cache_keys(redis_db)
   assert len(stored) == 1, stored
 
-  foreign_answer = await get_stats(auth_client, member, foreign.id, endpoint, params)
-  unknown_answer = await get_stats(auth_client, member, UNKNOWN_SITE_ID, endpoint, params)
+  foreign_answer = await get_stats(auth_client, caller, foreign.id, endpoint, params)
+  unknown_answer = await get_stats(auth_client, caller, UNKNOWN_SITE_ID, endpoint, params)
 
   assert foreign_answer.status_code == 404, foreign_answer.text
   assert unknown_answer.status_code == 404, unknown_answer.text
@@ -1227,7 +1094,7 @@ async def test_a_404_stores_nothing_in_the_cache(
 @pytest.mark.parametrize(("endpoint", "params"), FOUR_ENDPOINTS)
 async def test_a_503_stores_nothing_in_the_cache(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   db_session: AsyncSession,
   redis_db: Redis,
   dead_reader_client: httpx.AsyncClient,
@@ -1235,14 +1102,14 @@ async def test_a_503_stores_nothing_in_the_cache(
   params: dict[str, str],
 ) -> None:
   # The control is on another site, so the dead app's query has no answer in the cache
-  control_site = await site_of(db_session, member)
-  site = await site_of(db_session, member)
-  control = await get_stats(auth_client, member, control_site.id, endpoint, params)
+  control_site = await site_of(db_session, caller)
+  site = await site_of(db_session, caller)
+  control = await get_stats(auth_client, caller, control_site.id, endpoint, params)
   assert control.status_code == 200, control.text
   stored = await cache_keys(redis_db)
   assert len(stored) == 1, stored
 
-  response = await get_stats(dead_reader_client, member, site.id, endpoint, params)
+  response = await get_stats(dead_reader_client, caller, site.id, endpoint, params)
 
   assert response.status_code == 503, response.text
   assert await cache_keys(redis_db) == stored
@@ -1251,7 +1118,7 @@ async def test_a_503_stores_nothing_in_the_cache(
 @pytest.mark.parametrize(("endpoint", "params"), FOUR_ENDPOINTS)
 async def test_another_organizations_member_gets_404_for_a_site_whose_answer_is_cached(
   auth_client: httpx.AsyncClient,
-  member: Member,
+  caller: Caller,
   register_verified: RegisterVerified,
   db_session: AsyncSession,
   ch: AsyncClient,
@@ -1259,12 +1126,12 @@ async def test_another_organizations_member_gets_404_for_a_site_whose_answer_is_
   endpoint: str,
   params: dict[str, str],
 ) -> None:
-  site = await site_of(db_session, member)
+  site = await site_of(db_session, caller)
   await insert_events(ch, [page_view(site.id, NOW - timedelta(minutes=1))])
-  cached = await get_stats(auth_client, member, site.id, endpoint, params)
+  cached = await get_stats(auth_client, caller, site.id, endpoint, params)
   assert cached.status_code == 200, cached.text
   assert len(await cache_keys(redis_db)) == 1
-  outsider = await new_member(auth_client, register_verified, db_session)
+  outsider = await logged_in(auth_client, register_verified, db_session)
 
   response = await get_stats(auth_client, outsider, site.id, endpoint, params)
 

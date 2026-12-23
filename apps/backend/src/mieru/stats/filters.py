@@ -3,23 +3,11 @@
 from dataclasses import dataclass
 from typing import Final
 
+from mieru.stats.breakdowns import BREAKDOWN_PROPERTIES
 from mieru.stats.periods import invalid
 
-# What a dashboard row can filter by: page is a path, entry_page and exit_page a visit's first
-# and last page view, the rest are session properties
-FILTER_PROPERTIES: Final = (
-  "source",
-  "utm_source",
-  "utm_medium",
-  "utm_campaign",
-  "page",
-  "entry_page",
-  "exit_page",
-  "country",
-  "device",
-  "browser",
-  "os",
-)
+# A click on a dashboard row filters by that row's property, so the lists are one
+FILTER_PROPERTIES: Final = BREAKDOWN_PROPERTIES
 # A URL is at most 2,000 characters at ingest, so no stored path or referrer is longer
 MAX_VALUE = 2000
 

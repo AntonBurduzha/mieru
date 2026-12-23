@@ -12,14 +12,19 @@ from mieru.core import clock, redis
 from mieru.core.config import Settings, get_settings
 from mieru.core.errors import register_exception_handlers
 from mieru.core.logging import RequestContextMiddleware, configure_logging
-from mieru.core.telemetry import FASTAPI_TELEMETRY_OFF, TelemetryMiddleware, setup_telemetry
+from mieru.core.telemetry import (
+  FASTAPI_TELEMETRY_OFF,
+  TelemetryMiddleware,
+  setup_telemetry,
+  start_at_zero,
+)
 from mieru.db.session import make_engine, make_sessionmaker
+from mieru.ingest import routes
 from mieru.ingest.bots import spam_domains
 from mieru.ingest.counters import Counters, report, report_forever
 from mieru.ingest.delivery import Delivery
 from mieru.ingest.geo import Geo, open_geo
 from mieru.ingest.refresh import REFRESH_TIMEOUT_S, refresh_forever, refresh_once
-from mieru.ingest.routes import router, start_counters
 from mieru.ingest.salts import SaltCache
 from mieru.ingest.site_cache import SiteCache
 from mieru.ingest.tracker import TRACKER_PATH, load_tracker
@@ -72,7 +77,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
       fallback_size=settings.ingest_fallback_queue,
     )
     app.state.counters = Counters()
-    start_counters()
+    # With nothing accepted, the drops alert then divides by a zero rate, which fires,
+    # instead of by a missing series, which reads as OK
+    start_at_zero(routes.accepted_counter)
     # The stack runs its callbacks in reverse. On the way out the two tasks stop first,
     # then the held events are written, then the last counts are logged, then Redis closes
     stack.callback(report, app.state.counters)
@@ -137,5 +144,5 @@ def create_app(settings: Settings | None = None, *, tracker_path: Path = TRACKER
   # Added last, so it runs first: the request's logs carry its trace_id
   app.add_middleware(TelemetryMiddleware, requests=request_counter, duration=request_duration)
   register_exception_handlers(app, hide_internal_errors=settings.env != "local")
-  app.include_router(router)
+  app.include_router(routes.router)
   return app

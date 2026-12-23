@@ -1,11 +1,9 @@
-import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, text
+from sqlalchemy import CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from mieru.core import clock
-from mieru.models.base import Base
+from mieru.models.base import Base, CreatedAt, UserFk, UuidPk
 
 
 class EmailToken(Base):
@@ -18,11 +16,11 @@ class EmailToken(Base):
   __tablename__ = "email_tokens"
   __table_args__ = (CheckConstraint("purpose IN ('verify_email')", name="purpose"),)
 
-  id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
-  user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="cascade"), index=True)
+  id: Mapped[UuidPk]
+  user_id: Mapped[UserFk] = mapped_column(index=True)
   token_hash: Mapped[str] = mapped_column(unique=True)
   purpose: Mapped[str]
   password_hash: Mapped[str]
   expires_at: Mapped[datetime]
   used_at: Mapped[datetime | None]
-  created_at: Mapped[datetime] = mapped_column(default=clock.now)
+  created_at: Mapped[CreatedAt]

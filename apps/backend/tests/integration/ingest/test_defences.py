@@ -1,80 +1,51 @@
 """Ingest's defences against real Redis (database 15): bots, spam, the rate limit,
 backpressure, the fallback queue while Redis is down, and the drop counters."""
 
-import json
 from collections import Counter
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
+from functools import partial
 from typing import cast
 
 import httpx
 import pytest
 import time_machine
 from fastapi import FastAPI
-from pydantic import RedisDsn, Secret
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 from structlog.testing import capture_logs
 from tests.factories import make_entry, make_site
 from tests.integration.conftest import eventually, serve
-from tests.integration.ingest.conftest import Refresh, stream_fields
+from tests.integration.ingest.conftest import (
+  BROWSER,
+  CURL,
+  NOON,
+  Refresh,
+  dead_redis,
+  event,
+  load_caches,
+  post_event,
+  redis_down,
+  stream_entries,
+  stream_fields,
+)
 
-from mieru.core import clock, redis
 from mieru.core.config import Settings
 from mieru.ingest.app import create_app
 from mieru.ingest.counters import report
 from mieru.ingest.delivery import Delivery
 from mieru.ingest.pipeline import Accepted
-from mieru.ingest.refresh import refresh_once
 from mieru.ingest.stream import STREAM, StreamEntry
 
 pytestmark = pytest.mark.integration
 
-NOON = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
 IP = "203.0.113.78"  # a documentation range, never a real visitor
-BROWSER = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
-CURL = "curl/8.7.1"
 GOOGLEBOT = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
-# Port 1 has nothing listening: every call is refused at once
-DEAD_REDIS_URL = "redis://127.0.0.1:1/0"
 
-
-def event(domain: str, **fields: object) -> bytes:
-  return json.dumps({"n": "pageview", "d": domain, "u": f"https://{domain}/"} | fields).encode()
-
-
-async def post(
-  client: httpx.AsyncClient, body: bytes, *, user_agent: str = BROWSER
-) -> httpx.Response:
-  # Content-Type as the tracker sends it; X-Real-IP as Caddy sets it
-  headers = {"Content-Type": "text/plain", "User-Agent": user_agent, "X-Real-IP": IP}
-  return await client.post("/api/event", content=body, headers=headers)
+post = partial(post_event, ip=IP)
 
 
 async def rate_keys(redis_db: Redis) -> list[str]:
   return cast(list[str], await redis_db.keys("rl:*"))
-
-
-async def load_caches(app: FastAPI, db_session: AsyncSession) -> None:
-  """What the refresh fixture does, for an app the test built with its own settings"""
-  await refresh_once(db_session, app.state.sites, app.state.salts, today=clock.today())
-
-
-def dead_redis(settings: Settings) -> Redis:
-  return redis.connect(settings.model_copy(update={"redis_url": Secret(RedisDsn(DEAD_REDIS_URL))}))
-
-
-@asynccontextmanager
-async def redis_down(delivery: Delivery, settings: Settings) -> AsyncIterator[None]:
-  """Point the delivery at a Redis that refuses every call; give the working one back after."""
-  dead = dead_redis(settings)
-  working, delivery.redis = delivery.redis, dead
-  try:
-    yield
-  finally:
-    delivery.redis = working
-    await dead.aclose()
 
 
 def kept(entry: StreamEntry) -> Accepted:
@@ -87,10 +58,6 @@ async def hold(delivery: Delivery, settings: Settings, entries: list[StreamEntry
   async with redis_down(delivery, settings):
     for entry in entries:
       assert await delivery.send(kept(entry), now=NOON) is None
-
-
-async def stream_entries(redis_db: Redis) -> list[StreamEntry]:
-  return [StreamEntry.from_fields(fields) for fields in await stream_fields(redis_db)]
 
 
 # Bots and spam referrers, through the app

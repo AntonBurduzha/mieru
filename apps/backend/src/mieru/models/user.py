@@ -1,11 +1,8 @@
-import uuid
 from datetime import datetime
 
-from sqlalchemy import text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from mieru.core import clock
-from mieru.models.base import Base
+from mieru.models.base import Base, CreatedAt, UuidPk
 
 
 class User(Base):
@@ -13,9 +10,9 @@ class User(Base):
 
   __tablename__ = "users"
 
-  id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
+  id: Mapped[UuidPk]
   # Stored stripped and lowercased, so the unique key ignores case
   email: Mapped[str] = mapped_column(unique=True)
   password_hash: Mapped[str]
   email_verified_at: Mapped[datetime | None]
-  created_at: Mapped[datetime] = mapped_column(default=clock.now)
+  created_at: Mapped[CreatedAt]

@@ -1,7 +1,8 @@
 import functools
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
+
+from mieru.core.urls import host, parent_domains
 
 SPAM_LIST_PATH = Path(__file__).parent / "referrer_spam.txt"
 
@@ -35,14 +36,5 @@ def spam_domains() -> frozenset[str]:
 
 def is_spam_referrer(referrer: str | None, domains: frozenset[str]) -> bool:
   """True when the referrer's host, or a domain it belongs to, is on the blocklist."""
-  if not referrer:
-    return False
-  try:
-    host = urlsplit(referrer).hostname
-  except ValueError:
-    return False  # "http://[::1" and the like: not a URL anyone can visit
-  if host is None:
-    return False
-  labels = host.removeprefix("www.").split(".")
-  # a.b.spam.com is looked up as a.b.spam.com, b.spam.com and spam.com, never as com
-  return any(".".join(labels[i:]) in domains for i in range(len(labels) - 1))
+  name = host(referrer) if referrer else None
+  return name is not None and any(domain in domains for domain in parent_domains(name))
