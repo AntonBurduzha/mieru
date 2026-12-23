@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { ChevronDownIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -65,10 +66,11 @@ export function AddSiteForm({ onCreated }: { onCreated: (site: Site) => void }) 
   });
 
   return (
-    <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
+    <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4.5">
       <FormRootError message={errors.root?.server?.message} />
       <FormField
         label="Domain"
+        hint="Without https:// or www."
         placeholder="example.com"
         autoComplete="off"
         autoCapitalize="none"
@@ -76,29 +78,34 @@ export function AddSiteForm({ onCreated }: { onCreated: (site: Site) => void }) 
         error={errors.domain?.message}
         {...form.register('domain')}
       />
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor={timezoneId}>Timezone</Label>
-        <select
-          id={timezoneId}
-          aria-describedby={`${timezoneId}-hint`}
-          className="h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-2.5 py-1 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
-          {...form.register('timezone')}
-        >
-          {zones.map((zone) => (
-            <option key={zone} value={zone}>
-              {zone}
-            </option>
-          ))}
-        </select>
-        <p id={`${timezoneId}-hint`} className="text-sm text-muted-foreground">
-          Days and hours in the stats follow it.
+        {/* Drawn like the text field, with its own chevron in place of the browser's arrow */}
+        <div className="relative">
+          <select
+            id={timezoneId}
+            aria-describedby={`${timezoneId}-hint`}
+            className="h-9.5 w-full min-w-0 appearance-none rounded-md border border-input bg-card pr-9 pl-3 text-base focus-visible:border-transparent focus-visible:-outline-offset-1 md:text-sm"
+            {...form.register('timezone')}
+          >
+            {zones.map((zone) => (
+              <option key={zone} value={zone}>
+                {zone}
+              </option>
+            ))}
+          </select>
+          <ChevronDownIcon
+            aria-hidden
+            className="pointer-events-none absolute top-2.75 right-3 size-4 text-muted-foreground"
+          />
+        </div>
+        <p id={`${timezoneId}-hint`} className="text-[12.5px] text-muted-foreground">
+          Days in your reports start at midnight here.
         </p>
       </div>
-      <div>
-        <Button type="submit" disabled={isSubmitting}>
-          Add site
-        </Button>
-      </div>
+      <Button type="submit" size="lg" disabled={isSubmitting} className="mt-1 w-full">
+        Add site
+      </Button>
     </form>
   );
 }

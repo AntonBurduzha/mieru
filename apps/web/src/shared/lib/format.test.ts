@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import {
   countryName,
-  flagEmoji,
+  flagCode,
   formatBucket,
   formatDuration,
   formatPercent,
@@ -89,25 +89,25 @@ describe('countryName', () => {
   });
 });
 
-describe('flagEmoji', () => {
+describe('flagCode', () => {
   it.each([
-    ['NL', '\u{1F1F3}\u{1F1F1}'],
-    ['DE', '\u{1F1E9}\u{1F1EA}'],
-    ['UA', '\u{1F1FA}\u{1F1E6}'],
-    ['US', '\u{1F1FA}\u{1F1F8}'],
-    ['AZ', '\u{1F1E6}\u{1F1FF}'],
-  ])('shows %s as its pair of regional indicators', (code, flag) => {
-    expect(flagEmoji(code)).toBe(flag);
+    ['NL', 'nl'],
+    ['DE', 'de'],
+    ['UA', 'ua'],
+    ['US', 'us'],
+    ['AZ', 'az'],
+  ])('gives %s as %s, the name of its flag file', (code, file) => {
+    expect(flagCode(code)).toBe(file);
   });
 
-  it('shows no flag for ZZ, an unknown country', () => {
-    expect(flagEmoji('ZZ')).toBe('');
+  it('gives no flag for ZZ, an unknown country', () => {
+    expect(flagCode('ZZ')).toBeNull();
   });
 
   it.each(['', 'N', 'NLD', 'nl', 'Nl', 'N1', '12', ' NL', 'NL ', 'É', 'ÉU', '@['])(
-    'shows no flag for %j, not two letters A-Z',
+    'gives no flag for %j, not two letters A-Z',
     (code) => {
-      expect(flagEmoji(code)).toBe('');
+      expect(flagCode(code)).toBeNull();
     },
   );
 });

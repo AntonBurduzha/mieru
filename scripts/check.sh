@@ -6,7 +6,8 @@
 #   scripts/check.sh                   the apps the branch changes (git diff main, untracked files)
 #   scripts/check.sh backend web       the apps named: backend, web, tracker, or all
 #   scripts/check.sh --full backend    also the slow checks CI runs: the backend's pipeline test,
-#                                      the web build with its size budgets, the web journeys
+#                                      the web build with its size budgets, the web journeys and
+#                                      screenshot tests
 #
 # The full logs go to .check/ (gitignored). Exit 0 when every step passed, 1 when one failed,
 # 2 on a usage error.
@@ -130,6 +131,8 @@ for app in $apps; do
         else
           no_services journeys
         fi
+        # Docker's pinned Playwright image renders them; the api is mocked, so no services
+        step web screenshots playwright pnpm --dir apps/web test:visual --reporter=dot
       fi
       ;;
     tracker)

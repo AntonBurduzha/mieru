@@ -1,4 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { ChevronRightIcon } from 'lucide-react';
 import { useRef } from 'react';
 
 import { Button } from '@/shared/ui/button';
@@ -43,8 +44,9 @@ export function BreakdownDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       {showMore && (
         <DialogTrigger asChild>
-          <Button variant="ghost" size="sm" className="self-end">
+          <Button variant="ghost" className="gap-1 text-[13px] text-muted-foreground">
             Show more
+            <ChevronRightIcon className="size-3.5" aria-hidden />
           </Button>
         </DialogTrigger>
       )}

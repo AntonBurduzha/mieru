@@ -2,6 +2,15 @@ import { defineConfig, devices } from '@playwright/test';
 
 const CI = Boolean(process.env.CI);
 const LIGHTHOUSE = process.env.LIGHTHOUSE === '1';
+// Under `pnpm test:visual`, whose scripts/visual.sh starts the pinned Playwright image as a
+// browser server and passes its endpoint
+const VISUAL = process.env.VISUAL === '1';
+const VISUAL_WS_ENDPOINT = process.env.VISUAL_WS_ENDPOINT ?? '';
+if (VISUAL && !VISUAL_WS_ENDPOINT) {
+  throw new Error(
+    'VISUAL_WS_ENDPOINT is not set: run the screenshot tests with `pnpm test:visual`',
+  );
+}
 
 const api = {
   command: 'uv run --directory ../backend uvicorn --factory mieru.api.app:create_app --port 8000',
@@ -22,7 +31,10 @@ const preview = {
 
 // The journeys run against the real api (Postgres and Redis from `docker compose up -d`)
 // and the built app on :3000, whose proxy sends /api to :8000 as Caddy does in production.
-// Under `pnpm lighthouse` the api must already run: lhci measures after Playwright's servers exit
+// Under `pnpm lighthouse` the api must already run: lhci measures after Playwright's servers exit.
+// Under `pnpm test:visual` the browser runs in the pinned Linux image, so the screenshots match
+// their baselines on every machine; it reaches the preview on this host's loopback through the
+// connection, and every /api call is answered by the spec's fixtures, so no api runs
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -34,7 +46,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'chromium',
+      testIgnore: /visual\.spec\.ts$/,
+      use: { ...devices['Desktop Chrome'] },
+    },
     ...(LIGHTHOUSE
       ? [
           {
@@ -44,6 +60,25 @@ export default defineConfig({
           },
         ]
       : []),
+    ...(VISUAL
+      ? [
+          {
+            name: 'visual',
+            testMatch: /visual\.spec\.ts$/,
+            // No platform in the name: the runner may be macOS, the browser is always Linux
+            snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/{arg}{ext}',
+            use: {
+              ...devices['Desktop Chrome'],
+              connectOptions: { wsEndpoint: VISUAL_WS_ENDPOINT, exposeNetwork: '<loopback>' },
+            },
+          },
+        ]
+      : []),
   ],
-  webServer: LIGHTHOUSE ? [preview] : [api, preview],
+  // The visual run never reuses a server on :3000: `pnpm dev` there would be screenshotted
+  webServer: VISUAL
+    ? [{ ...preview, reuseExistingServer: false }]
+    : LIGHTHOUSE
+      ? [preview]
+      : [api, preview],
 });

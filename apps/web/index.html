@@ -3,6 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/src/app/icons/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/src/app/icons/apple-touch-icon.png" />
+    <!-- The same file as styles.css's @font-face, so the build gives both one hashed name -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/src/app/fonts/geist-latin-wght-normal.woff2"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <!-- Here, not in the JS, so a new commit leaves every hashed asset as it was -->

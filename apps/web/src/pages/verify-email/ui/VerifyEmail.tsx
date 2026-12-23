@@ -15,9 +15,9 @@ export function VerifyEmail({ token }: { token: string | undefined }) {
 
   if (token === undefined) {
     return (
-      <p className="text-muted-foreground">
+      <p className="text-center text-muted-foreground">
         This link is incomplete. Open the link from the email again, or{' '}
-        <Link to="/register" className="text-foreground underline underline-offset-4">
+        <Link to="/register" className="font-medium text-primary-text underline underline-offset-3">
           sign up
         </Link>{' '}
         to get a new one.
@@ -43,8 +43,13 @@ export function VerifyEmail({ token }: { token: string | undefined }) {
           </AlertDescription>
         </Alert>
       )}
-      <p className="text-muted-foreground">Confirm that this email address is yours.</p>
-      <Button onClick={confirm} disabled={verify.isPending || verify.isSuccess || expired}>
+      <p className="text-center text-muted-foreground">Confirm that this email address is yours.</p>
+      <Button
+        size="lg"
+        className="w-full"
+        onClick={confirm}
+        disabled={verify.isPending || verify.isSuccess || expired}
+      >
         Confirm
       </Button>
     </div>

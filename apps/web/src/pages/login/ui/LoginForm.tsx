@@ -45,7 +45,7 @@ export function LoginForm({ verified, onLoggedIn }: { verified: boolean; onLogge
     <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
       {verified && (
         <Alert role="status">
-          <AlertDescription>Your email is verified. Log in to continue.</AlertDescription>
+          <AlertDescription>Your email is verified. Sign in to continue.</AlertDescription>
         </Alert>
       )}
       <FormRootError message={errors.root?.server?.message} />
@@ -63,14 +63,17 @@ export function LoginForm({ verified, onLoggedIn }: { verified: boolean; onLogge
         error={errors.password?.message}
         {...form.register('password')}
       />
-      <Button type="submit" disabled={isSubmitting}>
-        Log in
+      <Button type="submit" size="lg" disabled={isSubmitting} className="mt-1 w-full">
+        Sign in
       </Button>
-      <p className="text-sm text-muted-foreground">
-        No account yet?{' '}
-        <Link to="/register" className="text-foreground underline underline-offset-4">
-          Sign up
+      <p className="mt-1 text-center text-[13px] text-muted-foreground">
+        No account?{' '}
+        <Link to="/register" className="font-medium text-primary-text underline underline-offset-3">
+          Create one
         </Link>
+      </p>
+      <p className="mt-3 text-center text-xs text-balance text-muted-foreground">
+        Signing in uses a first-party session cookie. Visitors to your sites get none.
       </p>
     </form>
   );

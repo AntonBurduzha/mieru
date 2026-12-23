@@ -51,6 +51,21 @@ describe('the stat cards', () => {
     }
   });
 
+  // The panel clips what spills over its edges, and the cards sit flush against them
+  it('draw their focus ring inside the card, where the panel cannot clip it', async () => {
+    renderDashboard('/sites/1', { totals: TOTALS });
+
+    for (const metric of [
+      'visitors',
+      'visits',
+      'pageviews',
+      'bounce_rate',
+      'visit_duration',
+    ] as const) {
+      expect(await findCard(metric)).toHaveClass('focus-visible:-outline-offset-2');
+    }
+  });
+
   it('set metric in the URL on a click, and the chart follows', async () => {
     const { router, user, aggregates, timeseries } = renderDashboard('/sites/1', {
       totals: TOTALS,

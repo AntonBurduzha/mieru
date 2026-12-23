@@ -157,11 +157,18 @@ jobs:
         working-directory: apps/backend
       # Playwright starts the api and `vite preview`
       - run: pnpm test:e2e
+      # The pinned Playwright image renders the shots against the baselines; every /api call is
+      # mocked, so the preview is the only server (frontend.md "Testing")
+      - name: Screenshot tests
+        run: pnpm test:visual
+      # The report of whichever run failed, with the expected, actual and diff images
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: playwright-report
-          path: apps/web/playwright-report/
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
           retention-days: 7
       # lhci measures after Playwright and its api have exited, so the api runs here
       - name: Lighthouse on five pages

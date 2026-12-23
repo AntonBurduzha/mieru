@@ -43,7 +43,7 @@ for (const theme of ['light', 'dark'] as const) {
       (url) => url.pathname === '/login' && url.searchParams.get('verified') === '1',
     );
     expect(verifyRequests).toEqual(['POST']);
-    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
     await checkPage(page, theme);
 
     // Log in: no sites yet, and no banner, since the email is verified
@@ -57,7 +57,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: /account/i }).click();
     await page.getByRole('menuitem', { name: 'Log out' }).click();
     await expect(page).toHaveURL((url) => url.pathname === '/login');
-    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
     await checkPage(page, theme);
 
     // The session is gone: /sites asks to log in, and logging in comes back to it
@@ -65,7 +65,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page).toHaveURL(
       (url) => url.pathname === '/login' && url.searchParams.get('redirect') === '/sites',
     );
-    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
     await checkPage(page, theme);
     await logIn(page, email, password);
     await expect(page).toHaveURL((url) => url.pathname === '/sites');

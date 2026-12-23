@@ -44,7 +44,7 @@ export function RegisterForm() {
   // The same answer for a new and a known email, so nobody can learn who has an account
   if (register.isSuccess) {
     return (
-      <div role="status" className="flex flex-col gap-2">
+      <div role="status" className="flex flex-col gap-2 text-center">
         <h2 className="text-lg font-medium">Check your inbox</h2>
         <p className="text-muted-foreground">
           We sent a link to{' '}
@@ -72,12 +72,12 @@ export function RegisterForm() {
         error={errors.password?.message ?? undefined}
         {...form.register('password')}
       />
-      <Button type="submit" disabled={isSubmitting}>
+      <Button type="submit" size="lg" disabled={isSubmitting} className="mt-1 w-full">
         Sign up
       </Button>
-      <p className="text-sm text-muted-foreground">
+      <p className="mt-1 text-center text-[13px] text-muted-foreground">
         Already have an account?{' '}
-        <Link to="/login" className="text-foreground underline underline-offset-4">
+        <Link to="/login" className="font-medium text-primary-text underline underline-offset-3">
           Log in
         </Link>
       </p>

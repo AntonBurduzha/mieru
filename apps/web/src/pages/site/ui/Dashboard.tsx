@@ -3,6 +3,7 @@ import { getRouteApi } from '@tanstack/react-router';
 
 import type { Site } from '@/entities/site';
 import { cn } from '@/shared/lib/cn';
+import { ShellSlot } from '@/shared/ui/ShellSlot';
 
 import { aggregateQuery, timeseriesQuery } from '../api/queries';
 import { periodPhrase } from '../lib/labels';
@@ -41,14 +42,21 @@ export function Dashboard({ site }: { site: Site }) {
           void navigate({ search: (prev) => ({ ...prev, period, from, to }) });
         }}
       />
+      <ShellSlot name="footer-end">
+        <span>Times in {site.timezone}</span>
+      </ShellSlot>
       <FilterBar
         search={search}
         onRemove={(property) => {
           void navigate({ search: (prev) => withoutFilter(prev, property) });
         }}
       />
+      {/* The stat cards and the chart share one panel */}
       <div
-        className={cn('flex flex-col gap-4 transition-opacity', changing && 'opacity-60')}
+        className={cn(
+          'overflow-hidden rounded-lg border bg-card transition-opacity',
+          changing && 'opacity-60',
+        )}
         aria-busy={changing}
       >
         <StatCards
@@ -64,7 +72,7 @@ export function Dashboard({ site }: { site: Site }) {
           periodPhrase={periodPhrase(search)}
         />
       </div>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,520px),1fr))] gap-4">
         {PANELS.map((panel) => (
           <BreakdownPanel
             key={panel.name}

@@ -51,4 +51,13 @@ describe('the verify-email page', () => {
     expect(router.state.location.pathname).toBe('/verify-email');
     expect(tokens).toEqual([TOKEN]);
   });
+
+  // Its colour is close to the sentence's, so the underline is what marks it as a link (WCAG 1.4.1)
+  it('underlines the "sign up" link inside the incomplete-link sentence', async () => {
+    server.use(meHandler(null));
+
+    renderApp('/verify-email');
+
+    expect(await screen.findByRole('link', { name: 'sign up' })).toHaveClass('underline');
+  });
 });

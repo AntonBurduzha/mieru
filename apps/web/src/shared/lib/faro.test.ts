@@ -434,21 +434,21 @@ describe('faro: a failed load never reloads the page', () => {
     const faro = await loadFaroOn();
     const { renderApp } = await import('@/test/render');
     const { router } = renderApp('/login');
-    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign in to Mieru' })).toBeInTheDocument();
 
     await faro.startFaro(router, COLLECTOR);
 
     expect(preloadErrors).toHaveLength(1);
     expect(preloadErrors[0]?.defaultPrevented).toBe(false);
     expect(sessionStorage.getItem('mieru-chunk-reload')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Log in' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sign in to Mieru' })).toBeInTheDocument();
   });
 
   it('faro: a missing route chunk still reloads the page', async () => {
     inChromeListenerOrder();
     const { renderApp } = await import('@/test/render');
     renderApp('/login');
-    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign in to Mieru' })).toBeInTheDocument();
 
     const event = new Event('vite:preloadError', { cancelable: true });
     window.dispatchEvent(event);

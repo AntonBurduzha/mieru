@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { CheckIcon, ChevronsUpDownIcon } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon } from 'lucide-react';
 
 import { sitesQuery } from '@/entities/site';
 import { Button } from '@/shared/ui/button';
@@ -17,8 +17,13 @@ export function SiteSwitcher({ siteId }: { siteId: number }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label="Switch site">
-          <ChevronsUpDownIcon aria-hidden />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Switch site"
+          className="text-muted-foreground"
+        >
+          <ChevronDownIcon aria-hidden />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="max-w-[calc(100vw-2rem)] min-w-56">

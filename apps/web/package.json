@@ -20,6 +20,7 @@
     "format": "oxfmt",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:visual": "bash scripts/visual.sh",
     "size": "node scripts/size.mjs",
     "lighthouse": "LIGHTHOUSE=1 playwright test --project=lighthouse-setup && lhci collect && LIGHTHOUSE_PAGES=app lhci collect --additive && lhci upload && lhci assert",
     "api:types": "cd ../backend && ENV=test uv run python -m mieru.tools.openapi > ../web/openapi.json && cd ../web && openapi-typescript openapi.json -o src/shared/api/schema.d.ts && rm openapi.json && oxfmt src/shared/api/schema.d.ts"
@@ -36,6 +37,7 @@
     "@visx/shape": "4.0.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
+    "flag-icons": "7.9.0",
     "lucide-react": "1.89.0",
     "openapi-fetch": "0.17.0",
     "radix-ui": "1.8.4",
@@ -43,6 +45,7 @@
     "react-day-picker": "10.0.2",
     "react-dom": "19.3.1",
     "react-hook-form": "7.93.0",
+    "simple-icons": "16.41.0",
     "sonner": "2.0.8",
     "tailwind-merge": "3.7.3",
     "zod": "4.6.7"

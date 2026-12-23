@@ -213,8 +213,8 @@ Both in detail: [reference/backend-tests.md](reference/backend-tests.md).
 |---|---|
 | Editor save | ruff format, ruff check |
 | pre-commit | ruff format, ruff check, mypy |
-| Before a push, and every agent's checks | `scripts/check.sh` (`--full` adds the pipeline test, the web build with its budgets and the journeys) and `scripts/diff-check.sh` |
-| Every PR (CI) | **backend:** ruff, format check, mypy, pytest with real databases, `pytest -m e2e`. **tracker:** lockfile install, build within budget, Playwright. **image** (`.github/actions/images`): `mieru-app` build with smoke tests (apps import, script within budget, country database answers); `mieru-web` build, then `install.test.sh`. **web:** API types regenerated with no diff, typecheck, lint, Vitest, build within budgets, journeys against the real api |
+| Before a push, and every agent's checks | `scripts/check.sh` (`--full` adds the pipeline test, the web build with its budgets, the journeys and the screenshot tests) and `scripts/diff-check.sh` |
+| Every PR (CI) | **backend:** ruff, format check, mypy, pytest with real databases, `pytest -m e2e`. **tracker:** lockfile install, build within budget, Playwright. **image** (`.github/actions/images`): `mieru-app` build with smoke tests (apps import, script within budget, country database answers); `mieru-web` build, then `install.test.sh`. **web:** API types regenerated with no diff, typecheck, lint, Vitest, build within budgets, journeys against the real api, screenshot tests in Playwright's pinned Docker image |
 | `main` (CI) | everything above, then `publish` pushes both images to GHCR through the same action, then the deploy |
 | On demand *(after MVP)* | k6 load and resilience scenarios against the server |
 

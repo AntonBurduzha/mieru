@@ -13,13 +13,13 @@ describe('logging out from the account menu', () => {
     const { router, user } = renderApp('/login');
     await user.type(await screen.findByLabelText('Email'), 'ana@example.com');
     await user.type(screen.getByLabelText('Password'), 'a-long-enough-password');
-    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await screen.findByText('No sites yet');
 
     await user.click(screen.getByRole('button', { name: /account/i }));
     await user.click(await screen.findByRole('menuitem', { name: 'Log out' }));
 
-    expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/login');
   });
 
@@ -34,7 +34,7 @@ describe('logging out from the account menu', () => {
     const { router, user } = renderApp('/login');
     await user.type(await screen.findByLabelText('Email'), 'ana@example.com');
     await user.type(screen.getByLabelText('Password'), 'a-long-enough-password');
-    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await screen.findByText('No sites yet');
 
     await user.click(screen.getByRole('button', { name: /account/i }));

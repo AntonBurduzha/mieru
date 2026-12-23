@@ -76,7 +76,7 @@ export async function expectInside(element: Locator, width: number): Promise<voi
 export async function logIn(page: Page, email: string, password: string): Promise<void> {
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Log in' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
 /** A new user: their email, and the headers each of their API calls carries. */

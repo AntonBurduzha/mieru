@@ -6,20 +6,34 @@ import { Label } from '@/shared/ui/label';
 
 export function FormField({
   label,
+  hint,
   error,
   ...input
-}: ComponentProps<typeof Input> & { label: string; error?: string | undefined }) {
+}: ComponentProps<typeof Input> & {
+  label: string;
+  hint?: string;
+  error?: string | undefined;
+}) {
   const id = useId();
+  const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
+  const describedBy = [hint !== undefined && hintId, error !== undefined && errorId]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
         aria-invalid={error !== undefined}
-        aria-describedby={error !== undefined ? errorId : undefined}
+        aria-describedby={describedBy || undefined}
         {...input}
       />
+      {hint !== undefined && (
+        <p id={hintId} className="text-[12.5px] text-muted-foreground">
+          {hint}
+        </p>
+      )}
       {error !== undefined && (
         <p id={errorId} className="text-sm text-destructive">
           {error}

@@ -21,14 +21,19 @@ export function StatCards({
   const problem = useStatsProblem(aggregate);
   if (problem !== null) {
     return (
-      <StatsProblem query={aggregate} problem={problem} what="the numbers" className="min-h-24" />
+      <StatsProblem query={aggregate} problem={problem} what="the numbers" className="min-h-27.5" />
     );
   }
   const totals = aggregate.data;
   return (
-    <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" aria-label="Totals">
+    // The cards' right and bottom hairlines: the panel's own border hides the outer ones
+    <ul
+      className="-mr-px -mb-px grid grid-cols-[repeat(auto-fit,minmax(136px,1fr))]"
+      aria-label="Totals"
+    >
       {METRICS.map((m) => (
-        <li key={m} className={cn(m === 'visitors' && 'col-span-2 sm:col-span-1')}>
+        <li key={m} className={cn(m === 'visitors' && 'max-sm:col-span-2')}>
+          {/* As tall as a card with its change line, which comes with the comparison */}
           <button
             type="button"
             aria-pressed={m === metric}
@@ -36,16 +41,18 @@ export function StatCards({
               onSelect(m);
             }}
             className={cn(
-              'flex h-full w-full flex-col items-start gap-1 rounded-lg border px-4 py-3 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50',
-              m === metric && 'border-primary bg-muted/60',
+              'flex h-full min-h-27.5 w-full flex-col items-start border-r border-b px-4.5 pt-4 pb-3.5 text-left hover:bg-accent focus-visible:-outline-offset-2',
+              m === metric && 'shadow-[inset_0_-2px_0_var(--primary)]',
             )}
           >
-            <span className="text-xs font-medium text-muted-foreground">{METRIC_LABELS[m]}</span>{' '}
+            <span className={cn('label-caps', m === metric && 'text-foreground')}>
+              {METRIC_LABELS[m]}
+            </span>{' '}
             {totals === undefined ? (
-              <Skeleton className="h-8 w-16" />
+              <Skeleton className="mt-2 h-[31px] w-16" />
             ) : (
               <span
-                className="text-2xl leading-8 font-semibold tabular-nums"
+                className="mt-2 text-[28px] leading-[1.1] font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums"
                 title={formatMetric(m, totals[m])}
               >
                 {formatMetric(m, totals[m], { compact: true })}

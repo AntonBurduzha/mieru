@@ -137,7 +137,7 @@ describe('a session that ends', () => {
 
     const { router } = renderApp('/sites');
 
-    expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/login');
     expect(router.state.location.search).toEqual({ redirect: '/sites' });
     // The login page replaces /sites: Back leaves it instead of coming back to it
@@ -160,7 +160,7 @@ describe('a session that ends', () => {
     });
     expect(router.state.location.search).toEqual({ redirect: '/sites' });
     expect(queryClient.getQueryData(['sites'])).toBeUndefined();
-    expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
   });
 });
 
