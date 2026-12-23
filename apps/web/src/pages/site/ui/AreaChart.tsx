@@ -27,12 +27,7 @@ export function AreaChart({
   formatTick: (value: number) => string;
   formatValue: (value: number) => string;
 }) {
-  // Trailing only: a resize that comes and goes within 50 ms (a full-page screenshot sets the
-  // viewport to 1 × 1 for a moment) never unmounts the drawn chart
-  const { parentRef, width } = useParentSize({
-    debounceTime: 50,
-    enableDebounceLeadingCall: false,
-  });
+  const { parentRef, width } = useParentSize({ debounceTime: 50 });
   const [active, setActive] = useState<number | null>(null);
   const [fromKeyboard, setFromKeyboard] = useState(false);
 

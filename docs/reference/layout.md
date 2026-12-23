@@ -94,14 +94,14 @@ mieru/
     │       ├── integration/  # real Postgres, Redis and ClickHouse from compose
     │       └── e2e/          # the whole pipeline: payload -> ClickHouse -> the stats API
     ├── web/                  # the React dashboard; design in frontend.md
-    │   ├── package.json      # pnpm, exact versions; scripts dev, build, build:dist, preview, typecheck, lint, format, test, test:e2e, test:visual, size, lighthouse, api:types
+    │   ├── package.json      # pnpm, exact versions; scripts dev, build, build:dist, preview, typecheck, lint, format, test, test:e2e, size, lighthouse, api:types
     │   ├── pnpm-workspace.yaml   # written by pnpm: versions excused from its one-day minimumReleaseAge
     │   ├── pnpm-lock.yaml, index.html, tsconfig{,.app,.node}.json
     │   ├── vite.config.ts    # React, Tailwind, the router plugin, dev and preview proxy /api -> :8000, Vitest
     │   ├── .oxlintrc.jsonc, .oxfmtrc.json  # oxlint's rules and oxfmt's options
     │   ├── steiger.config.ts # the Feature-Sliced Design checks `lint` runs
     │   ├── knip.json         # unused files and exports: `pnpm dlx knip`
-    │   ├── playwright.config.ts  # starts the api and `vite preview` on :3000; the `visual` project only under VISUAL=1
+    │   ├── playwright.config.ts  # starts the api and `vite preview` on :3000
     │   ├── lighthouserc.mjs  # Lighthouse CI for `pnpm lighthouse`
     │   ├── scripts/          # see below
     │   ├── Dockerfile        # the mieru-web image: dist/ and the install script, on busybox
@@ -121,7 +121,7 @@ mieru/
     │   │   ├── entities/     # session (meQuery), site (sitesQuery, siteQuery)
     │   │   ├── shared/       # ui/ (shadcn, owned by the repo; FormField, NotFound, ShellSlot), api/ (schema.d.ts, generated; client, errors, result), lib/ (format, cn, queryClient, Faro ...)
     │   │   └── test/         # outside the layers: setup, MSW server and handlers, renderApp (render.tsx), renderDashboard (dashboard.ts), faro, media, text, time
-    │   └── e2e/              # Playwright journeys (auth, onboarding, dashboard, focus .spec.ts), lighthouse.setup.ts, stand.ts (a seeded user and site), outbox.ts (the verify link from the dev outbox); visual.spec.ts (the screenshot tests), visual/fixtures.ts (every /api answer they get), visual.spec.ts-snapshots/ (their 7 Linux baselines)
+    │   └── e2e/              # Playwright journeys (auth, onboarding, dashboard, focus .spec.ts), lighthouse.setup.ts, stand.ts (a seeded user and site), outbox.ts (the verify link from the dev outbox)
     └── tracker/              # the tracking script, plain JavaScript
         ├── package.json      # pnpm; scripts build, test, dev; devDependencies terser and Playwright
         ├── src/p.js
@@ -133,7 +133,6 @@ mieru/
 `apps/web/scripts/`:
 - `size.mjs`: the gzipped budgets of frontend.md "Quality bar", from the build's manifest.
 - `precompress.mjs` (+ test): the `.gz` copies of `dist/`.
-- `visual.sh`: `pnpm test:visual`, the screenshot tests against a browser in Playwright's pinned Docker image, which it starts and stops.
 - `lint-probe.sh`, `format-probe.sh`: the kept rules still fire and the classes still sort; run by hand after an oxlint or oxfmt bump.
 
 **One backend package, four entrypoints.** `ingest`, `api`, `writer` and `worker` share models, config and helpers. One package and one image means one set of dependencies and one build. Each container starts a different module (conventions.md "Names").

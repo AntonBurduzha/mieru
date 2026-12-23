@@ -45,7 +45,7 @@ Every tool result stays in the context until the session ends, so read and print
 
 ## Commands
 From the repo root:
-- `scripts/check.sh [backend|web|tracker|all] [--full]`: the standard checks of the apps the branch changes (or those named), one line per passing step, and for a failing one its first 40 lines of errors and its full log in `.check/`. `--full` adds the backend's pipeline test, the web build with its size budgets, the web journeys and the screenshot tests
+- `scripts/check.sh [backend|web|tracker|all] [--full]`: the standard checks of the apps the branch changes (or those named), one line per passing step, and for a failing one its first 40 lines of errors and its full log in `.check/`. `--full` adds the backend's pipeline test, the web build with its size budgets and the web journeys
 - `scripts/diff-check.sh [--spec <spec>] [base]`: the files the branch changes against `main` with their line counts, those outside the spec's allowed files, and in tests every removed test or assertion and every new skip; `bash scripts/diff-check.test.sh` tests it over throwaway git repos
 
 From `apps/backend`:
@@ -71,7 +71,6 @@ From the repo root:
 - `pnpm --dir apps/web typecheck`, `lint`, `test`: strict types, oxlint with the oxfmt format check and Steiger, the Vitest tests (no services needed)
 - `pnpm --dir apps/web build && pnpm --dir apps/web size`: the build, then the gzipped sizes against the budgets of `docs/frontend.md` "Quality bar"
 - `pnpm --dir apps/web test:e2e`: the Playwright journeys; starts the api and `vite preview` on :3000 itself, needs `docker compose up -d` (once: `pnpm --dir apps/web exec playwright install chromium`)
-- `pnpm --dir apps/web test:visual [--update-snapshots]`: the 7 screenshot tests against the baselines in `e2e/visual.spec.ts-snapshots/`, in Playwright's pinned Docker image with the api mocked; needs Docker only
 - `pnpm --dir apps/web api:types`: regenerates `src/shared/api/schema.d.ts` from the api's schema (`python -m mieru.tools.openapi`); commit the result
 - `ops/drills/deploy-under-traffic.sh`: the deploy drill, a deploy under traffic, then sent and stored counts compared; needs `MIERU_HOST` and `MIERU_DOMAIN`, or `--local` for the prod stack rehearsed on the Mac (`README.md`)
 

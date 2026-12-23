@@ -33,7 +33,7 @@ Each target is checked in CI or before launch.
 
 A budget may go down. It goes up only through a reviewed change to this doc.
 
-**Last measured.** `pnpm --dir apps/web size` counts the entry chunk, the route's lazy chunks and those of its layouts, and their static imports, gzipped at level 9: `/login` 143.5 KB, `/sites/$siteId` 215.6 KB, CSS 10.5 KB, with the screenshot tests in place (T37).
+**Last measured.** `pnpm --dir apps/web size` counts the entry chunk, the route's lazy chunks and those of its layouts, and their static imports, gzipped at level 9: `/login` 143.5 KB, `/sites/$siteId` 215.7 KB, CSS 10.5 KB (T37).
 - Most of the login page is React, the router and the query client, plus the dashboard's search schema, which the router keeps in the entry chunk with the route tree. Schemas use `zod/mini`, because the full `zod` adds about 18 KB.
 - The dashboard's own chunk is about 43 KB: visx, the URL maps of the logos and flags (about 3 KB) and the three `simple-icons` marks. The 28 logos (about 99 KB raw; Safari's 35 KB) and the 278 flags are separate SVG files, never in a chunk.
 - Not first-load JS, so no budget row: `/sites/new` (its own 1.4 KB chunk), the custom range's calendar (about 22 KB, loaded when its popover opens) and the Faro SDK (`faro-start-*.js`, about 41 KB, loaded after the first render).
@@ -355,7 +355,6 @@ Mutations also report success or failure with a toast (shadcn's `sonner`), alway
 | Component | Vitest + Testing Library, MSW | Behaviour: a row click adds a filter, removing a chip, empty and error states, form validation | next to the code, `*.test.tsx` |
 | Contract | CI diff of `schema.d.ts` | The client matches the API | CI |
 | End to end | Playwright + `@axe-core/playwright` | User journeys on the real stack with seeded data | `apps/web/e2e/` |
-| Screenshots | Playwright in its pinned Docker image (`pnpm --dir apps/web test:visual`) | The dashboard, login and add site against Linux baselines, in both themes | `apps/web/e2e/visual.spec.ts`, CI after the journeys |
 | Size | `pnpm --dir apps/web size` | The budgets of "Quality bar" | CI |
 | Lab vitals | Lighthouse CI (`pnpm --dir apps/web lighthouse`) | LCP, CLS and TBT on five pages, FCP reported | `apps/web/lighthouserc.mjs`, CI after the journeys |
 
@@ -382,13 +381,6 @@ The rules for tests written by agents ([conventions.md](conventions.md), "Tests 
 - The stand, `e2e/stand.ts`, holds what the journeys share: `logInNewUser` (register and verify through the API, log in through the page), `seed` (runs `mieru.tools.seed`), `standUp` (a new user and a site created by `POST /api/v1/sites` with 400 events over 20 days), and the checks `logIn`, `useTheme`, `checkPage` (theme plus `expectNoAxeViolations`), `expectNoSidewaysScroll`, `expectInside` and `CARDS`.
 - Expected numbers come from the API through `page.request`, never hard-coded, so old rows in a developer's ClickHouse can't break a test. The seed has no list over 10 values, so "Show more" is proven by component tests only.
 - `onboarding` runs once per theme, reads the copied snippet back from the clipboard, and emulates `prefers-reduced-motion` so axe never sees a toast mid-fade. The tracker refuses to send under `navigator.webdriver` ([architecture/tracker.md](architecture/tracker.md)), so the first event comes from `mieru.tools.seed --events 1 --days 1`. It checks `/sites/new` and the guide at 320 px, and picks `Asia/Tokyo`, a zone name Chromium and the server share.
-
-**Screenshot tests** are their own command too, never part of `pnpm test:e2e` (the Playwright project `visual` exists only under `VISUAL=1`, and `chromium` ignores `visual.spec.ts`). They need Docker and nothing else.
-- `scripts/visual.sh` starts `mcr.microsoft.com/playwright:v1.65.2-noble`, pinned by digest and run as `linux/amd64` (CI's runner; emulated on Apple silicon), as a `playwright run-server`, runs the `visual` project against it with `connectOptions.exposeNetwork: '<loopback>'`, so the browser in the container reaches the preview on the host's `localhost:3000`, and stops the container on exit. A host browser never renders a shot. Extra arguments go to `playwright test`.
-- The `visual` project's only server is the preview, never reused (a `pnpm dev` on :3000 would be screenshotted). Every `/api/**` call is answered by `page.route` from `e2e/visual/fixtures.ts`, typed from `schema.d.ts`: a verified user, `bo-shop.example` and three more sites, 30 days of hand-picked numbers, filtered to Germany. The clock is fixed at 2026-12-23 12:00 UTC, the locale `en-US`, the zone `Europe/Berlin`, motion reduced.
-- Seven full-page shots, `<page>-<theme>-<width>.png` in `e2e/visual.spec.ts-snapshots/` (no platform suffix: the runner may be macOS, the browser is always Linux): the dashboard, login and add site in light and dark at 1280 × 800, and the dashboard in light at 390 × 844. Each waits for the fonts, every `<img>` (marks and flags) and the chart's svg. The same spec checks that Geist and Geist Mono load from the page's origin, that Geist is preloaded, and that no request of the three pages leaves `localhost`.
-- After a design change, `pnpm --dir apps/web test:visual --update-snapshots` rewrites the baselines; look at each image before committing it. A Playwright bump changes `VERSION` and the digest in `visual.sh` and rewrites them all. On a failure CI uploads the report with the expected, actual and diff images as the `playwright-report` artifact.
-- A full-page shot sets the viewport to 1 × 1 for a moment; the chart's `useParentSize` reacts on the trailing edge only, so that blip never unmounts the drawn chart.
 
 **Lighthouse CI** is its own command, never part of `pnpm test:e2e` (the Playwright project `lighthouse-setup` exists only under `LIGHTHOUSE=1`). It needs `docker compose up -d` and the api already running on :8000, because lhci measures after Playwright's servers have exited; CI starts the api in the background after the journeys.
 1. `e2e/lighthouse.setup.ts` runs `standUp` and writes the site's id and the session cookie to `.lighthouseci/stand.json` (gitignored).

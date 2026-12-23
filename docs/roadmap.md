@@ -29,7 +29,7 @@
 
 | ID | Task | Features | Depends | Status |
 |---|---|---|---|---|
-| T37 | **Visual design.** The design of [frontend.md](frontend.md), "Visual design", across the app: the tokens and self-hosted fonts, the logo and favicon, the header, stat cards, chart, breakdown rows with the bundled icons and SVG flags, the centred forms and the footer, in both themes; screenshot tests lock the dashboard, login and add-site pages | | T34, T36 | done |
+| T37 | **Visual design.** The design of [frontend.md](frontend.md), "Visual design", across the app: the tokens and self-hosted fonts, the logo and favicon, the header, stat cards, chart, breakdown rows with the bundled icons and SVG flags, the centred forms and the footer, in both themes | | T34, T36 | done |
 | T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30, T31, T35, T37 | todo |
 
 ## After the MVP

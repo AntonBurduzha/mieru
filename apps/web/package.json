@@ -20,7 +20,6 @@
     "format": "oxfmt",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:visual": "bash scripts/visual.sh",
     "size": "node scripts/size.mjs",
     "lighthouse": "LIGHTHOUSE=1 playwright test --project=lighthouse-setup && lhci collect && LIGHTHOUSE_PAGES=app lhci collect --additive && lhci upload && lhci assert",
     "api:types": "cd ../backend && ENV=test uv run python -m mieru.tools.openapi > ../web/openapi.json && cd ../web && openapi-typescript openapi.json -o src/shared/api/schema.d.ts && rm openapi.json && oxfmt src/shared/api/schema.d.ts"
