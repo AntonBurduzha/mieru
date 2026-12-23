@@ -1,6 +1,6 @@
-import { Monitor, Moon, Sun } from 'lucide-react'
+import { Monitor, Moon, Sun } from 'lucide-react';
 
-import { Button } from '@/shared/ui/button'
+import { Button } from '@/shared/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,21 +8,21 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '@/shared/ui/dropdown-menu'
+} from '@/shared/ui/dropdown-menu';
 
-import { type Theme, useTheme } from '../model/useTheme'
+import { type Theme, useTheme } from '../model/useTheme';
 
 const THEMES: { value: Theme; label: string }[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
   { value: 'system', label: 'System' },
-]
+];
 
-const ICONS = { light: Sun, dark: Moon, system: Monitor }
+const ICONS = { light: Sun, dark: Moon, system: Monitor };
 
 export function ThemeToggle() {
-  const { theme, setTheme } = useTheme()
-  const Icon = ICONS[theme]
+  const { theme, setTheme } = useTheme();
+  const Icon = ICONS[theme];
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -35,7 +35,7 @@ export function ThemeToggle() {
         <DropdownMenuRadioGroup
           value={theme}
           onValueChange={(value) => {
-            if (value === 'light' || value === 'dark' || value === 'system') setTheme(value)
+            if (value === 'light' || value === 'dark' || value === 'system') setTheme(value);
           }}
         >
           {THEMES.map(({ value, label }) => (
@@ -46,5 +46,5 @@ export function ThemeToggle() {
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+  );
 }

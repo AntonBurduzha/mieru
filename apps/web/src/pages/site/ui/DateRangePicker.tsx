@@ -1,8 +1,8 @@
-import { CalendarIcon, ChevronDownIcon } from 'lucide-react'
-import { lazy, Suspense, useRef, useState } from 'react'
+import { CalendarIcon, ChevronDownIcon } from 'lucide-react';
+import { lazy, Suspense, useRef, useState } from 'react';
 
-import { todayIn } from '@/shared/lib/format'
-import { Button } from '@/shared/ui/button'
+import { todayIn } from '@/shared/lib/format';
+import { Button } from '@/shared/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,21 +11,21 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/shared/ui/dropdown-menu'
-import { Popover, PopoverAnchor, PopoverContent } from '@/shared/ui/popover'
-import { Skeleton } from '@/shared/ui/skeleton'
+} from '@/shared/ui/dropdown-menu';
+import { Popover, PopoverAnchor, PopoverContent } from '@/shared/ui/popover';
+import { Skeleton } from '@/shared/ui/skeleton';
 
-import { PERIOD_LABELS, periodLabel } from '../lib/labels'
-import type { Period } from '../model/search'
+import { PERIOD_LABELS, periodLabel } from '../lib/labels';
+import type { Period } from '../model/search';
 
-const CustomRange = lazy(() => import('./CustomRange'))
+const CustomRange = lazy(() => import('./CustomRange'));
 
-const PRESETS = Object.keys(PERIOD_LABELS) as Exclude<Period, 'custom'>[]
+const PRESETS = Object.keys(PERIOD_LABELS) as Exclude<Period, 'custom'>[];
 
 export interface PeriodChoice {
-  period: Period
-  from?: string
-  to?: string
+  period: Period;
+  from?: string;
+  to?: string;
 }
 
 export function DateRangePicker({
@@ -33,15 +33,15 @@ export function DateRangePicker({
   timezone,
   onChange,
 }: {
-  value: PeriodChoice
-  timezone: string
-  onChange: (choice: PeriodChoice) => void
+  value: PeriodChoice;
+  timezone: string;
+  onChange: (choice: PeriodChoice) => void;
 }) {
-  const [customOpen, setCustomOpen] = useState(false)
+  const [customOpen, setCustomOpen] = useState(false);
   // "Custom range…" opens the popover: the closing menu must not take focus back to its button
-  const openingCustom = useRef(false)
+  const openingCustom = useRef(false);
   // The popover has an anchor, not a trigger, so Radix doesn't know where focus goes back to
-  const button = useRef<HTMLButtonElement>(null)
+  const button = useRef<HTMLButtonElement>(null);
 
   return (
     <Popover open={customOpen} onOpenChange={setCustomOpen}>
@@ -60,15 +60,15 @@ export function DateRangePicker({
           className="min-w-48"
           onCloseAutoFocus={(event) => {
             if (openingCustom.current) {
-              openingCustom.current = false
-              event.preventDefault()
+              openingCustom.current = false;
+              event.preventDefault();
             }
           }}
         >
           <DropdownMenuRadioGroup
             value={value.period}
             onValueChange={(period) => {
-              onChange({ period: period as Period })
+              onChange({ period: period as Period });
             }}
           >
             {PRESETS.map((period) => (
@@ -80,8 +80,8 @@ export function DateRangePicker({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={() => {
-              openingCustom.current = true
-              setCustomOpen(true)
+              openingCustom.current = true;
+              setCustomOpen(true);
             }}
           >
             Custom range…
@@ -93,8 +93,8 @@ export function DateRangePicker({
         className="w-auto"
         aria-label="Custom range"
         onCloseAutoFocus={(event) => {
-          event.preventDefault()
-          button.current?.focus()
+          event.preventDefault();
+          button.current?.focus();
         }}
       >
         {customOpen && (
@@ -104,13 +104,13 @@ export function DateRangePicker({
               from={value.period === 'custom' ? value.from : undefined}
               to={value.period === 'custom' ? value.to : undefined}
               onApply={(from, to) => {
-                setCustomOpen(false)
-                onChange({ period: 'custom', from, to })
+                setCustomOpen(false);
+                onChange({ period: 'custom', from, to });
               }}
             />
           </Suspense>
         )}
       </PopoverContent>
     </Popover>
-  )
+  );
 }

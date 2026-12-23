@@ -1,10 +1,10 @@
-import { Link } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { Link } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 
-import { AccountMenu } from '@/app/layout/AccountMenu'
-import { Toaster } from '@/app/layout/Toaster'
-import { UnverifiedBanner } from '@/entities/session'
-import { ThemeToggle } from '@/features/theme'
+import { AccountMenu } from '@/app/layout/AccountMenu';
+import { Toaster } from '@/app/layout/Toaster';
+import { UnverifiedBanner } from '@/entities/session';
+import { ThemeToggle } from '@/features/theme';
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -22,5 +22,5 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{children}</main>
       <Toaster />
     </div>
-  )
+  );
 }

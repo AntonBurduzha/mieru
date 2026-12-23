@@ -1,7 +1,7 @@
-import { useEffect } from 'react'
+import { useEffect } from 'react';
 
 export function useDocumentTitle(title: string): void {
   useEffect(() => {
-    document.title = `${title} · Mieru`
-  }, [title])
+    document.title = `${title} · Mieru`;
+  }, [title]);
 }

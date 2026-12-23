@@ -12,5 +12,5 @@ export function stubColorScheme(scheme: 'light' | 'dark'): void {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
     dispatchEvent: () => false,
-  })
+  });
 }

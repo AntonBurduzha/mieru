@@ -1,12 +1,12 @@
-import tailwindcss from '@tailwindcss/vite'
-import { tanstackRouter } from '@tanstack/router-plugin/vite'
-import react from '@vitejs/plugin-react'
-import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vitest/config'
+import tailwindcss from '@tailwindcss/vite';
+import { tanstackRouter } from '@tanstack/router-plugin/vite';
+import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
 
 // The api on :8000 behind the same origin, as Caddy does in production. changeOrigin stays
 // off and Origin isn't rewritten, so the api's Origin check sees http://localhost:3000
-const proxy = { '/api': { target: 'http://localhost:8000' } }
+const proxy = { '/api': { target: 'http://localhost:8000' } };
 
 export default defineConfig({
   plugins: [
@@ -34,4 +34,4 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
     restoreMocks: true,
   },
-})
+});

@@ -1,8 +1,8 @@
-import { queryOptions } from '@tanstack/react-query'
+import { queryOptions } from '@tanstack/react-query';
 
-import { api, data } from '@/shared/api'
+import { api, data } from '@/shared/api';
 
-const VISITORS_30D = { period: '30d', metrics: 'visitors' } as const
+const VISITORS_30D = { period: '30d', metrics: 'visitors' } as const;
 
 export function siteVisitorsQuery(siteId: number) {
   return queryOptions({
@@ -13,9 +13,9 @@ export function siteVisitorsQuery(siteId: number) {
           params: { path: { site_id: siteId }, query: VISITORS_30D },
           signal,
         }),
-      )
-      return body.results.visitors?.value ?? 0
+      );
+      return body.results.visitors?.value ?? 0;
     },
     staleTime: 30_000,
-  })
+  });
 }

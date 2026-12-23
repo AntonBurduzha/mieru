@@ -1,14 +1,14 @@
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 
-import { type Site, sitesQuery } from '@/entities/site'
-import { formatCompact, formatNumber } from '@/shared/lib/format'
-import { Button } from '@/shared/ui/button'
+import { type Site, sitesQuery } from '@/entities/site';
+import { formatCompact, formatNumber } from '@/shared/lib/format';
+import { Button } from '@/shared/ui/button';
 
-import { siteVisitorsQuery } from '../api/siteVisitorsQuery'
+import { siteVisitorsQuery } from '../api/siteVisitorsQuery';
 
 export function SitesList() {
-  const { data: sites } = useSuspenseQuery(sitesQuery)
+  const { data: sites } = useSuspenseQuery(sitesQuery);
   if (sites.length === 0) {
     return (
       <div className="rounded-lg border border-dashed p-8 text-center">
@@ -20,7 +20,7 @@ export function SitesList() {
           <Link to="/sites/new">Add a site</Link>
         </Button>
       </div>
-    )
+    );
   }
   return (
     <ul className="divide-y rounded-lg border" aria-label="Your sites">
@@ -28,7 +28,7 @@ export function SitesList() {
         <SiteRow key={site.id} site={site} />
       ))}
     </ul>
-  )
+  );
 }
 
 function SiteRow({ site }: { site: Site }) {
@@ -43,14 +43,14 @@ function SiteRow({ site }: { site: Site }) {
       </Link>
       <Visitors siteId={site.id} />
     </li>
-  )
+  );
 }
 
 // Its own query per row, so a failure stays on its row with a retry
 function Visitors({ siteId }: { siteId: number }) {
-  const visitors = useQuery(siteVisitorsQuery(siteId))
+  const visitors = useQuery(siteVisitorsQuery(siteId));
   if (visitors.isPending) {
-    return <span className="h-5 w-28 animate-pulse rounded bg-muted" aria-hidden />
+    return <span className="h-5 w-28 animate-pulse rounded bg-muted" aria-hidden />;
   }
   if (visitors.isError) {
     return (
@@ -65,7 +65,7 @@ function Visitors({ siteId }: { siteId: number }) {
           Retry
         </Button>
       </span>
-    )
+    );
   }
   return (
     <span className="text-sm text-muted-foreground tabular-nums">
@@ -74,5 +74,5 @@ function Visitors({ siteId }: { siteId: number }) {
       </abbr>{' '}
       visitors in the last 30 days
     </span>
-  )
+  );
 }

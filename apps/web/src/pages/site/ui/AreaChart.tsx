@@ -1,19 +1,19 @@
-import { AxisBottom, AxisLeft } from '@visx/axis'
-import { curveMonotoneX } from '@visx/curve'
-import { useParentSize } from '@visx/responsive'
-import { scaleLinear } from '@visx/scale'
-import { AreaClosed, LinePath } from '@visx/shape'
-import { type KeyboardEvent, type PointerEvent, useState } from 'react'
+import { AxisBottom, AxisLeft } from '@visx/axis';
+import { curveMonotoneX } from '@visx/curve';
+import { useParentSize } from '@visx/responsive';
+import { scaleLinear } from '@visx/scale';
+import { AreaClosed, LinePath } from '@visx/shape';
+import { type KeyboardEvent, type PointerEvent, useState } from 'react';
 
 export interface ChartPoint {
-  tick: string
-  bucket: string
-  value: number
+  tick: string;
+  bucket: string;
+  value: number;
 }
 
-const HEIGHT = 240
-const MARGIN = { top: 12, right: 16, bottom: 28, left: 48 }
-const TICK_LABEL = { className: 'fill-muted-foreground text-[11px] tabular-nums' }
+const HEIGHT = 240;
+const MARGIN = { top: 12, right: 16, bottom: 28, left: 48 };
+const TICK_LABEL = { className: 'fill-muted-foreground text-[11px] tabular-nums' };
 
 export function AreaChart({
   points,
@@ -21,34 +21,34 @@ export function AreaChart({
   formatTick,
   formatValue,
 }: {
-  points: ChartPoint[]
-  label: string
-  formatTick: (value: number) => string
-  formatValue: (value: number) => string
+  points: ChartPoint[];
+  label: string;
+  formatTick: (value: number) => string;
+  formatValue: (value: number) => string;
 }) {
-  const { parentRef, width } = useParentSize({ debounceTime: 50 })
-  const [active, setActive] = useState<number | null>(null)
-  const [fromKeyboard, setFromKeyboard] = useState(false)
+  const { parentRef, width } = useParentSize({ debounceTime: 50 });
+  const [active, setActive] = useState<number | null>(null);
+  const [fromKeyboard, setFromKeyboard] = useState(false);
 
-  const innerWidth = Math.max(0, width - MARGIN.left - MARGIN.right)
-  const innerHeight = HEIGHT - MARGIN.top - MARGIN.bottom
-  const last = points.length - 1
-  const xScale = scaleLinear<number>({ domain: [0, Math.max(last, 1)], range: [0, innerWidth] })
-  const yMax = Math.max(1, ...points.map((p) => p.value))
-  const yScale = scaleLinear<number>({ domain: [0, yMax], range: [innerHeight, 0], nice: true })
-  const tickCount = Math.max(2, Math.min(points.length, Math.floor(innerWidth / 80)))
-  const step = Math.max(1, Math.ceil(last / (tickCount - 1)))
-  const tickValues = points.map((_, i) => i).filter((i) => i % step === 0)
+  const innerWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
+  const innerHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
+  const last = points.length - 1;
+  const xScale = scaleLinear<number>({ domain: [0, Math.max(last, 1)], range: [0, innerWidth] });
+  const yMax = Math.max(1, ...points.map((p) => p.value));
+  const yScale = scaleLinear<number>({ domain: [0, yMax], range: [innerHeight, 0], nice: true });
+  const tickCount = Math.max(2, Math.min(points.length, Math.floor(innerWidth / 80)));
+  const step = Math.max(1, Math.ceil(last / (tickCount - 1)));
+  const tickValues = points.map((_, i) => i).filter((i) => i % step === 0);
 
-  const x = (_: ChartPoint, i: number) => xScale(i)
-  const y = (p: ChartPoint) => yScale(p.value)
-  const shown = active === null ? undefined : points[active]
+  const x = (_: ChartPoint, i: number) => xScale(i);
+  const y = (p: ChartPoint) => yScale(p.value);
+  const shown = active === null ? undefined : points[active];
 
   function onPointerMove(event: PointerEvent<SVGRectElement>) {
-    const box = event.currentTarget.getBoundingClientRect()
-    const index = Math.round(xScale.invert(event.clientX - box.left))
-    setFromKeyboard(false)
-    setActive(Math.min(last, Math.max(0, index)))
+    const box = event.currentTarget.getBoundingClientRect();
+    const index = Math.round(xScale.invert(event.clientX - box.left));
+    setFromKeyboard(false);
+    setActive(Math.min(last, Math.max(0, index)));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -57,12 +57,12 @@ export function AreaChart({
       ArrowRight: (i) => i + 1,
       Home: () => 0,
       End: () => last,
-    }
-    const move = moves[event.key]
-    if (move === undefined) return
-    event.preventDefault()
-    setFromKeyboard(true)
-    setActive((i) => Math.min(last, Math.max(0, move(i ?? last))))
+    };
+    const move = moves[event.key];
+    if (move === undefined) return;
+    event.preventDefault();
+    setFromKeyboard(true);
+    setActive((i) => Math.min(last, Math.max(0, move(i ?? last))));
   }
 
   return (
@@ -77,11 +77,11 @@ export function AreaChart({
       tabIndex={0}
       onKeyDown={onKeyDown}
       onFocus={() => {
-        setFromKeyboard(true)
-        setActive((i) => i ?? last)
+        setFromKeyboard(true);
+        setActive((i) => i ?? last);
       }}
       onBlur={() => {
-        setActive(null)
+        setActive(null);
       }}
     >
       {innerWidth > 0 && points.length > 0 && (
@@ -145,7 +145,7 @@ export function AreaChart({
               fill="transparent"
               onPointerMove={onPointerMove}
               onPointerLeave={() => {
-                setActive(null)
+                setActive(null);
               }}
             />
           </g>
@@ -172,5 +172,5 @@ export function AreaChart({
           : ''}
       </span>
     </div>
-  )
+  );
 }

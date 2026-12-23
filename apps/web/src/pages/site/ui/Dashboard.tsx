@@ -1,29 +1,29 @@
-import { useQuery } from '@tanstack/react-query'
-import { getRouteApi } from '@tanstack/react-router'
+import { useQuery } from '@tanstack/react-query';
+import { getRouteApi } from '@tanstack/react-router';
 
-import type { Site } from '@/entities/site'
-import { cn } from '@/shared/lib/cn'
+import type { Site } from '@/entities/site';
+import { cn } from '@/shared/lib/cn';
 
-import { aggregateQuery, timeseriesQuery } from '../api/queries'
-import { periodPhrase } from '../lib/labels'
-import { PANELS } from '../model/panels'
-import { statsParams, withFilter, withoutFilter } from '../model/search'
-import { BreakdownPanel } from './BreakdownPanel'
-import { DashboardHeader } from './DashboardHeader'
-import { FilterBar } from './FilterBar'
-import { StatCards } from './StatCards'
-import { VisitorsChart } from './VisitorsChart'
+import { aggregateQuery, timeseriesQuery } from '../api/queries';
+import { periodPhrase } from '../lib/labels';
+import { PANELS } from '../model/panels';
+import { statsParams, withFilter, withoutFilter } from '../model/search';
+import { BreakdownPanel } from './BreakdownPanel';
+import { DashboardHeader } from './DashboardHeader';
+import { FilterBar } from './FilterBar';
+import { StatCards } from './StatCards';
+import { VisitorsChart } from './VisitorsChart';
 
 // The route file imports this one; getRouteApi reads the route's types without importing it
-const route = getRouteApi('/_app/sites/$siteId/')
+const route = getRouteApi('/_app/sites/$siteId/');
 
 export function Dashboard({ site }: { site: Site }) {
-  const search = route.useSearch()
-  const navigate = route.useNavigate()
-  const params = statsParams(search)
-  const aggregate = useQuery(aggregateQuery(site.id, params, site.timezone))
-  const timeseries = useQuery(timeseriesQuery(site.id, params, site.timezone))
-  const changing = aggregate.isPlaceholderData || timeseries.isPlaceholderData
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const params = statsParams(search);
+  const aggregate = useQuery(aggregateQuery(site.id, params, site.timezone));
+  const timeseries = useQuery(timeseriesQuery(site.id, params, site.timezone));
+  const changing = aggregate.isPlaceholderData || timeseries.isPlaceholderData;
 
   return (
     <div className="flex flex-col gap-4">
@@ -38,13 +38,13 @@ export function Dashboard({ site }: { site: Site }) {
         site={site}
         period={search}
         onPeriodChange={({ period, from, to }) => {
-          void navigate({ search: (prev) => ({ ...prev, period, from, to }) })
+          void navigate({ search: (prev) => ({ ...prev, period, from, to }) });
         }}
       />
       <FilterBar
         search={search}
         onRemove={(property) => {
-          void navigate({ search: (prev) => withoutFilter(prev, property) })
+          void navigate({ search: (prev) => withoutFilter(prev, property) });
         }}
       />
       <div
@@ -55,7 +55,7 @@ export function Dashboard({ site }: { site: Site }) {
           aggregate={aggregate}
           metric={search.metric}
           onSelect={(metric) => {
-            void navigate({ search: (prev) => ({ ...prev, metric }) })
+            void navigate({ search: (prev) => ({ ...prev, metric }) });
           }}
         />
         <VisitorsChart
@@ -74,11 +74,11 @@ export function Dashboard({ site }: { site: Site }) {
             panel={panel}
             periodPhrase={periodPhrase(search)}
             onFilter={(property, value) => {
-              void navigate({ search: (prev) => withFilter(prev, property, value) })
+              void navigate({ search: (prev) => withFilter(prev, property, value) });
             }}
           />
         ))}
       </div>
     </div>
-  )
+  );
 }

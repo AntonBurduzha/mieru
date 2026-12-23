@@ -1,46 +1,46 @@
-import { useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useState } from 'react'
-import { toast } from 'sonner'
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useId, useState } from 'react';
+import { toast } from 'sonner';
 
-import type { Site } from '@/entities/site'
-import { Button } from '@/shared/ui/button'
+import type { Site } from '@/entities/site';
+import { Button } from '@/shared/ui/button';
 
-import { VERIFY_TIMEOUT_MS, verifyQuery } from '../api/verify'
+import { VERIFY_TIMEOUT_MS, verifyQuery } from '../api/verify';
 
-const WAITING = 'Waiting for the first event…'
-const INSTALLED = 'Installed: Mieru received the first event'
+const WAITING = 'Waiting for the first event…';
+const INSTALLED = 'Installed: Mieru received the first event';
 const NO_EVENT =
-  "No event yet. Check that the snippet is on the page, and that an ad blocker isn't blocking it."
+  "No event yet. Check that the snippet is on the page, and that an ad blocker isn't blocking it.";
 
 export function InstallCheck({ site, onDone }: { site: Site; onDone: () => void }) {
-  const [timedOut, setTimedOut] = useState(false)
+  const [timedOut, setTimedOut] = useState(false);
   // Disabled once timed out: no poll, no refetch on focus. Enabled again, it asks at once
-  const check = useQuery({ ...verifyQuery(site.id), enabled: !timedOut })
-  const installed = check.data === true
-  const headingId = useId()
+  const check = useQuery({ ...verifyQuery(site.id), enabled: !timedOut });
+  const installed = check.data === true;
+  const headingId = useId();
 
   // "Check again" sets `timedOut` back to false, and so starts a new timer
   useEffect(() => {
-    if (installed || timedOut) return
+    if (installed || timedOut) return;
     const timer = setTimeout(() => {
-      setTimedOut(true)
-    }, VERIFY_TIMEOUT_MS)
+      setTimedOut(true);
+    }, VERIFY_TIMEOUT_MS);
     return () => {
-      clearTimeout(timer)
-    }
-  }, [timedOut, installed])
+      clearTimeout(timer);
+    };
+  }, [timedOut, installed]);
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(site.snippet)
+      await navigator.clipboard.writeText(site.snippet);
     } catch {
-      toast.error("Couldn't copy. Select the snippet and copy it.")
-      return
+      toast.error("Couldn't copy. Select the snippet and copy it.");
+      return;
     }
-    toast.success('Snippet copied')
-  }
+    toast.success('Snippet copied');
+  };
 
-  const status = installed ? INSTALLED : timedOut ? NO_EVENT : WAITING
+  const status = installed ? INSTALLED : timedOut ? NO_EVENT : WAITING;
 
   return (
     <div className="flex flex-col gap-6">
@@ -84,7 +84,7 @@ export function InstallCheck({ site, onDone }: { site: Site; onDone: () => void 
             type="button"
             variant="outline"
             onClick={() => {
-              setTimedOut(false)
+              setTimedOut(false);
             }}
           >
             Check again
@@ -92,5 +92,5 @@ export function InstallCheck({ site, onDone }: { site: Site; onDone: () => void 
         )}
       </div>
     </div>
-  )
+  );
 }

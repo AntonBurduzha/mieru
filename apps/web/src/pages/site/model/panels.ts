@@ -1,18 +1,18 @@
-import type { FilterParam } from './search'
+import type { FilterParam } from './search';
 
 export interface PanelTab {
-  property: FilterParam
-  label: string
-  noun: string
+  property: FilterParam;
+  label: string;
+  noun: string;
 }
 
 export interface Panel {
-  name: string
-  tabs: readonly [PanelTab, ...PanelTab[]]
+  name: string;
+  tabs: readonly [PanelTab, ...PanelTab[]];
 }
 
 function tab(property: FilterParam, label: string, noun = label.toLowerCase()): PanelTab {
-  return { property, label, noun }
+  return { property, label, noun };
 }
 
 export const PANELS: readonly Panel[] = [
@@ -39,4 +39,4 @@ export const PANELS: readonly Panel[] = [
       tab('os', 'OS', 'operating systems'),
     ],
   },
-]
+];

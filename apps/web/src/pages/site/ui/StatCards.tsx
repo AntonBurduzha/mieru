@@ -1,30 +1,30 @@
-import type { UseQueryResult } from '@tanstack/react-query'
+import type { UseQueryResult } from '@tanstack/react-query';
 
-import { cn } from '@/shared/lib/cn'
-import { Skeleton } from '@/shared/ui/skeleton'
+import { cn } from '@/shared/lib/cn';
+import { Skeleton } from '@/shared/ui/skeleton';
 
-import type { Totals } from '../api/queries'
-import { formatMetric, METRIC_LABELS } from '../lib/labels'
-import { type Metric, METRICS } from '../model/search'
-import { useStatsProblem } from '../model/useStatsProblem'
-import { StatsProblem } from './StatsProblem'
+import type { Totals } from '../api/queries';
+import { formatMetric, METRIC_LABELS } from '../lib/labels';
+import { type Metric, METRICS } from '../model/search';
+import { useStatsProblem } from '../model/useStatsProblem';
+import { StatsProblem } from './StatsProblem';
 
 export function StatCards({
   aggregate,
   metric,
   onSelect,
 }: {
-  aggregate: UseQueryResult<Totals>
-  metric: Metric
-  onSelect: (metric: Metric) => void
+  aggregate: UseQueryResult<Totals>;
+  metric: Metric;
+  onSelect: (metric: Metric) => void;
 }) {
-  const problem = useStatsProblem(aggregate)
+  const problem = useStatsProblem(aggregate);
   if (problem !== null) {
     return (
       <StatsProblem query={aggregate} problem={problem} what="the numbers" className="min-h-24" />
-    )
+    );
   }
-  const totals = aggregate.data
+  const totals = aggregate.data;
   return (
     <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" aria-label="Totals">
       {METRICS.map((m) => (
@@ -33,7 +33,7 @@ export function StatCards({
             type="button"
             aria-pressed={m === metric}
             onClick={() => {
-              onSelect(m)
+              onSelect(m);
             }}
             className={cn(
               'flex h-full w-full flex-col items-start gap-1 rounded-lg border px-4 py-3 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50',
@@ -55,5 +55,5 @@ export function StatCards({
         </li>
       ))}
     </ul>
-  )
+  );
 }

@@ -1,19 +1,19 @@
-import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
-import { CheckIcon, ChevronsUpDownIcon } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { CheckIcon, ChevronsUpDownIcon } from 'lucide-react';
 
-import { sitesQuery } from '@/entities/site'
-import { Button } from '@/shared/ui/button'
+import { sitesQuery } from '@/entities/site';
+import { Button } from '@/shared/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/shared/ui/dropdown-menu'
+} from '@/shared/ui/dropdown-menu';
 
 export function SiteSwitcher({ siteId }: { siteId: number }) {
-  const sites = useQuery(sitesQuery)
+  const sites = useQuery(sitesQuery);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -44,5 +44,5 @@ export function SiteSwitcher({ siteId }: { siteId: number }) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+  );
 }

@@ -1,9 +1,9 @@
-import { queryOptions } from '@tanstack/react-query'
+import { queryOptions } from '@tanstack/react-query';
 
-import { api, data } from '@/shared/api'
+import { api, data } from '@/shared/api';
 
-const VERIFY_POLL_MS = 5_000
-export const VERIFY_TIMEOUT_MS = 600_000
+const VERIFY_POLL_MS = 5_000;
+export const VERIFY_TIMEOUT_MS = 600_000;
 
 export function verifyQuery(siteId: number) {
   return queryOptions({
@@ -14,10 +14,10 @@ export function verifyQuery(siteId: number) {
           params: { path: { site_id: siteId } },
           signal,
         }),
-      )
-      return body.installed
+      );
+      return body.installed;
     },
     staleTime: 0,
     refetchInterval: (query) => (query.state.data === false ? VERIFY_POLL_MS : false),
-  })
+  });
 }

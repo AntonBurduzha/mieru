@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, vi } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest';
 
 /**
  * Each test of the enclosing `describe` starts at `iso`, on fake time that still moves on by
@@ -6,11 +6,11 @@ import { afterEach, beforeEach, vi } from 'vitest'
  */
 export function useLiveFakeTime(iso: string): void {
   beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    vi.setSystemTime(new Date(iso))
-  })
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(iso));
+  });
 
   afterEach(() => {
-    vi.useRealTimers()
-  })
+    vi.useRealTimers();
+  });
 }

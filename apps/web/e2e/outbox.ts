@@ -1,11 +1,11 @@
-import { readdir, readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { readdir, readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
 // The api, run from apps/backend, writes each email here as one .eml (OutboxMailer)
-const OUTBOX = fileURLToPath(new URL('../../backend/.outbox/', import.meta.url))
+const OUTBOX = fileURLToPath(new URL('../../backend/.outbox/', import.meta.url));
 
-const TO = /^To:\s*(.+)$/im
-const LINK = /\/verify-email\?token=[A-Za-z0-9_-]+/
+const TO = /^To:\s*(.+)$/im;
+const LINK = /\/verify-email\?token=[A-Za-z0-9_-]+/;
 
 /**
  * The `/verify-email?token=...` path from the newest email to `email` in the dev outbox.
@@ -16,13 +16,13 @@ export async function verifyLink(email: string): Promise<string> {
   const names = (await readdir(OUTBOX))
     .filter((name) => name.endsWith('.eml'))
     .sort()
-    .reverse()
+    .reverse();
   for (const name of names) {
-    const message = await readFile(`${OUTBOX}${name}`, 'utf8')
-    if (TO.exec(message)?.[1]?.trim().toLowerCase() !== email.toLowerCase()) continue
-    const link = LINK.exec(message)?.[0]
-    if (!link) throw new Error(`the newest email to ${email} (${name}) has no verify link`)
-    return link
+    const message = await readFile(`${OUTBOX}${name}`, 'utf8');
+    if (TO.exec(message)?.[1]?.trim().toLowerCase() !== email.toLowerCase()) continue;
+    const link = LINK.exec(message)?.[0];
+    if (!link) throw new Error(`the newest email to ${email} (${name}) has no verify link`);
+    return link;
   }
-  throw new Error(`no email to ${email} in ${OUTBOX}`)
+  throw new Error(`no email to ${email} in ${OUTBOX}`);
 }

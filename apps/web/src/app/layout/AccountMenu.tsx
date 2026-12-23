@@ -1,11 +1,11 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { Link, useLocation } from '@tanstack/react-router'
-import { CircleUser } from 'lucide-react'
-import { useRef } from 'react'
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { Link, useLocation } from '@tanstack/react-router';
+import { CircleUser } from 'lucide-react';
+import { useRef } from 'react';
 
-import { meQuery } from '@/entities/session'
-import { useLogout } from '@/features/logout'
-import { Button } from '@/shared/ui/button'
+import { meQuery } from '@/entities/session';
+import { useLogout } from '@/features/logout';
+import { Button } from '@/shared/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,15 +13,15 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/shared/ui/dropdown-menu'
+} from '@/shared/ui/dropdown-menu';
 
 export function AccountMenu() {
-  const { data: me } = useSuspenseQuery(meQuery)
-  const logout = useLogout()
-  const { pathname } = useLocation()
+  const { data: me } = useSuspenseQuery(meQuery);
+  const logout = useLogout();
+  const { pathname } = useLocation();
   // Settings opens another page, whose <h1> takes focus: the menu mustn't give focus back to
   // its button as it closes. Escape, or Settings chosen on /settings, still give it back
-  const navigating = useRef(false)
+  const navigating = useRef(false);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -33,8 +33,8 @@ export function AccountMenu() {
         align="end"
         className="max-w-72"
         onCloseAutoFocus={(event) => {
-          if (navigating.current) event.preventDefault()
-          navigating.current = false
+          if (navigating.current) event.preventDefault();
+          navigating.current = false;
         }}
       >
         <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
@@ -44,7 +44,7 @@ export function AccountMenu() {
         <DropdownMenuItem
           asChild
           onSelect={() => {
-            navigating.current = pathname !== '/settings'
+            navigating.current = pathname !== '/settings';
           }}
         >
           <Link to="/settings">Settings</Link>
@@ -52,12 +52,12 @@ export function AccountMenu() {
         <DropdownMenuItem
           disabled={logout.isPending}
           onSelect={() => {
-            logout.mutate()
+            logout.mutate();
           }}
         >
           Log out
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+  );
 }

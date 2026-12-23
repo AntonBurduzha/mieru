@@ -1,10 +1,10 @@
-import { Link } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router';
 
-import { useDocumentTitle } from '@/shared/lib/useDocumentTitle'
+import { useDocumentTitle } from '@/shared/lib/useDocumentTitle';
 
 // A <div>: the shell or the root wraps it in a <main>
 export function NotFound() {
-  useDocumentTitle('Not found')
+  useDocumentTitle('Not found');
   return (
     <div className="mx-auto flex max-w-md flex-col items-start gap-4 py-8">
       <h1 className="text-2xl font-semibold" tabIndex={-1}>
@@ -17,5 +17,5 @@ export function NotFound() {
         Go to your sites
       </Link>
     </div>
-  )
+  );
 }
