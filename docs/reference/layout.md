@@ -14,6 +14,7 @@ mieru/
 │   ├── workflows/ci.yml      # lint, types, tests, backups, the monitoring config, the ops scripts; image push and deploy on main
 │   ├── workflows/deploy.yml  # the key and the server's env from Infisical by OIDC, then ops/deploy.sh over SSH; by hand for a rollback
 │   ├── workflows/grafana.yml # the Grafana Terraform from Infisical by OIDC: a plan on each PR that changes ops/grafana/, the apply on main after approval
+│   ├── actions/images/       # a composite action: both images built and checked, for ci.yml's image and publish jobs
 │   └── pull_request_template.md
 ├── .claude/                  # shared Claude Code setup (public, except the private files of conventions section 1)
 │   ├── settings.json         # permissions and hooks
@@ -50,6 +51,7 @@ mieru/
 │   ├── bootstrap.sh          # fresh Ubuntu server, ready for deploys: Docker with log caps, swap, deploy user, backup timers
 │   ├── deploy.sh             # one commit of main: pull, .env from CI's stdin, the rest of the stack and the backup units, migrate, rolling restart, prune old images
 │   ├── deploy.test.sh        # deploy.sh over a temporary checkout with fake docker and sudo, forced and by hand; Linux only
+│   ├── testlib.sh            # sourced by the shell tests: start, pass, fail, fail_run, the runner, redaction, the store's names
 │   ├── fetch-geoip.sh        # the DB-IP country file into apps/backend/data/, before an image build or a local run
 │   ├── backup/               # backups to R2, encrypted with rclone crypt
 │   │   ├── backup.sh         # postgres|clickhouse: upload, manifest <stamp>.counts, retention

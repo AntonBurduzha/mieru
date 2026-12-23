@@ -1,11 +1,7 @@
-resource "grafana_dashboard" "server" {
-  folder      = grafana_folder.mieru.uid
-  config_json = file("${path.module}/dashboards/server.json")
-  overwrite   = true
-}
+resource "grafana_dashboard" "this" {
+  for_each = toset(["server", "pipeline"])
 
-resource "grafana_dashboard" "pipeline" {
   folder      = grafana_folder.mieru.uid
-  config_json = file("${path.module}/dashboards/pipeline.json")
+  config_json = file("${path.module}/dashboards/${each.key}.json")
   overwrite   = true
 }

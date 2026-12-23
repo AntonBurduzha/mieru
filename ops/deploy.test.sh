@@ -11,7 +11,10 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=ops/testlib.sh
+. ops/testlib.sh
 
+readonly TL_NAME=deploy.test.sh TL_TAIL=15
 readonly APP_IMAGE=ghcr.io/antonburduzha/mieru-app
 readonly TOKEN_NAME=GRAFANA_CLOUD_TOKEN
 readonly TOKEN_FILE=secrets/grafana-cloud-token
@@ -25,11 +28,7 @@ readonly MARK=t32dt$RUN_ID
 readonly TREE=(.gitignore compose.prod.yaml ops/deploy.sh ops/server-env.sh ops/server.env.example
   ops/backup ops/alloy ops/caddy ops/clickhouse)
 
-# The store's names as the spec defines them: server.env.example's but the lines deploy.sh sets,
-# plus the token
-NAMES=$(awk -F= '
-  /^[A-Za-z_][A-Za-z0-9_]*=/ && $1 != "MIERU_TAG" && $1 != "MIERU_ALLOY_CONFIG" && $1 != "MIERU_CLICKHOUSE_CONFIG" { print $1 }
-  END { print "GRAFANA_CLOUD_TOKEN" }' ops/server.env.example | LC_ALL=C sort -u)
+NAMES=$(tl_store_names)
 readonly NAMES
 
 WORK=
@@ -37,30 +36,15 @@ SHA_A=
 SHA_B=
 CASE=
 APP=
-CRIT=
-CHECK=
 LAST_OUT=
 STATUS=0
-
-die() { printf 'deploy.test.sh: could not run: %s\n' "$*" >&2; exit 2; }
-start() { CRIT=$1; CHECK=$2; }
-pass() { printf 'ok - criterion %s: %s\n' "$CRIT" "$CHECK"; }
-fail() {
-  printf 'not ok - criterion %s: %s\n    %s\n' "$CRIT" "$CHECK" "$*"
-  : >"$WORK/reported"
-  exit 1
-}
 
 # Each dummy value replaced, so a failure's output never shows one
 redact() { sed -E "s/[^[:space:]\"']*${MARK}[^[:space:]\"']*/<value>/g"; }
 
-fail_run() {
-  printf 'not ok - criterion %s: %s\n    %s\n    its output, last 15 lines:\n' "$CRIT" "$CHECK" "$*"
-  tail -n 15 "$LAST_OUT" | redact | sed 's/^/      /'
+tl_fail_run_extra() {
   printf '    the last calls the fakes saw:\n'
   tail -n 5 "$CASE/calls" | redact | cut -c 1-160 | sed 's/^/      /'
-  : >"$WORK/reported"
-  exit 1
 }
 
 preflight() {
@@ -773,8 +757,49 @@ test_empty_stack_comes_up_from_one_deploy() {
   pass
 }
 
+# <call number>: the arguments after 'up' in that compose call
+up_args() { awk -v n="$1" 'NR == n { for (i = 4; i <= NF; i++) if ($i == "up") break; for (i++; i <= NF; i++) printf "%s%s", $i, (i < NF ? " " : "") }' "$CASE/calls"; }
+
+# <word>: the call number of the last compose run whose argv has <word>
+run_with() { awk -v w="$1" '$1 == "compose:run" { for (i = 4; i <= NF; i++) if ($i == w) n = NR } END { if (n) print n }' "$CASE/calls"; }
+
+test_restart_order() {
+  local want='writer worker ingest-1 ingest-2 api' pg_at ch_at migrated_at ups got='' record at svc args
+  start 4 "the deploy restarts the app services after both migrations, one 'compose up -d --no-deps --force-recreate --wait --wait-timeout 60 <service>' each, in the order $want, and no other up starts them"
+  new_case
+  plant_server
+  write_stream "$CASE/in/stream" new
+  run_deploy restart-order forced "$CASE/in/stream"
+  [[ $STATUS -eq 0 ]] || fail_run "deploy.sh exited $STATUS, want 0"
+  pg_at=$(run_with alembic)
+  ch_at=$(run_with mieru.tools.ch_migrate)
+  [[ -n $pg_at ]] || fail_run "no compose run of 'alembic upgrade head': the Postgres migration never ran"
+  [[ -n $ch_at ]] || fail_run "no compose run of 'python -m mieru.tools.ch_migrate': the ClickHouse migration never ran"
+  migrated_at=$((pg_at > ch_at ? pg_at : ch_at))
+  ups=$(awk -v w=" $want " '$2 == "compose:up" {
+      v = substr($4, 6)
+      if (v == "") { print; next }
+      n = split(v, a, ",")
+      for (i = 1; i <= n; i++) if (index(w, " " a[i] " ")) { print; next }
+    }' "$CASE/state/compose.log")
+  while IFS= read -r record; do
+    [[ -n $record ]] || continue
+    at=${record%% *}
+    svc=${record#* svcs=}
+    svc=${svc%% *}
+    [[ -n $svc && $svc != *,* ]] || fail_run "a compose up starts more than one app service at once: $(call_at "$at")"
+    [[ $at -gt $migrated_at ]] || fail_run "$svc was restarted before the migrations finished: $(call_at "$at")"
+    args=$(up_args "$at")
+    [[ $args == "-d --no-deps --force-recreate --wait --wait-timeout 60 $svc" ]] ||
+      fail_run "$svc's up has the arguments '$args', want '-d --no-deps --force-recreate --wait --wait-timeout 60 $svc'"
+    got=$got${got:+ }$svc
+  done <<<"$ups"
+  [[ $got == "$want" ]] || fail_run "the app services were restarted in the order '$got', want '$want'"
+  expect_no_leak
+  pass
+}
+
 main() {
-  local check status failed=0 total=0
   [[ $# -eq 0 ]] || { printf 'usage: ops/deploy.test.sh\n' >&2; exit 2; }
   preflight
   WORK=$(mktemp -d)
@@ -783,7 +808,7 @@ main() {
   clean_environment
   write_fakes
   make_origin
-  for check in test_forced_deploy_writes_env_from_stdin_before_the_migrations \
+  tl_run_checks test_forced_deploy_writes_env_from_stdin_before_the_migrations \
     test_forced_deploy_with_empty_stdin_changes_nothing \
     test_forced_deploy_with_a_refused_stream_stops_before_any_migration test_deploy_by_hand_keeps_env \
     test_first_deploy_pulls_with_no_env \
@@ -791,27 +816,7 @@ main() {
     test_infra_warns_when_a_database_definition_changed test_infra_gives_no_warning_when_definitions_match \
     test_infra_sets_the_config_lines_before_clickhouse_alloy_and_caddy_come_up \
     test_infra_installs_only_changed_backup_units test_infra_installs_nothing_when_backup_units_match \
-    test_empty_stack_comes_up_from_one_deploy; do
-    total=$((total + 1))
-    rm -f "$WORK/reported"
-    # Each check in a subshell of its own: a failure ends that check only
-    set +e
-    (
-      set -e
-      "$check"
-    )
-    status=$?
-    set -e
-    if [[ $status -ne 0 ]]; then
-      failed=$((failed + 1))
-      [[ -e $WORK/reported ]] || printf 'not ok - %s: stopped by a failing command, status %d\n' "$check" "$status"
-    fi
-  done
-  if [[ $failed -gt 0 ]]; then
-    printf 'deploy.test.sh: %d of %d checks failed\n' "$failed" "$total"
-    exit 1
-  fi
-  printf 'deploy.test.sh: all %d checks passed\n' "$total"
+    test_empty_stack_comes_up_from_one_deploy test_restart_order
 }
 
 main "$@"

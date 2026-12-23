@@ -6,7 +6,10 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=ops/testlib.sh
+. ops/testlib.sh
 
+readonly TL_NAME=diff-check.test.sh TL_TAIL=15 TL_OUT=OUT
 readonly SCRIPT=$PWD/scripts/diff-check.sh
 
 WORK=$(mktemp -d)
@@ -18,26 +21,9 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 
-CHECK=
-CRITERION=
 REPO=
 OUT=
 STATUS=0
-
-die() { printf 'diff-check.test.sh: could not run: %s\n' "$*" >&2; exit 2; }
-start() { CRITERION=$1; CHECK=$2; }
-pass() { printf 'ok - criterion %s: %s\n' "$CRITERION" "$CHECK"; }
-fail() {
-  printf 'not ok - criterion %s: %s\n    %s\n' "$CRITERION" "$CHECK" "$*"
-  : >"$WORK/reported"
-  exit 1
-}
-fail_run() {
-  printf 'not ok - criterion %s: %s\n    %s\n    its output, last 15 lines:\n' "$CRITERION" "$CHECK" "$*"
-  tail -n 15 "$OUT" | sed 's/^/      /'
-  : >"$WORK/reported"
-  exit 1
-}
 
 # A vitest file: two tests, three assertions
 write_vitest_file() {
@@ -287,38 +273,17 @@ EOF
 }
 
 main() {
-  local check status failed=0 total=0
   [[ $# -eq 0 ]] || { printf 'usage: scripts/diff-check.test.sh\n' >&2; exit 2; }
   [[ -f $SCRIPT ]] || die "no $SCRIPT"
   command -v git >/dev/null || die "no git"
-  for check in test_moved_test_file_is_not_a_deletion test_test_renamed_to_a_non_test_is_a_deletion \
+  tl_run_checks test_moved_test_file_is_not_a_deletion test_test_renamed_to_a_non_test_is_a_deletion \
     test_pytest_file_renamed_inside_tests_to_a_non_test_name_is_a_deletion \
     test_e2e_spec_renamed_inside_e2e_to_a_non_test_name_is_a_deletion \
     test_renames_that_keep_a_test_name_or_move_a_helper_stay_clean \
     test_moved_test_scope_checks_both_paths \
     test_moved_test_that_loses_an_expect_is_reported test_shell_test_that_loses_a_start_line_is_reported \
     test_shell_test_that_loses_a_fail_call_is_reported test_shell_test_that_loses_a_fail_run_call_is_reported \
-    test_deleted_shell_test_is_a_deleted_test_file test_new_shell_test_counts_as_a_test_file; do
-    total=$((total + 1))
-    rm -f "$WORK/reported"
-    # Each check in a subshell of its own: a failure ends that check only
-    set +e
-    (
-      set -e
-      "$check"
-    )
-    status=$?
-    set -e
-    if [[ $status -ne 0 ]]; then
-      failed=$((failed + 1))
-      [[ -e $WORK/reported ]] || printf 'not ok - %s: stopped by a failing command, status %d\n' "$check" "$status"
-    fi
-  done
-  if [[ $failed -gt 0 ]]; then
-    printf 'diff-check.test.sh: %d of %d checks failed\n' "$failed" "$total"
-    exit 1
-  fi
-  printf 'diff-check.test.sh: all %d checks passed\n' "$total"
+    test_deleted_shell_test_is_a_deleted_test_file test_new_shell_test_counts_as_a_test_file
 }
 
 main "$@"
