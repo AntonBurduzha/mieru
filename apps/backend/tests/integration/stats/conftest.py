@@ -100,7 +100,7 @@ class Filters:
   where is a filter on a session column, which every row of a session shares. page keeps the
   events on that path, and the visits with a page view of it in the period. entry_page and
   exit_page keep the visits started in the period whose first or last page view is that
-  path, and those visits' events in the period (decision 68).
+  path, and those visits' events in the period.
   """
 
   where: Callable[[EventRow], bool] = everything

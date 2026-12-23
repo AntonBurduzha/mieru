@@ -14,7 +14,7 @@ const BACKEND = fileURLToPath(new URL('../../backend/', import.meta.url));
 // The api's CSRF check (api/origin.py) wants the app's own origin on a write
 const ORIGIN = 'http://localhost:3000';
 
-// The quality bar is WCAG 2.2 AA (frontend.md section 2)
+// The quality bar is WCAG 2.2 AA (frontend.md "Quality bar")
 const WCAG_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 // "Visits" must not match "Visit duration" or "Unique visitors"

@@ -1,48 +1,166 @@
 # Backend names
 
-> Reference for [conventions.md](../conventions.md) section 5: the backend's modules, functions and data shapes, fixed so that tasks written weeks apart fit together. A spec takes its names from here when they exist, and a task that adds a name other code relies on adds it here.
+> The backend's modules, functions and data shapes, behind [conventions.md](../conventions.md) "Shared interfaces". A spec takes its names from here when they exist, and a task that adds a name other code relies on adds it here.
 
 ## Stream entry
 
-Written by `ingest`, read by `writer`. Fields `v` (format version), `site_id`, `org_id`, `ts` (ms), `n`, `u`, `r`, `ua`, `vid`, `pvid` (yesterday's visitor id), `cc` (country), `p` (props as JSON). A contract test builds an entry with the real ingest code and reads it with the real writer code ([backend-tests.md](backend-tests.md)).
+Written by `ingest`, read by `writer`: `mieru.ingest.stream.StreamEntry`, on the stream `STREAM = "events"`.
 
-The model is `mieru.ingest.stream.StreamEntry`, and `STREAM = "events"`. `to_fields()` makes every value a string, as Redis stores it: `v` is `1`, `r` is `""` when the event had no referrer, `pvid` is `""` when yesterday's salt is missing, and `p` is compact JSON (`{"plan":"pro"}`, non-ASCII kept as is). `StreamEntry.from_fields(fields)` is the inverse, for the writer. `append(redis, entry)` is a plain `XADD` with no `MAXLEN`; `append_many(redis, entries)` sends several in one `MULTI`, so Redis stores all or none. `length(redis)` is `XLEN events`; `backlog(redis, *, now)` returns `(length, oldest_age_s)`, the age from the millisecond part of the first entry's id (`XRANGE events - + COUNT 1`) through `mieru.core.health.pipeline_age_s(oldest_ms, *, now)` (pure, whole seconds, never below 0), and `(0, 0)` for an empty stream. The api's `/health/pipeline` and the writer's `watch_stream` read it; the age and `PIPELINE_MAX_AGE_S = 30` decide `mieru.schemas.health.PipelineHealth(status, stream_length, oldest_age_s)`, `status` one of `ok`, `behind`, `error` ([architecture/observability.md](../architecture/observability.md)). The rate limit's `rate_key(site_id, now)` and `count_event(redis, site_id, now)` live in the same module (key format: [architecture/data-model.md](../architecture/data-model.md), "Redis keys").
+Fields: `v` (format version, `1`), `site_id`, `org_id`, `ts` (ms), `n` (event name), `u` (URL), `r` (referrer), `ua` (user agent), `vid` (visitor id), `pvid` (yesterday's visitor id), `cc` (country), `p` (props).
+
+- `to_fields()` makes every value a string, as Redis stores it: `r` is `""` when the event had no referrer, `pvid` is `""` when yesterday's salt is missing, and `p` is compact JSON (`{"plan":"pro"}`, non-ASCII kept as is). `StreamEntry.from_fields(fields)` is the inverse, for the writer.
+- `append(redis, entry)`: a plain `XADD` with no `MAXLEN`. `append_many(redis, entries)` sends several in one `MULTI`, so Redis stores all or none.
+- `length(redis)`: `XLEN events`.
+- `backlog(redis, *, now)` returns `(length, oldest_age_s)`, `(0, 0)` for an empty stream. The age comes from the millisecond part of the first entry's id (`XRANGE events - + COUNT 1`), through `mieru.core.health.pipeline_age_s(oldest_ms, *, now)` (pure, whole seconds, never below 0). The api's `/health/pipeline` and the writer's `watch_stream` read it.
+- The pipeline's health: the age against `PIPELINE_MAX_AGE_S = 30` decides `mieru.schemas.health.PipelineHealth(status, stream_length, oldest_age_s)`, `status` one of `ok`, `behind`, `error` ([architecture/observability.md](../architecture/observability.md) "Health endpoints").
+- The rate limit's `rate_key(site_id, now)` and `count_event(redis, site_id, now)` live in the same module (key format: [architecture/data-model.md](../architecture/data-model.md) "Redis keys").
+
+A contract test builds an entry with the real ingest code and reads it with the real writer code.
 
 ## Session record
 
-A Redis hash, `sess:{site_id}:{visitor_id}`. Fields `sid`, `start` and `last` (event times in milliseconds), `source`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `cc`, `device`, `browser`, `os`, every value a string. The model is `mieru.writer.sessions.SessionRecord`, with `to_fields()` and `from_fields(fields)` like the stream entry's; its field `country` has the alias `cc`, the hash field's name. `FIRST_TOUCH` names the nine first-touch fields, the same in the record and the events row.
+A Redis hash, `sess:{site_id}:{visitor_id}`: `mieru.writer.sessions.SessionRecord`, with `to_fields()` and `from_fields(fields)` like the stream entry's.
+
+Fields, every value a string: `sid`, `start` and `last` (event times in ms), `source`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `cc`, `device`, `browser`, `os`. The model's field `country` has the alias `cc`, the hash field's name. `FIRST_TOUCH` names the nine first-touch fields (`source` to `os`), the same in the record and the events row.
 
 ## Names by area
 
-| Area | Names |
-|---|---|
-| Core | `mieru.core.config.Settings`: properties `app_origin`, `ingest_origin` and `otlp_base` (`None` when the endpoint is unset), the base URLs with no trailing `/`. `mieru.core.security`: `new_token`, `hash_token`, `short_hash` (the first 16 hex characters of the SHA-256, the `rl:` keys' IP or email part), `hash_password`, `verify_password`, `needs_rehash`, `is_common_password`. `mieru.core.email`: `Email(to, subject, text)`, the `Mailer` protocol (`async send(email)`), `OutboxMailer(directory)`. `mieru.core.ratelimit.hit(redis, key, *, window_s)` (`INCR` and `EXPIRE NX`, returns the count; the login and register limits and ingest's `count_event` all use it). `mieru.core.urls`: `host(url)` (lowercase, no port, one leading `www.` removed; `None` without a host), `parent_domains(host)` (the host, then each domain it belongs to, never the bare top-level label), for the spam blocklist and the sources. `mieru.core.lifecycle`: `stop_on_signals(stop)` (SIGTERM and SIGINT set the event), `wait_stop(stop, seconds)` (a pause that a stop ends early; true when stopped), `run_service(name, run)` (logging, telemetry, `asyncio.run(run(settings))`, then the flush), the writer's and worker's `main`. `mieru.core.health`: `check(probes)`, `ready(response, probes)` (the readiness answer, 503 when a probe fails), and the shared endpoints `liveness` and `version`, which the api adds at `/health` and `/api/v1/version` and ingest at `/health` and `/version` |
-| Auth | `mieru.services.auth`: `register`, `verify_email`, `login` (returns `NewSession(token, user_id)`), `logout`, `authenticate` (returns `CurrentSession(user_id, token_hash)`), `get_me` (returns `schemas.auth.Me`); each commits its own work. `NOT_LOGGED_IN`, the 401 message, also used by `services.sites`. `mieru.api.deps`: `get_session`, `get_redis`, `get_mailer`, `client_key`, `current_session` and its alias `CurrentUser`, `SESSION_COOKIE`. `mieru.api.origin.OriginCheckMiddleware`. The app holds `state.sessionmaker` and `state.mailer`. Tests: `auth_app`, `auth_client`, `outbox()`, `register_verified(...)` and `caller` (a `Caller`; `logged_in(...)` makes another) in `tests/integration/api/conftest.py` |
-| Services | `services/sites.py`: `normalize_domain`, `clean_domain`, `snippet(domain, ingest_base_url)`, `create_site` (for the tool and `add_site`; the caller commits), `list_sites`, `get_site`, `add_site`, `update_site`, `delete_site`, `check_install` (each commits its own work and returns `schemas.sites.SiteOut` or `InstallCheck`), `site_for(session, user_id, site_id, *, owner=False)` (the site or `NotFound`, which `services.stats` uses too), `SITES_VERSION`. `services/salts.py` (`ensure_salts`, `rotate_salts`), `services/auth.py` (above) |
-| Repositories | `repositories/sites.py`: `insert_site`, `list_all_sites` (ingest only), `list_sites_for_user(session, user_id)`, `get_site_for_user(session, user_id, site_id, *, owner=False)`, `update_site_fields`, `delete_site_by_id`. Stats: `mieru.stats.events.has_events(ch, site_id)`. The api holds `state.clickhouse`, `ClickHouse(settings, reader=True)`, and `mieru.api.deps` has `get_clickhouse` and `ClickHouseDep` |
-| Stats | `mieru.core.clickhouse.ClickHouse(settings, *, reader=False)`: `reader=True` connects with `CLICKHOUSE_READER_URL` (or `CLICKHOUSE_URL` when it's unset) and a 15 s timeout; `select(sql, parameters)` returns the rows and raises `StatsUnavailable` when ClickHouse is busy or unreachable. `mieru.stats.periods` (pure): `Period`, `Interval`, `DateRange(first, last)`, `resolve_period(period, today, *, date_from, date_to)`, `utc_bounds(dates, timezone)`, `choose_interval(dates, interval)`, `buckets(dates, timezone, interval)`. `mieru.stats.metrics`: `Metric`, `METRICS`, `EVENT_METRICS`, `SESSION_METRICS`, `AGGREGATE_DEFAULT`, `TIMESERIES_DEFAULT`, `parse_metrics(raw, *, default)`. `mieru.stats.filters`: `FILTER_PROPERTIES` (the same tuple as `BREAKDOWN_PROPERTIES`), `Filter(property, value)`, `parse_filters(raw)`. `mieru.stats.breakdowns` (pure): `BreakdownProperty`, the one property list, `BREAKDOWN_PROPERTIES = get_args(BreakdownProperty)`, `VISIT_PAGES`, `BREAKDOWN_METRICS`, `order_metric(by)`, `parse_breakdown_metrics(raw, by)`. `mieru.stats.query_builder` (pure): `Query(sql, parameters)`, `Scope(site_id, timezone, start, end, filters)` (frozen, `filters` a tuple, `.parameters()` the values of every placeholder), `events_query(scope, *, interval=None)`, `sessions_query(scope, *, interval=None)`, `events_breakdown_query(scope, *, by, limit, offset)`, `sessions_breakdown_query(scope, *, by, limit=None, offset=None, keys=None)`, `realtime_query(site_id, *, since)`. `mieru.stats.queries`: `aggregate(ch, site_id, *, timezone, dates, metrics, filters)`, `timeseries(..., interval, ...)`, `breakdown(..., by, metrics, filters, limit, page)`, `current_visitors(ch, site_id, *, now)`; each builds one `Scope` per call. `mieru.stats.cache`: `stats_key(kind, site_id, parts)`, `range_ttl(end, now)`, `REALTIME_TTL_S`, `cached(redis, key, ttl_s, model, compute, *, kind)`, `kind` a `StatsKind` (`aggregate`, `timeseries`, `breakdown`, `realtime`), the same string its key was built with. `mieru.services.stats`: `get_aggregate`, `get_timeseries`, `get_breakdown` (each `(session, redis, ch, user_id, site_id, stats_range, ...)`), `get_realtime(session, redis, ch, user_id, site_id)`, `readable_site`; a breakdown's `property` is the parameter `by`. `mieru.schemas.stats`: `StatsRange(period, date_from, date_to, metrics, filters)`, the query model of the aggregate, timeseries and breakdown routes (`Annotated[StatsRange, Query()]`, aliases `from` and `to`), `MetricValue`, `AggregateOut`, `TimeseriesPoint`, `TimeseriesOut`, `BreakdownRow`, `BreakdownOut`, `RealtimeOut`; `TimeseriesPoint` and `BreakdownRow` share the metric fields of `MetricFields`. A refusal is `ValidationFailed` with `details={"reason": ...}` |
-| Postgres | `email_tokens(id, user_id, token_hash unique, purpose, password_hash, expires_at, used_at)` for email links. Shared column types in `mieru.models.base`: `UuidPk` (`gen_random_uuid()`), `CreatedAt` (`clock.now`), `UserFk` (`users.id`, cascade; a model adds `index=True` or `primary_key=True`). Constraint names: `pk_<table>`, `fk_<table>_<column>_<referred table>`, `uq_<table>_<column>`, `ck_<table>_<name>`, `ix_<table>_<column>`. Migrations: `migrations/versions/<NNNN>_<slug>.py` with revision id `<NNNN>`, made by `alembic revision --autogenerate --rev-id <NNNN> -m "<what>"` and read before committing |
-| ClickHouse | migrations `clickhouse/<NNNN>_<slug>.sql`, `0000_schema_migrations.sql` ... `0003_sessions_mv.sql`: one statement per file, always `IF NOT EXISTS`. An applied file never changes: its sha256 is recorded, so add a new file instead. `events` has `non_replicated_deduplication_window = 1000` |
-| Worker | `mieru.worker.rotation`: `rotate_once` runs `rotate_salts` for today in its own transaction and logs `salts_rotated` (`today`, `created`, `deleted`); `rotate_forever` runs it at every full UTC hour, and a failure logs `job_failed` (`task`, `error_type`). `mieru.db.session.SessionFactory` is the session factory that it and ingest's refresh take |
-| Tools | `python -m mieru.tools.create_site --domain <d> [--timezone <tz>] (--org-name <name> \| --org-id <uuid>)` (prints `site_id=<int> organization_id=<uuid> domain=<normalized>`; exit 1 on `conflict`, `not_found`, `validation_failed` or `invalid_domain`, with nothing written); `python -m mieru.tools.seed --site-id <id> [--events 1000] [--days 30] [--seed 1] [--end <ISO 8601, default now>]` (fake traffic into ClickHouse through `CLICKHOUSE_URL`: page-view visits of 1 to 6 pages, some with a `signup`, hostname `seed.example`. The same arguments, `--end` included, give the same rows and the same dedup tokens, so such a rerun stores nothing twice; without `--end` the end is now, and each run adds new traffic; prints `inserted <n> events for site <id>`; exit 1 with nothing written when `ENV=prod`. `generate(site_id, *, events, days, end, seed)` is the pure generator the stats tests use); `python -m mieru.tools.ch_migrate [--dir clickhouse]` (applies the pending `clickhouse/*.sql` in order, `--dir` relative to the working directory; prints `applied <name>` per file, or `up to date (<latest>)`; exit 1 on `migration_failed` (a failed statement, a changed applied file, a bad file name), with stderr naming the file; a recorded version with no file is only a warning) |
-| Ingest defences | `mieru.ingest.bots`: `is_bot(user_agent)`, `spam_domains()` (the shipped `referrer_spam.txt`, cached), `is_spam_referrer(referrer, domains)`. `mieru.ingest.delivery.Delivery(redis, *, high_water, fallback_size)`: `send(accepted, *, now)` returns `None` or a `DropReason`; `run()` measures the stream and drains the `FallbackQueue` every second; `flush()` is the last drain at shutdown. `mieru.ingest.counters`: `Counters`, `report`, `report_forever`. The app holds them as `state.delivery` and `state.counters`. Log lines: [architecture/observability.md](../architecture/observability.md) |
-| Enrichment | `mieru.ingest.geo`: `UNKNOWN_COUNTRY` (`ZZ`), `Geo(reader=None)` with `country(ip)`, `build_date` and `close()`, `open_geo(path)`; the app holds it as `state.geo`, and `process` takes it as `geo=`. `mieru.writer.useragent`: `UserAgent(browser, os, device)`, `parse_user_agent(user_agent)`, `OTHER`. `mieru.writer.sources`: `Source(source, utm_source, utm_medium, utm_campaign)`, `classify_source(url, referrer)`, `DIRECT`, `KNOWN_SOURCES`. The rules: [architecture/write-path.md](../architecture/write-path.md) |
-| Sessions | `mieru.writer.sessions`: `SESSION_GAP_MS`, `SESSION_TTL_S`, `session_key(site_id, visitor_id)`, `session_id(entry_id)`, `SessionRecord`, `Assignment(rows, records, moved, started)`, `session_keys(events)`, `assign_sessions(events, found)` (pure), `load_sessions(redis, keys)`, `store_sessions(pipe, assignment)`. `mieru.writer.batch.BatchEvent(entry_id, previous_visitor_id, row)`; `Batch.events`. `run_once` and `run_forever` take `crash_after_insert`, which `__main__` sets from `WRITER_TEST_CRASH_AFTER_INSERT`. The rules: [architecture/write-path.md](../architecture/write-path.md), step 4 |
-| Telemetry | `mieru.core.telemetry` (T29, [decision 82](../architecture/decisions.md)): `setup_telemetry(settings, *, service, span_exporter=None, metric_reader=None)` returns `Telemetry(tracer_provider, meter_provider)` with `flush()`, installed once per process (a later call returns it), which ingest and the api keep in `app.state.telemetry`; `TelemetryMiddleware(app, *, requests=None, duration=None)`; `FASTAPI_TELEMETRY_OFF`, which both apps pass as `FastAPI(telemetry=...)`; `HISTOGRAM_BUCKETS`, a name's explicit buckets; `error_span(name, *, tracer=None, kind, attributes)`, the current span of work that may fail, marked `ERROR` with no exception event or description when it raises (`writer.batch` and `worker.<task>` pass their module's tracer, so the scope stays theirs; the server span keeps its own status logic, from the response's status); `start_at_zero(counter, *attribute_sets)`, a zero add per attribute set at startup, so the first increase shows. The resource: `service.name` (the name given to `configure_logging`), `service.instance.id` (the host name), `service.version`, `deployment.environment`. Settings `otel_exporter_otlp_endpoint` (a base URL, unset by default) and `otel_traces_sampler_ratio` (0.1). `mieru.core.logging.add_trace_context` adds `trace_id` and `span_id`. Code takes `metrics.get_meter(__name__)` and `trace.get_tracer(__name__)` at module level, and names an instrument `<name>_counter`, `<name>_duration` and the like. Metrics: `mieru.ingest.requests` (labels `http.route`, `http.response.status_code`), `mieru.ingest.duration` (`http.route`), `mieru.ingest.dropped` (`reason`), `mieru.ingest.accepted`, `mieru.stream.length`, `mieru.stream.oldest_age`, `mieru.writer.batch_size`, `mieru.writer.insert.duration`, `mieru.writer.insert.failures`, `mieru.stats.query.duration` (`kind`), `mieru.stats.cache` (`result`), `mieru.worker.job.failures` (`task`); their Prometheus names are in `ops/README.md` section 18. Spans: `"<METHOD> <route>"` (just `"<METHOD>"` for an unmatched path), `writer.batch` (`rows`, `invalid`), `worker.<task>`. `mieru.writer.consumer.watch_stream(redis, *, stop, interval_s=WATCH_INTERVAL_S)` sets the stream gauges every 15 s; `store_batch(redis, ch, entries, span, *, crash_after_insert)` is `run_once`'s work after the read. `mieru.worker.rotation.TASK` is `rotate_salts` |
-| Tracker | `build.mjs` writes `dist/p.js` and copies it to `apps/backend/src/mieru/ingest/static/p.js` (gitignored). The image's `tracker` stage does the same before the package is built. `mieru.ingest.tracker.load_tracker` reads it at startup, and `ingest` serves it gzipped from memory at `/js/p.js` |
+### Core
+
+- `mieru.core.config.Settings`: properties `app_origin`, `ingest_origin` and `otlp_base` (`None` when the endpoint is unset), the base URLs with no trailing `/`.
+- `mieru.core.security`: `new_token`, `hash_token`, `short_hash` (the first 16 hex characters of the SHA-256, the `rl:` keys' IP or email part), `hash_password`, `verify_password`, `needs_rehash`, `is_common_password`.
+- `mieru.core.email`: `Email(to, subject, text)`, the `Mailer` protocol (`async send(email)`), `OutboxMailer(directory)`.
+- `mieru.core.ratelimit.hit(redis, key, *, window_s)`: `INCR` and `EXPIRE NX`, returns the count. The login and register limits and ingest's `count_event` all use it.
+- `mieru.core.urls`, for the spam blocklist and the sources: `host(url)` (lowercase, no port, one leading `www.` removed; `None` without a host), `parent_domains(host)` (the host, then each domain it belongs to, never the bare top-level label).
+- `mieru.core.lifecycle`, the writer's and worker's `main`: `stop_on_signals(stop)` (SIGTERM and SIGINT set the event), `wait_stop(stop, seconds)` (a pause that a stop ends early; true when stopped), `run_service(name, run)` (logging, telemetry, `asyncio.run(run(settings))`, then the flush).
+- `mieru.core.health`: `check(probes)`, `ready(response, probes)` (the readiness answer, 503 when a probe fails), and the shared endpoints `liveness` and `version`. The api serves them at `/health` and `/api/v1/version`, ingest at `/health` and `/version`.
+- `mieru.core.clickhouse.ClickHouse(settings, *, reader=False)`: `reader=True` connects with `CLICKHOUSE_READER_URL` (or `CLICKHOUSE_URL` when it's unset) and a 15 s timeout (30 s otherwise). `select(sql, parameters)` returns the rows and raises `StatsUnavailable` when ClickHouse is busy or unreachable.
+- `mieru.db.session.SessionFactory`: the session factory that the worker's rotation and ingest's refresh take.
+
+### Auth
+
+- `mieru.services.auth`: `register`, `verify_email`, `login` (returns `NewSession(token, user_id)`), `logout`, `authenticate` (returns `CurrentSession(user_id, token_hash)`), `get_me` (returns `schemas.auth.Me`). Each commits its own work. `NOT_LOGGED_IN` is the 401 message, also used by `services.sites`.
+- `mieru.api.deps`: `get_session`, `get_redis`, `get_mailer`, `client_key`, `current_session` and its alias `CurrentUser`, `SESSION_COOKIE`.
+- `mieru.api.origin.OriginCheckMiddleware`: the CSRF check.
+- The api app holds `state.sessionmaker` and `state.mailer`.
+
+### Sites and salts
+
+- `mieru.services.sites`: `normalize_domain`, `clean_domain`, `snippet(domain, ingest_base_url)`, `SITES_VERSION`; `create_site`, for the tool and `add_site` (the caller commits); `list_sites`, `get_site`, `add_site`, `update_site`, `delete_site`, `check_install`, each committing its own work and returning `schemas.sites.SiteOut` or `InstallCheck`; `site_for(session, user_id, site_id, *, owner=False)`, the site or `NotFound`, which `services.stats` uses too.
+- `mieru.repositories.sites`: `insert_site`, `list_all_sites` (ingest only), `list_sites_for_user(session, user_id)`, `get_site_for_user(session, user_id, site_id, *, owner=False)`, `update_site_fields`, `delete_site_by_id`.
+- `mieru.services.salts`: `ensure_salts`, `rotate_salts`.
+
+### Stats
+
+The api holds `state.clickhouse`, a `ClickHouse(settings, reader=True)`; `mieru.api.deps` has `get_clickhouse` and `ClickHouseDep`. A refused parameter is `ValidationFailed` with `details={"reason": ...}`.
+
+- `mieru.stats.events.has_events(ch, site_id)`: the install check.
+- `mieru.stats.periods` (pure): `Period`, `Interval`, `DateRange(first, last)`, `resolve_period(period, today, *, date_from, date_to)`, `utc_bounds(dates, timezone)`, `choose_interval(dates, interval)`, `buckets(dates, timezone, interval)`.
+- `mieru.stats.metrics`: `Metric`, `METRICS`, `EVENT_METRICS`, `SESSION_METRICS`, `AGGREGATE_DEFAULT`, `TIMESERIES_DEFAULT`, `parse_metrics(raw, *, default)`.
+- `mieru.stats.breakdowns` (pure): `BreakdownProperty`, the one property list; `BREAKDOWN_PROPERTIES = get_args(BreakdownProperty)`; `VISIT_PAGES`, `BREAKDOWN_METRICS`, `order_metric(by)`, `parse_breakdown_metrics(raw, by)`.
+- `mieru.stats.filters`: `FILTER_PROPERTIES` (the same tuple as `BREAKDOWN_PROPERTIES`), `Filter(property, value)`, `parse_filters(raw)`.
+- `mieru.stats.query_builder` (pure):
+  - `Query(sql, parameters)`.
+  - `Scope(site_id, timezone, start, end, filters)`: frozen, `filters` a tuple, `.parameters()` the values of every placeholder.
+  - `events_query(scope, *, interval=None)`, `sessions_query(scope, *, interval=None)`.
+  - `events_breakdown_query(scope, *, by, limit, offset)`, `sessions_breakdown_query(scope, *, by, limit=None, offset=None, keys=None)`.
+  - `realtime_query(site_id, *, since)`.
+- `mieru.stats.queries`, each building one `Scope` per call: `aggregate(ch, site_id, *, timezone, dates, metrics, filters)`, `timeseries(..., interval, ...)`, `breakdown(..., by, metrics, filters, limit, page)`, `current_visitors(ch, site_id, *, now)`.
+- `mieru.stats.cache`: `stats_key(kind, site_id, parts)`, `range_ttl(end, now)`, `REALTIME_TTL_S`, `cached(redis, key, ttl_s, model, compute, *, kind)`. `kind` is a `StatsKind` (`aggregate`, `timeseries`, `breakdown`, `realtime`), the same string its key was built with.
+- `mieru.services.stats`: `get_aggregate`, `get_timeseries`, `get_breakdown`, each `(session, redis, ch, user_id, site_id, stats_range, ...)` (a breakdown's `property` is the parameter `by`); `get_realtime(session, redis, ch, user_id, site_id)`; `readable_site`.
+- `mieru.schemas.stats`:
+  - `StatsRange(period, date_from, date_to, metrics, filters)`: the query model of the aggregate, timeseries and breakdown routes (`Annotated[StatsRange, Query()]`, aliases `from` and `to`).
+  - `MetricValue`, `AggregateOut`, `TimeseriesPoint`, `TimeseriesOut`, `BreakdownRow`, `BreakdownOut`, `RealtimeOut`. `TimeseriesPoint` and `BreakdownRow` share the metric fields of `MetricFields`.
+
+### Ingest
+
+- `mieru.ingest.bots`: `is_bot(user_agent)`, `spam_domains()` (the shipped `referrer_spam.txt`, cached), `is_spam_referrer(referrer, domains)`.
+- `mieru.ingest.delivery.Delivery(redis, *, high_water, fallback_size)`: `send(accepted, *, now)` returns `None` or a `DropReason`; `run()` measures the stream and drains the `FallbackQueue` every second; `flush()` is the last drain at shutdown.
+- `mieru.ingest.counters`: `Counters`, `report`, `report_forever`.
+- `mieru.ingest.geo`: `UNKNOWN_COUNTRY` (`ZZ`), `Geo(reader=None)` with `country(ip)`, `build_date` and `close()`, `open_geo(path)`. `process` takes it as `geo=`.
+- `mieru.ingest.tracker.load_tracker` reads `ingest/static/p.js` (gitignored) at startup; ingest serves it gzipped from memory at `/js/p.js`. The tracker's `build.mjs` copies `dist/p.js` there, as the image's `tracker` stage does before the package is built.
+- The app holds `state.delivery`, `state.counters` and `state.geo`.
+- Log lines: [architecture/observability.md](../architecture/observability.md) "Ingest's log lines".
+
+### Writer
+
+The rules: [architecture/write-path.md](../architecture/write-path.md) "What `writer` does per batch".
+
+- `mieru.writer.useragent`: `UserAgent(browser, os, device)`, `parse_user_agent(user_agent)`, `OTHER`.
+- `mieru.writer.sources`: `Source(source, utm_source, utm_medium, utm_campaign)`, `classify_source(url, referrer)`, `DIRECT`, `KNOWN_SOURCES`.
+- `mieru.writer.sessions`: `SESSION_GAP_MS`, `SESSION_TTL_S`, `session_key(site_id, visitor_id)`, `session_id(entry_id)`, `SessionRecord`, `Assignment(rows, records, moved, started)`, `session_keys(events)`, `assign_sessions(events, found)` (pure), `load_sessions(redis, keys)`, `store_sessions(pipe, assignment)`.
+- `mieru.writer.batch`: `BatchEvent(entry_id, previous_visitor_id, row)`; `Batch.events`.
+- `mieru.writer.consumer`: `run_once` and `run_forever` take `crash_after_insert`, which `__main__` sets from `WRITER_TEST_CRASH_AFTER_INSERT`; `store_batch(redis, ch, entries, span, *, crash_after_insert)` is `run_once`'s work after the read; `watch_stream(redis, *, stop, interval_s=WATCH_INTERVAL_S)` sets the stream gauges every 15 s.
+
+### Worker
+
+`mieru.worker.rotation`:
+- `rotate_once` runs `rotate_salts` for today in its own transaction and logs `salts_rotated` (`today`, `created`, `deleted`).
+- `rotate_forever` runs it at every full UTC hour; a failure logs `job_failed` (`task`, `error_type`).
+- `TASK` is `rotate_salts`.
+
+### Telemetry
+
+`mieru.core.telemetry`:
+- `setup_telemetry(settings, *, service, span_exporter=None, metric_reader=None)` returns `Telemetry(tracer_provider, meter_provider)` with `flush()`. It installs once per process (a later call returns the installed one); ingest and the api keep it in `app.state.telemetry`.
+- `TelemetryMiddleware(app, *, requests=None, duration=None)`.
+- `FASTAPI_TELEMETRY_OFF`, which both apps pass as `FastAPI(telemetry=...)`.
+- `HISTOGRAM_BUCKETS`: a name's explicit buckets.
+- `error_span(name, *, tracer=None, kind, attributes)`: the current span of work that may fail, marked `ERROR` with no exception event or description when it raises. `writer.batch` and `worker.<task>` pass their module's tracer, so the scope stays theirs. The server span keeps its own status logic, from the response's status.
+- `start_at_zero(counter, *attribute_sets)`: a zero add per attribute set at startup, so the first increase shows.
+- The resource: `service.name` (the name given to `configure_logging`), `service.instance.id` (the host name), `service.version`, `deployment.environment`.
+- Settings `otel_exporter_otlp_endpoint` (a base URL, unset by default) and `otel_traces_sampler_ratio` (0.1).
+- `mieru.core.logging.add_trace_context` adds `trace_id` and `span_id` to log lines.
+- Code takes `metrics.get_meter(__name__)` and `trace.get_tracer(__name__)` at module level, and names an instrument `<name>_counter`, `<name>_duration` and the like.
+
+Metrics (labels in brackets; Prometheus names in [ops/docs/monitoring.md](../../ops/docs/monitoring.md) "Reference"):
+- ingest: `mieru.ingest.requests` (`http.route`, `http.response.status_code`), `mieru.ingest.duration` (`http.route`), `mieru.ingest.dropped` (`reason`), `mieru.ingest.accepted`;
+- writer: `mieru.stream.length`, `mieru.stream.oldest_age`, `mieru.writer.batch_size`, `mieru.writer.insert.duration`, `mieru.writer.insert.failures`;
+- api: `mieru.stats.query.duration` (`kind`), `mieru.stats.cache` (`result`);
+- worker: `mieru.worker.job.failures` (`task`).
+
+Spans: `"<METHOD> <route>"` (just `"<METHOD>"` for an unmatched path), `writer.batch` (`rows`, `invalid`), `worker.<task>`.
+
+### Postgres
+
+- `email_tokens(id, user_id, token_hash unique, purpose, password_hash, expires_at, used_at, created_at)`: email links.
+- Shared column types in `mieru.models.base`: `UuidPk` (`gen_random_uuid()`), `CreatedAt` (`clock.now`), `UserFk` (`users.id`, cascade; a model adds `index=True` or `primary_key=True`).
+- Constraint names: `pk_<table>`, `fk_<table>_<column>_<referred table>`, `uq_<table>_<column>`, `ck_<table>_<name>`, `ix_<table>_<column>`.
+- Migrations: `migrations/versions/<NNNN>_<slug>.py` with revision id `<NNNN>`, made by `alembic revision --autogenerate --rev-id <NNNN> -m "<what>"` and read before committing.
+
+### ClickHouse
+
+- Migrations: `clickhouse/<NNNN>_<slug>.sql`, from `0000_schema_migrations.sql` to `0003_sessions_mv.sql`. One statement per file, always `IF NOT EXISTS`.
+- An applied file never changes: its sha256 is recorded, so add a new file instead.
+- `events` and `sessions` have `non_replicated_deduplication_window = 1000`.
+
+### Tools
+
+**`python -m mieru.tools.create_site --domain <d> [--timezone <tz>] (--org-name <name> | --org-id <uuid>)`**
+- Prints `site_id=<int> organization_id=<uuid> domain=<normalized>`.
+- Exit 1 on `conflict`, `not_found`, `validation_failed` or `invalid_domain`, with nothing written.
+
+**`python -m mieru.tools.seed --site-id <id> [--events 1000] [--days 30] [--seed 1] [--end <ISO 8601, default now>]`**
+- Fake traffic into ClickHouse through `CLICKHOUSE_URL`: page-view visits of 1 to 6 pages, some with a `signup`, hostname `seed.example`.
+- The same arguments, `--end` included, give the same rows and the same dedup tokens, so such a rerun stores nothing twice. Without `--end` the end is now, and each run adds new traffic.
+- Prints `inserted <n> events for site <id>`. Exit 1 with nothing written when `ENV=prod`.
+- `generate(site_id, *, events, days, end, seed)` is the pure generator the stats tests use.
+
+**`python -m mieru.tools.ch_migrate [--dir clickhouse]`**
+- Applies the pending `clickhouse/*.sql` in order; `--dir` is relative to the working directory.
+- Prints `applied <name>` per file, or `up to date (<latest>)`.
+- Exit 1 on `migration_failed` (a failed statement, a changed applied file, a bad file name), with stderr naming the file. A recorded version with no file is only a warning.
 
 ## Later (after the MVP)
 
 Names reserved so later work fits. Don't build them in MVP tasks.
 
-| Area | Names |
-|---|---|
-| Stats API | metric `conversion_rate`; properties `goal`, `prop:<key>`; filter `goal==<goal_id>`; `compare=previous_period`; `GET .../stats/export` (CSV); the same stats under `/api/v1/share/{slug}/stats/...` |
-| Endpoints | `GET /api/v1/sites/{site_id}/shared-links`, `DELETE /api/v1/shared-links/{id}`, `PATCH /api/v1/alerts/{id}`, `DELETE /api/v1/me` (deletes the account and all its data), `GET/POST /api/v1/api-keys`, `DELETE /api/v1/api-keys/{id}`, `POST /api/v1/client-errors` (frontend errors, rate limited) |
-| Error codes | `plan_limit_reached`, `invalid_signature` |
-| Services | `services/plans.py` |
-| Worker tasks | `persist_usage`, `reconcile_usage`, `update_quota_status`, `evaluate_spike_alerts`, `send_weekly_reports`, `send_email`, `process_stripe_event`, `notify_first_event` |
-| Redis | `chan:verify:{token_hash}` (24 h), `rl:apikey:{key_id}:{hour}` |
-| Telemetry | the stream entry gains `tp` (traceparent), for one trace from ingest through the stream to the writer |
-| Load tests | scenarios in `ops/k6/scenarios/`; headers `X-Mieru-Loadtest: <LOADTEST_SECRET>` and `X-Mieru-Visitor-Seed: <int>`, honoured only when `LOADTEST_SECRET` is set and matches |
-| ClickHouse | `events_hourly` and `events_hourly_mv`, only if load tests show they are needed |
+- Stats API: metric `conversion_rate`; properties `goal`, `prop:<key>`; filter `goal==<goal_id>`; `compare=previous_period`; `GET .../stats/export` (CSV); the same stats under `/api/v1/share/{slug}/stats/...`.
+- Endpoints: `GET /api/v1/sites/{site_id}/shared-links`, `DELETE /api/v1/shared-links/{id}`, `PATCH /api/v1/alerts/{id}`, `DELETE /api/v1/me` (deletes the account and all its data), `GET/POST /api/v1/api-keys`, `DELETE /api/v1/api-keys/{id}`, `POST /api/v1/client-errors` (frontend errors, rate limited).
+- Error codes: `plan_limit_reached`, `invalid_signature`.
+- Services: `services/plans.py`.
+- Worker tasks: `persist_usage`, `reconcile_usage`, `update_quota_status`, `evaluate_spike_alerts`, `send_weekly_reports`, `send_email`, `process_stripe_event`, `notify_first_event`.
+- Redis: `chan:verify:{token_hash}` (24 h), `rl:apikey:{key_id}:{hour}`.
+- Telemetry: the stream entry gains `tp` (traceparent), for one trace from ingest through the stream to the writer.
+- Load tests: scenarios in `ops/k6/scenarios/`; headers `X-Mieru-Loadtest: <LOADTEST_SECRET>` and `X-Mieru-Visitor-Seed: <int>`, honoured only when `LOADTEST_SECRET` is set and matches.
+- ClickHouse: `events_hourly` and `events_hourly_mv`, only if load tests show they are needed.

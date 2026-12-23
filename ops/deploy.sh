@@ -96,7 +96,7 @@ sync_checkout() {
   # The forced command runs $APP_DIR/ops/deploy.sh: a commit without it would leave
   # the CI key unable to deploy anything afterwards
   if forced && ! git cat-file -e "$SHA:ops/deploy.sh" 2>/dev/null; then
-    die "$SHA has no ops/deploy.sh: roll back to it by hand (ops/README.md)"
+    die "$SHA has no ops/deploy.sh: roll back to it by hand (ops/docs/deploy.md)"
   fi
 
   log "Pulling the image"
@@ -142,7 +142,7 @@ has_web() { git cat-file -e "$SHA:apps/web/Dockerfile" 2>/dev/null; }
 check_web() {
   has_web || return 0
   [[ -d $WEB_DIR && -w $WEB_DIR ]] \
-    || die "$WEB_DIR is not a directory deploy can write to: see ops/README.md section 11"
+    || die "$WEB_DIR is not a directory deploy can write to: see ops/docs/troubleshooting.md"
   pull "$WEB_IMAGE" "web image" "has CI published it, and is the package public?"
 }
 
@@ -245,7 +245,7 @@ write_env() {
 }
 
 # A database whose definition in compose.prod.yaml differs from its container's is left as it
-# is: the warning says so, and section 11 says how to apply it
+# is: the warning says so and names the guide that applies it
 warn_drift() {
   local hashes svc want id have
   hashes=$(tag_compose config --hash "$(IFS=,; printf '%s' "${DATABASES[*]}")") \
@@ -255,7 +255,7 @@ warn_drift() {
     [[ -n $id ]] || continue
     have=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$id") \
       || continue
-    if [[ $have != "$want" ]]; then warn "$svc's definition changed; apply it by hand (ops/README.md section 11)"; fi
+    if [[ $have != "$want" ]]; then warn "$svc's definition changed; apply it by hand (ops/docs/deploy.md)"; fi
   done <<<"$hashes"
 }
 

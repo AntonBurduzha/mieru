@@ -130,7 +130,7 @@ async def test_the_record_holds_the_session_and_outlives_the_gap(
     os="Linux",
   )
   ttl = await redis_db.ttl(session_key(site_id, 501))
-  # Longer than the gap: a writer behind its stream still finds the record (decision 55)
+  # Longer than the gap: a writer behind its stream still finds the record
   assert SESSION_GAP_MS // 1000 < ttl <= SESSION_TTL_S
 
 

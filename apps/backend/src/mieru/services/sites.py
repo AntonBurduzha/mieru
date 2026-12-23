@@ -208,7 +208,7 @@ async def update_site(
 async def delete_site(session: AsyncSession, redis: Redis, user_id: UUID, site_id: int) -> None:
   """Delete a site the user owns, then tell ingest. Its events stay in ClickHouse.
 
-  Site ids are never reused, so no later site can reach those events (decision 64).
+  Site ids are never reused, so no later site can reach those events.
   """
   site = await site_for(session, user_id, site_id, owner=True)
   await delete_site_by_id(session, site.id)

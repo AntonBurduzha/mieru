@@ -188,7 +188,7 @@
     "feature": "Last night's backups restore into empty databases and the row counts match",
     "scope": "mvp",
     "task": "T24",
-    "check": "ops/backup/restore.sh then the restore-check.sh it prints, exit 0 (ops/README.md section 17)",
+    "check": "ops/backup/restore.sh then the restore-check.sh it prints, exit 0 (ops/docs/backups.md, the restore drill)",
     "passes": false
   },
   {

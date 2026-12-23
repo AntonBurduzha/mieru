@@ -363,7 +363,7 @@ async def test_aggregate_with_entry_and_exit_page_filters_counts_the_first_and_l
       # One view of /pricing: enters and leaves there
       *visit(site_id, 2, T0 + timedelta(hours=1), [(0, "pageview", "/pricing")]),
       # Started the day before on /pricing: neither its visit nor its events after midnight
-      # count, since the filter keeps the visits started in the period (decision 68)
+      # count, since the filter keeps the visits started in the period
       *visit(
         site_id,
         3,

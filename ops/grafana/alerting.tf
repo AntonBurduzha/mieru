@@ -66,7 +66,7 @@ locals {
       threshold = 26 * local.hour
       pending   = "0s"
       no_data   = "Alerting"
-      summary   = "The last Postgres backup succeeded {{ humanizeDuration $values.A.Value }} ago (nightly; ops/README.md section 16)"
+      summary   = "The last Postgres backup succeeded {{ humanizeDuration $values.A.Value }} ago (nightly; ops/docs/backups.md)"
     }
     "ClickHouse backup stale" = {
       expr      = "time() - max(max_over_time(mieru_backup_last_success_timestamp_seconds{env=\"prod\", kind=\"clickhouse\"}[1h]))"
@@ -74,7 +74,7 @@ locals {
       threshold = 8 * 24 * local.hour
       pending   = "0s"
       no_data   = "Alerting"
-      summary   = "The last ClickHouse backup succeeded {{ humanizeDuration $values.A.Value }} ago (weekly; ops/README.md section 16)"
+      summary   = "The last ClickHouse backup succeeded {{ humanizeDuration $values.A.Value }} ago (weekly; ops/docs/backups.md)"
     }
     # absent() is 1 when no host metric came in the last 5 min, and no data otherwise
     "Alloy silent" = {
@@ -203,7 +203,7 @@ locals {
       threshold = 1
       pending   = "0s"
       no_data   = "Alerting"
-      summary   = "No Faro measurement from the dashboard in 7 days: check the rules' app_id label and the Loki data source (ops/README.md section 18, \"The rules' label (T30)\")"
+      summary   = "No Faro measurement from the dashboard in 7 days: check the rules' app_id label and the Loki data source (ops/docs/troubleshooting.md, Monitoring)"
     }
   }
 }

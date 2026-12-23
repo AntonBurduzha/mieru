@@ -1,6 +1,6 @@
 # Security
 
-> Part of the [system design](README.md). What is protected and from whom; the rules that put the controls in place are in [conventions.md](../conventions.md) section 7, and visitor privacy is designed in [privacy.md](privacy.md).
+> Part of the [system design](README.md). What is protected and from whom. The rules that put the controls in place: [conventions.md](../conventions.md), "Security and privacy". Visitor privacy: [privacy.md](privacy.md).
 
 Privacy is the product's main promise, so it gets tests like any other feature.
 
@@ -29,7 +29,12 @@ Privacy is the product's main promise, so it gets tests like any other feature.
 | Denial of service | Event flood; an expensive query; login brute force | Rate limits; backpressure drops; ClickHouse query limits; login limiter |
 | Elevation of privilege | A member acting as owner; an agent running destructive commands | Roles checked in services; Claude Code deny rules and `protect.sh` |
 
+## Traces
+
+Some OpenTelemetry instrumentations record `client.address`, `url.path` or `url.query` by default, and FastAPI's built-in telemetry turns on once a tracer provider is installed. So the apps use no such package, turn FastAPI's off and make their own spans ([observability.md](observability.md), "The apps' telemetry"). An HTTP span holds only `http.request.method`, `http.route` (the template, never the raw path) and `http.response.status_code`. No span records an exception, whose message could hold a request's values.
+
+`tests/integration/ingest/test_telemetry.py` sends an event with a distinctive IP, user agent, referrer and query string and finds none of them in any span. The privacy test *(planned)* covers the traces too.
+
 ## After the MVP
 
 - **Account deletion:** `DELETE /api/v1/me` removes the user and their sole-member orgs and sites from Postgres, queues a ClickHouse delete for their events and sessions, and cancels any subscription. The UI says analytics data is gone within 24 hours.
-- **Traces (T29):** some OpenTelemetry instrumentations record `client.address`, `url.path` or `url.query` by default, and FastAPI's built-in telemetry turns on once a tracer provider is installed. So the apps use no instrumentation package and turn FastAPI's off; they make their own spans, and an HTTP span holds only `http.request.method`, `http.route` (the template, never the raw path) and `http.response.status_code`. No span records an exception, whose message could hold a request's values ([decision 82](decisions.md)). `tests/integration/ingest/test_telemetry.py` sends an event with a distinctive IP, user agent, referrer and query string and finds none of them in any exported span; the privacy test (T26) covers the traces too.
