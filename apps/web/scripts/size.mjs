@@ -10,10 +10,10 @@ const DIST = new URL('../dist/', import.meta.url).pathname
 const KB = 1024
 
 const budgets = [
-  { name: 'JS, /login', routes: ['src/routes/login.tsx'], limit: 150 * KB },
+  { name: 'JS, /login', routes: ['src/app/routes/login.tsx'], limit: 150 * KB },
   {
     name: 'JS, /sites/$siteId',
-    routes: ['src/routes/_app.tsx', 'src/routes/_app/sites/$siteId/index.tsx'],
+    routes: ['src/app/routes/_app.tsx', 'src/app/routes/_app/sites/$siteId/index.tsx'],
     limit: 250 * KB,
   },
 ]

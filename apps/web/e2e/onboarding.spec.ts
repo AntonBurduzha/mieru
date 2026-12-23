@@ -1,30 +1,22 @@
 import { randomUUID } from 'node:crypto'
 
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
-import { type Aggregate, checkPage, logInNewUser, seed, stats, useTheme, valueOf } from './stand'
+import {
+  type Aggregate,
+  CARDS,
+  checkPage,
+  expectInside,
+  expectNoSidewaysScroll,
+  logInNewUser,
+  seed,
+  stats,
+  useTheme,
+  valueOf,
+} from './stand'
 
 // Sign-up, a build of the guide, a seed and a poll of up to 15 s: more than the default 30 s
 test.describe.configure({ timeout: 120_000 })
-
-/** At `width` px the page doesn't scroll sideways. */
-async function expectNoSidewaysScroll(page: Page, width: number): Promise<void> {
-  await page.setViewportSize({ width, height: 800 })
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      ),
-    )
-    .toBe(0)
-}
-
-/** The element's right edge is inside a page `width` px wide. */
-async function expectInside(page: Page, name: string, width: number): Promise<void> {
-  const box = await page.getByRole('button', { name, exact: true }).boundingBox()
-  expect(box).not.toBeNull()
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width)
-}
 
 for (const theme of ['light', 'dark'] as const) {
   test(`onboarding: add a site, copy its snippet, the first event turns the check green (${theme} theme)`, async ({
@@ -73,13 +65,14 @@ for (const theme of ['light', 'dark'] as const) {
     const status = page.getByRole('status').filter({ hasText: /first event/ })
     await expect(status).toHaveText('Waiting for the first event…')
     // No dashboard while it waits
-    await expect(page.getByRole('button', { name: /Unique visitors/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: CARDS.visitors })).toHaveCount(0)
     await checkPage(page, theme)
 
     // 320 px wide: no sideways scroll, and "Copy snippet" puts the same text on the clipboard
     await expectNoSidewaysScroll(page, 320)
-    await expectInside(page, 'Copy snippet', 320)
-    await page.getByRole('button', { name: 'Copy snippet', exact: true }).click()
+    const copy = page.getByRole('button', { name: 'Copy snippet', exact: true })
+    await expectInside(copy, 320)
+    await copy.click()
     await expect(page.getByText('Snippet copied', { exact: true })).toBeVisible()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(site.snippet)
 
@@ -90,7 +83,7 @@ for (const theme of ['light', 'dark'] as const) {
     })
     const open = page.getByRole('button', { name: 'Open the dashboard', exact: true })
     await expect(open).toBeVisible()
-    await expectInside(page, 'Open the dashboard', 320)
+    await expectInside(open, 320)
     await checkPage(page, theme)
 
     // "Open the dashboard": the guide gives way to the cards, with the API's numbers
@@ -100,18 +93,14 @@ for (const theme of ['light', 'dark'] as const) {
     )
     const aggregate = await stats<Aggregate>(page, siteId, 'aggregate', { period: '30d' })
     expect(valueOf(aggregate, 'visitors')).toBe(1)
-    for (const [name, metric] of [
-      [/Unique visitors/, 'visitors'],
-      [/\bVisits\b/, 'visits'],
-      [/Pageviews/, 'pageviews'],
-    ] as const) {
+    for (const metric of ['visitors', 'visits', 'pageviews'] as const) {
       await expect(
         page
-          .getByRole('button', { name })
+          .getByRole('button', { name: CARDS[metric] })
           .getByText(String(valueOf(aggregate, metric)), { exact: true }),
       ).toBeVisible()
     }
-    await expect(page.getByRole('button', { name: /Bounce rate/ })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Visit duration/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: CARDS.bounce_rate })).toBeVisible()
+    await expect(page.getByRole('button', { name: CARDS.visit_duration })).toBeVisible()
   })
 }

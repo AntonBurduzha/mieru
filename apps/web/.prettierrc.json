@@ -3,6 +3,6 @@
   "singleQuote": true,
   "printWidth": 100,
   "plugins": ["prettier-plugin-tailwindcss"],
-  "tailwindStylesheet": "./src/styles.css",
+  "tailwindStylesheet": "./src/app/styles.css",
   "tailwindFunctions": ["cn", "cva"]
 }

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 import { verifyLink } from './outbox'
 
@@ -16,6 +16,15 @@ const ORIGIN = 'http://localhost:3000'
 
 // The quality bar is WCAG 2.2 AA (frontend.md section 2)
 const WCAG_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+
+// "Visits" must not match "Visit duration" or "Unique visitors"
+export const CARDS = {
+  visitors: /Unique visitors/,
+  visits: /\bVisits\b/,
+  pageviews: /Pageviews/,
+  bounce_rate: /Bounce rate/,
+  visit_duration: /Visit duration/,
+} as const
 
 export type Theme = 'light' | 'dark'
 
@@ -42,6 +51,32 @@ export async function checkPage(page: Page, theme: Theme): Promise<void> {
   if (theme === 'dark') await expect(html).toHaveClass(/\bdark\b/)
   else await expect(html).not.toHaveClass(/\bdark\b/)
   await expectNoAxeViolations(page)
+}
+
+/** At `width` px the page doesn't scroll sideways. */
+export async function expectNoSidewaysScroll(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: 800 })
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    )
+    .toBe(0)
+}
+
+/** The element's right edge is inside a page `width` px wide. */
+export async function expectInside(element: Locator, width: number): Promise<void> {
+  const box = await element.boundingBox()
+  expect(box).not.toBeNull()
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width)
+}
+
+/** Logs in through the login form on the current page. */
+export async function logIn(page: Page, email: string, password: string): Promise<void> {
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Log in' }).click()
 }
 
 /** A new user: their email, and the headers each of their API calls carries. */
@@ -74,9 +109,7 @@ export async function logInNewUser(page: Page, prefix: string): Promise<User> {
   expect(verify.status()).toBe(200)
 
   await page.goto('/login')
-  await page.getByLabel('Email', { exact: true }).fill(email)
-  await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Log in' }).click()
+  await logIn(page, email, password)
   await expect(page.getByText('No sites yet')).toBeVisible()
   return { email, headers }
 }

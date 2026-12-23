@@ -13,15 +13,19 @@ export default tseslint.config(
       'public',
       'playwright-report',
       'test-results',
-      'src/routeTree.gen.ts',
-      'src/api/schema.d.ts',
+      'src/app/routeTree.gen.ts',
+      'src/shared/api/schema.d.ts',
     ],
   },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {
     languageOptions: {
-      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+      parserOptions: {
+        // steiger.config.ts is in no tsconfig: Steiger loads it itself
+        projectService: { allowDefaultProject: ['steiger.config.ts'] },
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
   },
   {

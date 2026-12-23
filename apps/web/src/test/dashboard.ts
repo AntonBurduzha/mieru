@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { expect } from 'vitest'
 
-import type { AppRouter } from '@/router'
+import type { AppRouter } from '@/app/router'
 
 import {
   aggregateHandler,
@@ -30,7 +30,7 @@ import {
 import { renderApp } from './render'
 import { server } from './server'
 
-export const ALPHA = makeSite({ id: 1, domain: 'alpha.example' })
+const ALPHA = makeSite({ id: 1, domain: 'alpha.example' })
 
 export const DAY_POINTS: TimeseriesPoint[] = [
   makePoint('2026-11-14', { visitors: 12, visits: 15, pageviews: 40, bounce_rate: 33 }),
@@ -38,7 +38,7 @@ export const DAY_POINTS: TimeseriesPoint[] = [
   makePoint('2026-11-16', { visitors: 30, visits: 31, pageviews: 88, bounce_rate: 25 }),
 ]
 
-export const REALTIME_VISITORS = 7
+const REALTIME_VISITORS = 7
 
 // Under 10 rows each, so no "Show more"; no count or value is one another test looks for
 export const BREAKDOWN_ROWS: Record<BreakdownProperty, BreakdownItem[]> = {
@@ -141,6 +141,20 @@ const CARD_NAMES: Record<DashboardMetric, RegExp> = {
 
 export function findCard(metric: DashboardMetric): Promise<HTMLElement> {
   return screen.findByRole('button', { name: CARD_NAMES[metric] })
+}
+
+/** The visitors card shows the default totals: the dashboard has loaded. */
+export async function cardsLoaded(): Promise<void> {
+  await within(await findCard('visitors')).findByText('845')
+}
+
+export function findPanel(name: string): Promise<HTMLElement> {
+  return screen.findByRole('region', { name })
+}
+
+/** The rows of a breakdown panel or dialog, each a button that adds its filter. */
+export function rowButtons(container: HTMLElement): HTMLElement[] {
+  return within(container).queryAllByRole('button', { name: /^Add filter: / })
 }
 
 export function bodyRows(table: HTMLElement): HTMLElement[] {

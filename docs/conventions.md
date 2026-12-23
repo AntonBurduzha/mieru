@@ -123,11 +123,11 @@ Task ids (`T01`) and feature ids (`T1`, tracking) are different things: a task b
 **TypeScript and React** (design: [frontend.md](frontend.md))
 
 - TypeScript `strict` plus `noUncheckedIndexedAccess`. No `any`: use `unknown` and narrow it. TypeScript stays on the newest version typescript-eslint supports, and ESLint on 9 while `eslint-plugin-jsx-a11y` supports no later one.
-- ESLint (typescript-eslint type-checked rules, react-hooks, jsx-a11y, the TanStack Query and Router plugins) and Prettier with the Tailwind class sorter. pnpm, Node LTS.
+- ESLint (typescript-eslint type-checked rules, react-hooks, jsx-a11y, the TanStack Query and Router plugins), Steiger for the layers below, and Prettier with the Tailwind class sorter. knip finds unused files and exports. pnpm, Node LTS.
 - Files: components are `PascalCase.tsx` with one exported component each; hooks are `useThing.ts`; everything else is `camelCase.ts`. Tests sit next to the code as `Thing.test.tsx`. Route files follow TanStack Router's naming (`__root.tsx`, `_app.tsx`, `$siteId`).
 - Named exports only, except a route file's `Route`. Imports use the `@/` alias for `src/`.
-- A feature imports from `api/`, `components/` and `lib/`, and from another feature only through that feature's `index.ts`.
-- Server data only through a feature's `queryOptions` factories. No `fetch` in components, no hand-written response types. Loaders and guards read the cache with `queryClient.query({ ...options, staleTime: 'static' })` (`ensureQueryData` is deprecated).
+- Feature-Sliced Design 2.1, pages first ([decision 88](architecture/decisions.md); layout in [frontend.md](frontend.md) section 8). The layers, top to bottom: `app`, `pages`, `features`, `entities`, `shared`. A slice imports only from layers below it, and another slice only through its `index.ts`; `app` and `shared` have segments, not slices, which import each other freely. Code stays in its page until a second page or `app` needs it. `pnpm lint` runs Steiger, which fails on a wrong import.
+- Server data only through `queryOptions` factories. No `fetch` in components, no hand-written response types. Loaders and guards read the cache with `queryClient.query({ ...options, staleTime: 'static' })` (`ensureQueryData` is deprecated).
 - Schemas (forms, search params) use `zod/mini`, which tree-shakes; the full `zod` alone would push the login page over its budget.
 - Styling with Tailwind classes and the design tokens, never raw colours; `cn()` merges classes.
 - Memoize (`useMemo`, `useCallback`, `memo`) only when the profiler shows a need.
@@ -242,6 +242,7 @@ What each one sets up and checks: [reference/backend-tests.md](reference/backend
 - Never delete, skip, `xfail` or weaken an existing test to make a change pass. If a test is wrong, say so and stop.
 - Never change an expected value to match new output without explaining why the old value was wrong.
 - Never mock the unit under test. Mock only third parties.
+- A test file moves with its code, through `git mv`, so `scripts/diff-check.sh` sees a rename and still checks its assertions.
 
 Red flags in a test:
 

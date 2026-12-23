@@ -3,9 +3,12 @@ import { expect, type Locator, type Page, test } from '@playwright/test'
 import {
   type Aggregate,
   type Breakdown,
+  CARDS,
   checkPage,
   durationPattern,
+  expectInside,
   expectNoAxeViolations,
+  expectNoSidewaysScroll,
   type Realtime,
   standUp,
   stats,
@@ -16,15 +19,6 @@ import {
 
 // Sign-up, seeding and a few views: more than Playwright's default 30 s
 test.describe.configure({ timeout: 120_000 })
-
-// "Visits" must not match "Visit duration" or "Unique visitors"
-const CARDS = {
-  visitors: /Unique visitors/,
-  visits: /\bVisits\b/,
-  pageviews: /Pageviews/,
-  bounce_rate: /Bounce rate/,
-  visit_duration: /Visit duration/,
-} as const
 
 function card(page: Page, metric: keyof typeof CARDS): Locator {
   return page.getByRole('button', { name: CARDS[metric] })
@@ -309,19 +303,10 @@ for (const theme of ['light', 'dark'] as const) {
     await checkPage(page, theme)
 
     // At 320 px the page doesn't scroll sideways, and the Sources tabs wrap inside it
-    await page.setViewportSize({ width: 320, height: 800 })
+    await expectNoSidewaysScroll(page, 320)
     await expect(campaigns).toBeVisible()
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        ),
-      )
-      .toBe(0)
     for (const tab of await sources.getByRole('tab').all()) {
-      const box = await tab.boundingBox()
-      expect(box).not.toBeNull()
-      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320)
+      await expectInside(tab, 320)
     }
   })
 }

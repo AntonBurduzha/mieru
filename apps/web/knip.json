@@ -1,0 +1,9 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["steiger.config.ts", "lighthouserc.mjs", "e2e/lighthouse.setup.ts"],
+  "ignoreBinaries": ["uv"],
+  "ignoreIssues": {
+    "src/shared/ui/*.tsx": ["exports", "types"],
+    "src/shared/api/schema.d.ts": ["types"]
+  }
+}
