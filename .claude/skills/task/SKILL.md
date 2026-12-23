@@ -49,6 +49,11 @@ This file is the procedure. `docs/workflow.md` explains the same flow to people;
   The developer never edits docs by hand.
 - **Allowed files only.** If the work needs a file outside the spec's list, stop and ask.
 - **Subagents** (`test-writer`, `builder`, `reviewer`, `verifier`, and the private `qa` and `lab-writer`) get the spec's path in their prompt, plus what their step names. Keep only their reports in this session.
+- **Models.** Opus writes the code and hunts the bugs; Sonnet does the narrow work whose result the next agent checks. The agents' frontmatter sets `test-writer`, `verifier` and `lab-writer` to Sonnet; `builder`, `reviewer` and `qa` inherit this session's model. In the Agent call:
+  - `model: "sonnet"` for a `builder` that fixes a failing check (Build step 2) or a verifier's "To reach DONE" list, or applies a nit, and for a `qa` call that proves again or fills a `needs proof`;
+  - no `model` for a slice's `builder`, the fix round of the stand's bugs and the review's findings, a problem the developer reported, the first `qa` call and the `reviewer`;
+  - a spec with `tier: critical`: `model: "opus"` in every call, the Sonnet agents too.
+- **The stand outlives a `qa` call:** every `qa` call of a run reuses the worktree `.claude/worktrees/<ID>-stand`, so its installs are made once. Before the run's end block, remove it with `git worktree remove --force .claude/worktrees/<ID>-stand`, if it exists.
 - **Commit messages go in a file.** `.claude/hooks/protect.sh` blocks an inline message that mentions `.env` or a destructive command, so write it to a file and use `git commit -F`.
 - **End every run with a short block:** what happened, the status now, and the exact command the developer runs next.
 
@@ -68,6 +73,7 @@ This file is the procedure. `docs/workflow.md` explains the same flow to people;
    Don't read an earlier spec as an example: the template is the shape. Every path, name and API in the spec must match the repo as it is.
 4. **Write `docs/tasks/<ID>-<slug>.md`** from `.claude/skills/task/spec-template.md`.
    - The slug is 2-4 words from the title, in kebab case. The branch is `<id lowercase>-<slug>`.
+   - The `tier` is `critical` when the task touches privacy, auth, ingest or the writer, a data migration or prod ops, and `standard` otherwise.
    - Every criterion has an `auto:` command or `human:` steps.
    - The allowed files are specific, and include every doc the task changes.
    - The Context pack names the sections and code the build needs, and the task's rules, so the build reads nothing else to start.
@@ -76,7 +82,7 @@ This file is the procedure. `docs/workflow.md` explains the same flow to people;
 
 ### Gate 1
 
-1. **Show** the goal, the criteria (one line each), the slices (one line each, with their size), the allowed files, and any decision the developer might disagree with.
+1. **Show** the goal, the criteria (one line each), the slices (one line each, with their size), the allowed files, the `tier` with its reason in one line, and any decision the developer might disagree with.
 2. **Ask with AskUserQuestion:** "Approve the <ID> spec? The build starts in a fresh session." The options are "Approve" and "Not now"; changes come as text through "Other".
 3. **Re-read the spec file,** since the developer may have edited it while the question waited.
    - Changes asked for: apply them, and ask again.
@@ -98,10 +104,18 @@ This session is the orchestrator. Subagents read the docs and the code, write th
    2. **Code.** `builder` with the slice's number and the test files. It implements the slice, gets `scripts/check.sh` green and updates the slice's docs.
    3. **Its report.** A test it finds wrong or a file outside the allowed list goes to the developer, with its reason, through AskUserQuestion; so does a spec gap the spec can't settle. Send the answer back (SendMessage). Then write the slice's line: tests, files, lines, checks, and the decisions the next slices need.
 2. **Full checks:** `scripts/check.sh --full`. A failing step goes to a `builder`, with its name and its log in `.check/`.
-3. **QA on a stand,** before the review: `qa` with the notes' path `docs/learn/<ID>-qa.md` (private, like the lab). It runs the app, proves each criterion from outside, records every proven command and output the lab needs, and returns bugs with repros. Each bug goes to a `builder` (a failing test first, then the fix and the checks); then a new `qa` call proves the scenarios the fix touched again.
-4. **Review:** `reviewer` once, over the whole change. Send every must-fix and should-fix finding to one `builder`, verbatim; leave the nits. Then one `qa` call for the scenarios a fix changed and for each gap the review left that shows from outside. Run the `reviewer` again only after a `(design)` fix.
-5. **Verify:** `verifier`. On FAIL, its "To reach DONE" list goes to a `builder`, then the `verifier` runs again. After three FAILs in a row: record the last report in Review, keep `status: build`, and stop with that list.
-6. **The lab:** `lab-writer` with the QA notes' path and the lab's path `docs/learn/<ID>-<slug>.md`. It writes from the notes, with no stand, and marks each proof the notes lack with `<!-- needs proof: ... -->`. For those: one `qa` call proves them into the notes, then `lab-writer` fills them in (SendMessage). Don't read the lab back; `grep -c 'needs proof' <lab>` must print 0.
+Steps 3-6 run independent agents side by side: launch them in one message and wait for every report. Two rules keep that safe. A `builder` never runs alongside another agent, because `qa` copies the tree into its stand when it starts and the others read the tree as it is. And after any `builder`, the scenarios its fix touched are proven again before the lab is written.
+
+3. **QA and review, together.** Launch both in one message:
+   - `qa` with the notes' path `docs/learn/<ID>-qa.md` (private, like the lab). It runs the app on a stand, proves each criterion from outside, records every proven command and output the lab needs, and returns bugs with repros.
+   - `reviewer` once, over the whole change.
+4. **One fix round.** Send every bug from `qa` (each gets a failing test first, then the fix) and every must-fix and should-fix finding, verbatim, to one `builder`. Leave the nits. Run the `reviewer` again over the fix only when a finding was `(design)` or the fix changed more than ~100 lines. With no bugs and no findings, skip to step 5.
+5. **Verify, and prove the fixes again, together.** In one message:
+   - `verifier`;
+   - after a fix round, one `qa` call for the scenarios the fixes touched and for each gap the review left that shows from outside. It proves them and changes no code.
+
+   On FAIL, the verifier's "To reach DONE" list goes to a `builder`; then, in one message, the `verifier` again and a `qa` call for the scenarios that fix touched. After three FAILs in a row: record the last report in Review, keep `status: build`, and stop with that list.
+6. **The lab,** once the last `qa` call is in: `lab-writer` with the QA notes' path and the lab's path `docs/learn/<ID>-<slug>.md`. It can run while the verifier from step 5 is still working. It writes from the notes, with no stand, and marks each proof the notes lack with `<!-- needs proof: ... -->`. For those: one `qa` call proves them into the notes, then `lab-writer` fills them in (SendMessage). Don't read the lab back; `grep -c 'needs proof' <lab>` must print 0.
 7. **Fill in the Review section** in the template's compact form.
 8. **Set `status: test`.** End the run with:
    - the verdict, one line per criterion;

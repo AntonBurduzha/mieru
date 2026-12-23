@@ -102,8 +102,8 @@ flowchart TD
 
 What you do, and what you see:
 
-1. **`/task <ID>`.** Claude reads the docs and the code and writes the spec in `docs/tasks/`. It shows the goal, the criteria, the slices and the allowed files, and asks you to approve. While the question waits, you can edit the spec in Zed. On approval it makes the branch `t<nn>-<slug>`, commits the spec and stops.
-2. **`/clear`, then `/task <ID>`.** A fresh session builds the task, so it doesn't carry the spec's research along. For each slice, one agent writes the failing tests and another writes the code. Then the app is proven on a stand, reviewed, fixed and verified, and a private debug lab is written for you. Claude asks you only when a test looks wrong, a file outside the spec is needed, or the spec can't settle a question. The run ends with the verdict, the numbered nits and the lab's scenarios.
+1. **`/task <ID>`.** Claude reads the docs and the code and writes the spec in `docs/tasks/`. It shows the goal, the criteria, the slices, the allowed files and the tier, and asks you to approve. While the question waits, you can edit the spec in Zed. On approval it makes the branch `t<nn>-<slug>`, commits the spec and stops.
+2. **`/clear`, then `/task <ID>`.** A fresh session builds the task, so it doesn't carry the spec's research along. For each slice, one agent writes the failing tests and another writes the code. Then the app is proven on a stand and reviewed side by side, the findings of both are fixed in one round, the fix is verified and proven again, and a private debug lab is written for you. Claude asks you only when a test looks wrong, a file outside the spec is needed, or the spec can't settle a question. The run ends with the verdict, the numbered nits and the lab's scenarios.
 3. **Your test.** Follow the lab against the running app and review the uncommitted diff in Zed. The lab is a short list of steps, each a request, a page, a command or a query with the output to expect, every output already proven on a stand. It is gitignored.
    - A problem: `/task <ID> <what's wrong>`. Claude reproduces it in a test, fixes it and asks you to test again.
    - A nit you want: `/task <ID> apply nit 2`.
@@ -139,6 +139,7 @@ Approve only when every line holds:
 - [ ] **Design:** nothing contradicts the architecture or the conventions. A spec that changes the design says so, and updates the design doc in the same task.
 - [ ] **Slices:** one to four vertical pieces, each about 400 changed lines or fewer with its tests, each leaving the checks green.
 - [ ] **Size:** one thing you can test in one sitting. Otherwise, split it into two tasks.
+- [ ] **Tier:** `critical` when the task touches privacy, auth, ingest or the writer, a data migration or prod ops; then every agent of the build runs on Opus. A `standard` task gives Sonnet the narrow work (the tests, the verdict, the lab, re-proofs and small fixes) and keeps Opus for the code, the review and the stand.
 
 To ask for changes, edit the spec file, or type them through "Other". Claude re-reads the file and asks again.
 
@@ -148,7 +149,7 @@ To ask for changes, edit the spec file, or type them through "Other". Claude re-
 
 | Step | What it does | Outcome |
 |---|---|---|
-| The stand | Runs the app, proves each criterion from outside, tries the edges | A bug is fixed test-first before the review; the proof becomes your lab |
+| The stand | Runs the app while the review reads the change, proves each criterion from outside, tries the edges | A bug is fixed test-first in the same round as the review's findings; the proof becomes your lab |
 | [Reviewer](../.claude/agents/reviewer.md) | Reads the change against the spec and the conventions, in a fresh context, read-only | Findings graded must-fix, should-fix or nit |
 | [Verifier](../.claude/agents/verifier.md) | Runs the standard checks, every `auto:` command, the proof of done and the feature checks; checks the scope and that no test was weakened; read-only | `DONE`, `FAIL` or `NEED_HUMAN`, with evidence per criterion |
 

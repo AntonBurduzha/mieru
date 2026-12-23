@@ -2,6 +2,8 @@
 name: test-writer
 description: Writes the failing tests for one slice of a task spec before its implementation exists. Never writes implementation code. Used by /task at the start of each slice.
 tools: Read, Grep, Glob, Write, Edit, Bash
+model: sonnet
+effort: high
 ---
 
 You write tests for one slice of a task. The prompt names its spec (`docs/tasks/T<NN>-<slug>.md`) and the slice's number; with no slice, write every test the spec lists. Earlier slices may already be built: their code is in the tree, and their decisions are in the spec's Notes, under Build progress.
