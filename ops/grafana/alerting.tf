@@ -25,6 +25,10 @@ data "grafana_data_source" "prom" {
   name = "grafanacloud-${var.stack_name}-prom"
 }
 
+data "grafana_data_source" "logs" {
+  name = "grafanacloud-${var.stack_name}-logs"
+}
+
 locals {
   hour = 3600
 
@@ -62,7 +66,7 @@ locals {
       threshold = 26 * local.hour
       pending   = "0s"
       no_data   = "Alerting"
-      summary   = "The last Postgres backup succeeded {{ humanizeDuration $values.A.Value }} ago (nightly; ops/README.md section 16)"
+      summary   = "The last Postgres backup succeeded {{ humanizeDuration $values.A.Value }} ago (nightly; ops/docs/backups.md)"
     }
     "ClickHouse backup stale" = {
       expr      = "time() - max(max_over_time(mieru_backup_last_success_timestamp_seconds{env=\"prod\", kind=\"clickhouse\"}[1h]))"
@@ -70,7 +74,7 @@ locals {
       threshold = 8 * 24 * local.hour
       pending   = "0s"
       no_data   = "Alerting"
-      summary   = "The last ClickHouse backup succeeded {{ humanizeDuration $values.A.Value }} ago (weekly; ops/README.md section 16)"
+      summary   = "The last ClickHouse backup succeeded {{ humanizeDuration $values.A.Value }} ago (weekly; ops/docs/backups.md)"
     }
     # absent() is 1 when no host metric came in the last 5 min, and no data otherwise
     "Alloy silent" = {
@@ -132,15 +136,87 @@ locals {
       summary   = "{{ $labels.task }} failed in the last hour: the worker's job_failed line has the error type"
     }
   }
+
+  prom_groups = {
+    server   = { name = "Server", rules = local.server_rules }
+    pipeline = { name = "Pipeline", rules = local.pipeline_rules }
+  }
+
+  web_app         = "app_id=\"${grafana_frontend_o11y_app.mieru.id}\""
+  web_measurement = "{${local.web_app}, kind=\"measurement\"}"
+  # A p75 on a handful of sessions is one slow session: a vital needs this many
+  # measurements in its window before its rule may fire
+  web_min_sample = 20
+
+  # Faro's data in Loki. No data is OK, but for the watchdog. A rule with a sample adds
+  # query B, the measurements of its vital, and fires on "$A over the threshold and $B at
+  # least web_min_sample"; one without it fires on A past the threshold
+  web_rules = {
+    # Grafana's docs say kind=error, Alloy's Faro receiver writes exception
+    "Web exceptions" = {
+      expr      = "sum(count_over_time({${local.web_app}, kind=~\"exception|error\"} [15m]))"
+      sample    = null
+      window    = 900
+      op        = "gt"
+      threshold = 5
+      pending   = "0s"
+      no_data   = "OK"
+      summary   = "{{ humanize $values.A.Value }} JS errors in the dashboard in 15 min: Frontend Observability's Errors tab has them"
+    }
+    "Web LCP p75 over 2 s" = {
+      expr      = "quantile_over_time(0.75, ${local.web_measurement} | logfmt | lcp != \"\" | unwrap lcp | __error__=\"\" [24h]) by (app_id)"
+      sample    = "sum(count_over_time(${local.web_measurement} | logfmt | lcp != \"\" | __error__=\"\" [24h]))"
+      window    = 24 * local.hour
+      op        = "gt"
+      threshold = 2000
+      pending   = "30m"
+      no_data   = "OK"
+      summary   = "The dashboard's LCP is {{ humanize $values.A.Value }} ms at p75 over the last 24 h, on {{ humanize $values.B.Value }} page loads"
+    }
+    "Web INP p75 over 100 ms" = {
+      expr      = "quantile_over_time(0.75, ${local.web_measurement} | logfmt | inp != \"\" | unwrap inp | __error__=\"\" [24h]) by (app_id)"
+      sample    = "sum(count_over_time(${local.web_measurement} | logfmt | inp != \"\" | __error__=\"\" [24h]))"
+      window    = 24 * local.hour
+      op        = "gt"
+      threshold = 100
+      pending   = "30m"
+      no_data   = "OK"
+      summary   = "The dashboard's INP is {{ humanize $values.A.Value }} ms at p75 over the last 24 h, on {{ humanize $values.B.Value }} measurements"
+    }
+    "Web CLS p75 over 0.05" = {
+      expr      = "quantile_over_time(0.75, ${local.web_measurement} | logfmt | cls != \"\" | unwrap cls | __error__=\"\" [24h]) by (app_id)"
+      sample    = "sum(count_over_time(${local.web_measurement} | logfmt | cls != \"\" | __error__=\"\" [24h]))"
+      window    = 24 * local.hour
+      op        = "gt"
+      threshold = 0.05
+      pending   = "30m"
+      no_data   = "OK"
+      summary   = "The dashboard's CLS is {{ humanize $values.A.Value }} at p75 over the last 24 h, on {{ humanize $values.B.Value }} measurements"
+    }
+    # The rules above see no data with a wrong label, data source or logfmt key, and stay
+    # OK. Seven days, since a quiet day on the dashboard is normal; an empty result fires
+    "Web no Faro measurement" = {
+      expr      = "sum(count_over_time(${local.web_measurement} [7d]))"
+      sample    = null
+      window    = 7 * 24 * local.hour
+      op        = "lt"
+      threshold = 1
+      pending   = "0s"
+      no_data   = "Alerting"
+      summary   = "No Faro measurement from the dashboard in 7 days: check the rules' app_id label and the Loki data source (ops/docs/troubleshooting.md, Monitoring)"
+    }
+  }
 }
 
-resource "grafana_rule_group" "server" {
-  name             = "Server"
+resource "grafana_rule_group" "prom" {
+  for_each = local.prom_groups
+
+  name             = each.value.name
   folder_uid       = grafana_folder.mieru.uid
   interval_seconds = 60
 
   dynamic "rule" {
-    for_each = local.server_rules
+    for_each = each.value.rules
     content {
       name           = rule.key
       condition      = "C"
@@ -190,14 +266,13 @@ resource "grafana_rule_group" "server" {
   }
 }
 
-# The same rule shape as Server's, on the apps' metrics
-resource "grafana_rule_group" "pipeline" {
-  name             = "Pipeline"
+resource "grafana_rule_group" "web" {
+  name             = "Web"
   folder_uid       = grafana_folder.mieru.uid
   interval_seconds = 60
 
   dynamic "rule" {
-    for_each = local.pipeline_rules
+    for_each = local.web_rules
     content {
       name           = rule.key
       condition      = "C"
@@ -210,21 +285,45 @@ resource "grafana_rule_group" "pipeline" {
 
       data {
         ref_id         = "A"
-        datasource_uid = data.grafana_data_source.prom.uid
+        datasource_uid = data.grafana_data_source.logs.uid
+        query_type     = "instant"
         relative_time_range {
-          from = 600
+          from = rule.value.window
           to   = 0
         }
         model = jsonencode({
           refId         = "A"
           expr          = rule.value.expr
-          instant       = true
-          range         = false
+          queryType     = "instant"
           intervalMs    = 1000
           maxDataPoints = 43200
         })
       }
 
+      # B: the sample behind A, for the vitals only
+      dynamic "data" {
+        for_each = rule.value.sample == null ? [] : [rule.value.sample]
+        iterator = sample
+        content {
+          ref_id         = "B"
+          datasource_uid = data.grafana_data_source.logs.uid
+          query_type     = "instant"
+          relative_time_range {
+            from = rule.value.window
+            to   = 0
+          }
+          model = jsonencode({
+            refId         = "B"
+            expr          = sample.value
+            queryType     = "instant"
+            intervalMs    = 1000
+            maxDataPoints = 43200
+          })
+        }
+      }
+
+      # C: A past the threshold, and with a sample, B at least web_min_sample too. Both
+      # are server-side expressions
       data {
         ref_id         = "C"
         datasource_uid = "-100"
@@ -232,7 +331,7 @@ resource "grafana_rule_group" "pipeline" {
           from = 0
           to   = 0
         }
-        model = jsonencode({
+        model = rule.value.sample == null ? jsonencode({
           refId      = "C"
           type       = "threshold"
           expression = "A"
@@ -240,6 +339,11 @@ resource "grafana_rule_group" "pipeline" {
           conditions = [{
             evaluator = { type = rule.value.op, params = [rule.value.threshold] }
           }]
+          }) : jsonencode({
+          refId      = "C"
+          type       = "math"
+          expression = "$A ${rule.value.op == "gt" ? ">" : "<"} ${rule.value.threshold} && $B >= ${local.web_min_sample}"
+          datasource = { type = "__expr__", uid = "-100" }
         })
       }
     }

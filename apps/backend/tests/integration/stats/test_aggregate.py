@@ -4,14 +4,26 @@ The seeded answers come from expected_metrics() in this folder's conftest, which
 rows in plain Python. The built cases are small enough to count by hand.
 """
 
-from collections import Counter
-from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
 from tests.factories import insert_events, make_event
-from tests.integration.stats.conftest import entry_of, exit_of, expected_metrics, visits_of
+from tests.integration.stats.conftest import (
+  KYIV,
+  KYIV_DAYS,
+  KYIV_END,
+  KYIV_START,
+  ONE_DAY,
+  SEEDED_DAYS,
+  SEEDED_END,
+  SEEDED_START,
+  T0,
+  expected_metrics,
+  most_common_value,
+  narrowed_by,
+  visit,
+)
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.stats.filters import Filter
@@ -23,52 +35,12 @@ from mieru.writer.enrich import EventRow
 pytestmark = pytest.mark.integration
 
 ALL: list[Metric] = ["visitors", "visits", "pageviews", "events", "bounce_rate", "visit_duration"]
-KYIV = "Europe/Kyiv"
 HOSTILE = "'); DROP TABLE events; --"
 
-# The seed's ten UTC days, 2026-11-11 to 2026-11-20 (conftest's SEED_END is 2026-11-21)
-SEEDED_DAYS = DateRange(date(2026, 11, 11), date(2026, 11, 20))
-SEEDED_START = datetime(2026, 11, 11, tzinfo=UTC)
-SEEDED_END = datetime(2026, 11, 21, tzinfo=UTC)
-# Three Kyiv days inside them: local midnight is 22:00 UTC in November
-KYIV_DAYS = DateRange(date(2026, 11, 14), date(2026, 11, 16))
-KYIV_START = datetime(2026, 11, 13, 22, tzinfo=UTC)
-KYIV_END = datetime(2026, 11, 16, 22, tzinfo=UTC)
-
-# The built cases happen on one UTC day
-DAY = date(2026, 11, 5)
-ONE_DAY = DateRange(DAY, DAY)
-T0 = datetime(2026, 11, 5, 10, 0, tzinfo=UTC)
-
-
-def visit(
-  site_id: int,
-  session_id: int,
-  start: datetime,
-  steps: Sequence[tuple[int, str, str]],
-  **columns: object,
-) -> list[dict[str, object]]:
-  """A session's rows: each step is (seconds after start, event name, path)."""
-  visitor_id = 1_000 + session_id
-  return [
-    make_event(
-      site_id,
-      timestamp=start + timedelta(seconds=offset),
-      name=name,
-      pathname=pathname,
-      visitor_id=visitor_id,
-      session_id=session_id,
-      session_start=start,
-      **columns,
-    )
-    for offset, name, pathname in steps
-  ]
-
-
-def most_common(values: Sequence[str]) -> str:
-  counts = Counter(values)
-  assert len(counts) > 1, f"the seed gives one value only ({counts}): a filter on it proves nothing"
-  return counts.most_common(1)[0][0]
+PERIODS = {
+  "utc": (SEEDED_DAYS, SEEDED_START, SEEDED_END, "UTC"),
+  "kyiv": (KYIV_DAYS, KYIV_START, KYIV_END, KYIV),
+}
 
 
 # Seeded traffic
@@ -103,82 +75,31 @@ async def test_aggregate_over_a_narrower_kyiv_period_equals_the_answer_from_the_
   assert result == expected
 
 
-async def test_aggregate_with_a_source_filter_equals_the_answer_from_the_rows(
-  reader: ClickHouse, site_id: int, seeded: list[EventRow]
+@pytest.mark.parametrize(
+  ("period", "props"),
+  [
+    pytest.param("kyiv", ["source"], id="source"),
+    pytest.param("utc", ["country"], id="country"),
+    pytest.param("kyiv", ["page"], id="page"),
+    pytest.param("utc", ["source", "device"], id="two_filters_keep_what_matches_both"),
+    # T19: the entry and exit page filters
+    pytest.param("utc", ["entry_page"], id="entry_page"),
+    pytest.param("kyiv", ["exit_page"], id="exit_page_over_kyiv_days"),
+    pytest.param("utc", ["source", "entry_page"], id="entry_page_and_a_session_filter"),
+    pytest.param("utc", ["entry_page", "exit_page"], id="entry_and_exit_page"),
+  ],
+)
+async def test_aggregate_with_filters_equals_the_answer_from_the_rows(
+  reader: ClickHouse, site_id: int, seeded: list[EventRow], period: str, props: list[str]
 ) -> None:
-  source = most_common([row.source for row in seeded])
-  expected = expected_metrics(seeded, KYIV_START, KYIV_END, where=lambda row: row.source == source)
+  dates, start, end, timezone = PERIODS[period]
+  filters = [Filter(prop, most_common_value(seeded, prop)) for prop in props]
+  expected = expected_metrics(seeded, start, end, **narrowed_by(filters))
+  # The filters keep some visits and leave some out, so the answer shows them at work
+  assert 0 < expected["visits"] < expected_metrics(seeded, start, end)["visits"]
 
   result = await aggregate(
-    reader,
-    site_id,
-    timezone=KYIV,
-    dates=KYIV_DAYS,
-    metrics=ALL,
-    filters=[Filter("source", source)],
-  )
-
-  assert result == expected
-
-
-async def test_aggregate_with_a_country_filter_equals_the_answer_from_the_rows(
-  reader: ClickHouse, site_id: int, seeded: list[EventRow]
-) -> None:
-  country = most_common([row.country for row in seeded])
-  expected = expected_metrics(
-    seeded, SEEDED_START, SEEDED_END, where=lambda row: row.country == country
-  )
-
-  result = await aggregate(
-    reader,
-    site_id,
-    timezone="UTC",
-    dates=SEEDED_DAYS,
-    metrics=ALL,
-    filters=[Filter("country", country)],
-  )
-
-  assert result == expected
-
-
-async def test_aggregate_with_a_page_filter_equals_the_answer_from_the_rows(
-  reader: ClickHouse, site_id: int, seeded: list[EventRow]
-) -> None:
-  page = most_common([row.pathname for row in seeded if row.name == "pageview"])
-  expected = expected_metrics(seeded, KYIV_START, KYIV_END, page=page)
-  assert expected["visits"] > 0
-
-  result = await aggregate(
-    reader,
-    site_id,
-    timezone=KYIV,
-    dates=KYIV_DAYS,
-    metrics=ALL,
-    filters=[Filter("page", page)],
-  )
-
-  assert result == expected
-
-
-async def test_aggregate_with_two_filters_keeps_what_matches_both(
-  reader: ClickHouse, site_id: int, seeded: list[EventRow]
-) -> None:
-  source = most_common([row.source for row in seeded])
-  device = most_common([row.device for row in seeded])
-  expected = expected_metrics(
-    seeded,
-    SEEDED_START,
-    SEEDED_END,
-    where=lambda row: row.source == source and row.device == device,
-  )
-
-  result = await aggregate(
-    reader,
-    site_id,
-    timezone="UTC",
-    dates=SEEDED_DAYS,
-    metrics=ALL,
-    filters=[Filter("source", source), Filter("device", device)],
+    reader, site_id, timezone=timezone, dates=dates, metrics=ALL, filters=filters
   )
 
   assert result == expected
@@ -426,91 +347,6 @@ async def test_aggregate_treats_a_hostile_filter_value_as_a_plain_value(
 # T19: the entry and exit page filters
 
 
-def most_common_entry_and_exit(rows: Sequence[EventRow]) -> tuple[str, str]:
-  visits = list(visits_of(rows).values())
-  return most_common([entry_of(v) for v in visits]), most_common([exit_of(v) for v in visits])
-
-
-async def test_aggregate_with_an_entry_page_filter_equals_the_answer_from_the_rows(
-  reader: ClickHouse, site_id: int, seeded: list[EventRow]
-) -> None:
-  entry, _exit = most_common_entry_and_exit(seeded)
-  expected = expected_metrics(seeded, SEEDED_START, SEEDED_END, entry_page=entry)
-  assert 0 < expected["visits"] < expected_metrics(seeded, SEEDED_START, SEEDED_END)["visits"]
-
-  result = await aggregate(
-    reader,
-    site_id,
-    timezone="UTC",
-    dates=SEEDED_DAYS,
-    metrics=ALL,
-    filters=[Filter("entry_page", entry)],
-  )
-
-  assert result == expected
-
-
-async def test_aggregate_with_an_exit_page_filter_over_kyiv_days_equals_the_answer_from_the_rows(
-  reader: ClickHouse, site_id: int, seeded: list[EventRow]
-) -> None:
-  _entry, exit_page = most_common_entry_and_exit(seeded)
-  expected = expected_metrics(seeded, KYIV_START, KYIV_END, exit_page=exit_page)
-  assert expected["visits"] > 0
-
-  result = await aggregate(
-    reader,
-    site_id,
-    timezone=KYIV,
-    dates=KYIV_DAYS,
-    metrics=ALL,
-    filters=[Filter("exit_page", exit_page)],
-  )
-
-  assert result == expected
-
-
-async def test_aggregate_with_entry_page_and_a_session_filter_keeps_what_matches_both(
-  reader: ClickHouse, site_id: int, seeded: list[EventRow]
-) -> None:
-  entry, _exit = most_common_entry_and_exit(seeded)
-  source = most_common([row.source for row in seeded])
-  expected = expected_metrics(
-    seeded, SEEDED_START, SEEDED_END, where=lambda row: row.source == source, entry_page=entry
-  )
-
-  result = await aggregate(
-    reader,
-    site_id,
-    timezone="UTC",
-    dates=SEEDED_DAYS,
-    metrics=ALL,
-    filters=[Filter("source", source), Filter("entry_page", entry)],
-  )
-
-  assert result == expected
-
-
-async def test_aggregate_with_entry_and_exit_page_filters_keeps_what_matches_both(
-  reader: ClickHouse, site_id: int, seeded: list[EventRow]
-) -> None:
-  entry, exit_page = most_common_entry_and_exit(seeded)
-  expected = expected_metrics(
-    seeded, SEEDED_START, SEEDED_END, entry_page=entry, exit_page=exit_page
-  )
-  assert expected["visits"] > 0
-
-  result = await aggregate(
-    reader,
-    site_id,
-    timezone="UTC",
-    dates=SEEDED_DAYS,
-    metrics=ALL,
-    filters=[Filter("entry_page", entry), Filter("exit_page", exit_page)],
-  )
-
-  assert result == expected
-
-
 async def test_aggregate_with_entry_and_exit_page_filters_counts_the_first_and_last_page_view(
   reader: ClickHouse, ch: AsyncClient, site_id: int
 ) -> None:
@@ -527,7 +363,7 @@ async def test_aggregate_with_entry_and_exit_page_filters_counts_the_first_and_l
       # One view of /pricing: enters and leaves there
       *visit(site_id, 2, T0 + timedelta(hours=1), [(0, "pageview", "/pricing")]),
       # Started the day before on /pricing: neither its visit nor its events after midnight
-      # count, since the filter keeps the visits started in the period (decision 68)
+      # count, since the filter keeps the visits started in the period
       *visit(
         site_id,
         3,

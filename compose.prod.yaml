@@ -176,8 +176,12 @@ services:
     # low-memory.xml caps the server at 2 GiB; the rest is headroom for memory it doesn't track
     mem_limit: 2304m
     restart: unless-stopped
+    labels:
+      # ops/clickhouse's tree hash, set in .env by deploy.sh: a change to a file there changes
+      # this definition, so the deploy's up recreates the container, which reads them again
+      mieru.config: ${MIERU_CLICKHOUSE_CONFIG:-}
 
-  # deploy.sh doesn't restart it: a change to it or its config is applied by hand
+  # deploy.sh brings it up after a change, to it or to ops/alloy (its label)
   alloy:
     image: grafana/alloy:v1.23.0
     # cAdvisor reads every container's cgroups; with the Docker socket this is root on the host
@@ -213,6 +217,9 @@ services:
     networks: [edge, internal]
     mem_limit: 320m
     restart: unless-stopped
+    labels:
+      # ops/alloy's tree hash, as on clickhouse: Alloy reads its config only when it starts
+      mieru.config: ${MIERU_ALLOY_CONFIG:-}
 
 networks:
   edge: {}

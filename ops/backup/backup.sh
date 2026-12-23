@@ -81,7 +81,7 @@ backup_clickhouse() {
   ch_query "DROP DATABASE $db SYNC" </dev/null
 
   STEP="upload /backups/$dir"
-  volume=$(volume_at clickhouse /backups) || die "no volume at /backups in clickhouse: recreate clickhouse"
+  volume=$(backups_volume)
   rclone_b --mount "$volume:/backups:ro" copy "/backups/$dir" "b:$dir" </dev/null
   STEP="size $dir"
   BYTES=$(rclone_bytes "b:$dir")

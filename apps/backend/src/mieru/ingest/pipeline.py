@@ -109,7 +109,6 @@ def process(
   vid = visitor_id(today_salt, site.domain, ip, user_agent)
   pvid = None if yesterday_salt is None else visitor_id(yesterday_salt, site.domain, ip, user_agent)
   entry = StreamEntry(
-    v=1,
     site_id=site.id,
     org_id=site.org_id,
     ts=int(now.timestamp() * 1000),

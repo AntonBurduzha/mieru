@@ -20,33 +20,15 @@ dropped_counter = meter.create_counter(
 )
 accepted_counter = meter.create_counter("mieru.ingest.accepted", description="Events accepted")
 
-
-def start_counters() -> None:
-  """Export the accepted count from startup. With nothing accepted, the drops alert then
-  divides by a zero rate, which fires, instead of by a missing series, which reads as OK."""
-  accepted_counter.add(0)
-
-
-@router.get("/health")
-async def liveness() -> dict[str, str]:
-  """The process is up and serving"""
-  return {"status": "ok"}
+router.add_api_route("/health", health.liveness, methods=["GET"])
+router.add_api_route("/version", health.version, methods=["GET"])
 
 
 @router.get("/health/ready")
 async def readiness(request: Request, response: Response) -> dict[str, health.Status]:
   """Redis answers"""
   state = request.app.state
-  results = await health.check({"redis": lambda: redis.ping(state.redis)})
-  if "error" in results.values():
-    response.status_code = 503
-  return results
-
-
-@router.get("/version")
-async def version(request: Request) -> dict[str, str]:
-  """The git commit this process was built from"""
-  return {"version": request.app.state.settings.git_sha}
+  return await health.ready(response, {"redis": lambda: redis.ping(state.redis)})
 
 
 @router.post("/api/event")

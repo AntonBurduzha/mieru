@@ -1,7 +1,7 @@
 {
   "uid": "mieru-server",
   "title": "Server",
-  "description": "The Mieru server, from Alloy (ops/README.md \"Monitoring\")",
+  "description": "The Mieru server, from Alloy (ops/docs/monitoring.md)",
   "tags": [
     "mieru"
   ],
@@ -421,7 +421,7 @@
           "sort": "desc"
         }
       },
-      "description": "Working set per container. Max over the time range is each container's peak, which sets its limit (decision 79)"
+      "description": "Working set per container. Max over the time range is each container's peak, which sets its limit"
     },
     {
       "id": 7,
@@ -480,7 +480,7 @@
         "textMode": "value_and_name",
         "colorMode": "value"
       },
-      "description": "Postgres alerts after 26 h, ClickHouse after 8 days (ops/README.md section 16)"
+      "description": "Postgres alerts after 26 h, ClickHouse after 8 days (ops/docs/backups.md)"
     },
     {
       "id": 8,

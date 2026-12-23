@@ -1,131 +1,172 @@
 # Deployment on one VPS
 
-> Part of the [system design](README.md).
+> Part of the [system design](README.md). This file is the design: what runs where, and why. The steps, commands and expected outputs are in the operator guides: [ops/README.md](../../ops/README.md) and `ops/docs/`.
 
-Everything runs as one Docker Compose project on a single Linux server in the EU. The first draft of this design used Railway; [decision 17](decisions.md) explains the switch.
+Everything runs as one Docker Compose project on a single Linux server in the EU, deployed by a short script, `ops/deploy.sh`.
 
-**The server**
+- **Why a VPS**, not Railway, Fly.io or Render: on Railway this stack cost about twice as much for under a quarter of the memory (ClickHouse's RAM was 40% of the bill), with volumes capped at 5 GB. The cost: we own TLS, deploys, backups and patching, and have no preview environment per pull request and no protection against the server itself failing.
+- **Why Compose and a script**, not Kamal, Swarm or Kubernetes: every step is explicit and auditable. If the script grows, Kamal or Swarm (rolling deploys out of the box) are the next step.
+
+## The server
 
 | | |
 |---|---|
-| **Size** | 2 shared vCPU, 4 GB RAM, 40 GB local SSD, x86, Ubuntu 26.04 LTS ([decision 79](decisions.md)) |
-| **Ordered** | Hetzner CX23, on 2026-12-12. It replaced the CPX32 (4 vCPU, 8 GB, 30.49 EUR/month) ordered in T03 as a stopgap while CX33 couldn't be ordered: the stack used about 1.1 GiB of its 8 GB. x86 only: the `mieru-app` image is built for `linux/amd64` |
-| **Why Hetzner** | EU company and data centres, hourly billing (useful for load tests), and a firewall outside the server |
+| **Size** | Hetzner CX23: 2 shared vCPU, 4 GB RAM, 40 GB local SSD |
+| **CPU** | x86 only: the images are built for `linux/amd64` |
+| **OS** | Ubuntu 26.04 LTS, supported until 2031. It ships `sudo-rs` and the Rust coreutils, younger than the GNU tools |
+| **Why Hetzner** | EU company and data centres, hourly billing (useful for load tests), a firewall outside the server |
 
-Nothing in this design is specific to Hetzner: any EU x86 server of this size under 15 EUR/month will do.
+Nothing is specific to Hetzner: any EU x86 server of this size under 15 EUR/month will do.
 
-**Containers**
+## Containers
 
-| Container | Image | Networks | Open to the internet | Restarted by an app deploy |
+| Container | Image | Networks | Memory limit | What a deploy does to it |
 |---|---|---|---|---|
-| `caddy` | caddy (official) | edge | ports 80, 443 (TCP) | Only when its config changes (`caddy reload`, not a restart) |
-| `web` | No container. Static files from the `mieru-web` image, installed into `/opt/mieru/web` by a one-off container at each deploy and served by `caddy` ([frontend.md](../frontend.md) section 3, [decision 73](decisions.md)) | - | via Caddy | Files switched atomically |
-| `ingest-1`, `ingest-2` | mieru-app | edge, internal | no | Yes, one at a time |
-| `api` | mieru-app | edge, internal | no | Yes |
-| `writer`, `worker` | mieru-app | internal | no | Yes |
-| `postgres`, `redis`, `clickhouse` | official images | internal | no | No |
-| `alloy` | grafana/alloy, privileged, as root | edge (it sends out to Grafana Cloud), internal (the apps send to it) | no | No: by hand after a change to it or `ops/alloy/` (`ops/README.md` section 11). Host metrics, each container's memory and CPU (cAdvisor), the backups' last-success files, and every container's log but its own, over OTLP to Grafana Cloud ([decision 80](decisions.md)). Since T29 it also receives the apps' traces and `mieru.*` metrics on `alloy:4318`, OTLP over HTTP, published on no host port, and forwards them the same way ([decision 82](decisions.md)) |
+| `caddy` | caddy (official) | edge; TCP 80, 443 published | 128 MB | Recreated only when its service changed; a changed Caddyfile is reloaded |
+| `ingest-1`, `ingest-2` | `mieru-app` | edge, internal | 256 MB each | Restarted one at a time |
+| `api` | `mieru-app` | edge, internal | 384 MB | Restarted |
+| `writer` | `mieru-app` | internal | 256 MB | Restarted |
+| `worker` | `mieru-app` | internal | 192 MB | Restarted |
+| `postgres` | official | internal | 256 MB | Started when missing, never recreated |
+| `redis` | official | internal | 256 MB (`maxmemory` 192 MB) | Started when missing, never recreated |
+| `clickhouse` | official | internal | 2304 MB (2 GiB cap inside, `low-memory.xml`) | Recreated when its service or `ops/clickhouse/` changed |
+| `alloy` | grafana/alloy, privileged, root | edge, internal | 320 MB | Recreated when its service or `ops/alloy/` changed |
 
-**Routing (Caddy)**
+- **The web app** has no container: its static files come from the `mieru-web` image, are installed into `/opt/mieru/web` at each deploy, and are served by `caddy` (see "The web install").
+- **`alloy`** ships metrics and logs to Grafana Cloud and receives the apps' telemetry on `alloy:4318` (OTLP over HTTP, no host port). Its design is in [observability.md](observability.md).
+- **`worker`** is an asyncio loop that rotates the salts at startup and every full UTC hour. One scheduled job needs no broker, so there is no task queue. *(after MVP)* Email and alert jobs bring one; Taskiq is the first candidate (async-native, with a scheduler).
+- **App settings** are an explicit `environment:` list per service in `compose.prod.yaml`, not `env_file: .env`, so a stray line in the server's `.env` can't override the image.
+- **The domain** is a variable, `MIERU_DOMAIN`, and ingest is `in.<domain>`, so the same files run on the Mac with `localhost`.
+
+**Memory.** The limits are ceilings, not reservations: they add up to about 4.5 GiB on 4 GB of RAM. Measured in December 2026, the whole stack used about 1.1 GiB, ClickHouse 167 MiB of it; `api` and `ingest-1` run near their limits. 2 GB of swap absorbs a rare peak instead of the OOM killer; such a peak is slow. Fitting every limit into 4 GB without swap would cut ClickHouse below 1.5 GiB, and the stats reader with it. Alloy's send queue is capped at 100 requests, so a Grafana Cloud outage makes it wait rather than grow. Before adding a container, give it a limit and measure it.
+
+## Routing (Caddy)
 
 | Request | Goes to |
 |---|---|
-| `in.mieru.example/*` | `ingest-1` and `ingest-2`, round robin. A replica that fails its health check leaves the rotation, and a request that can't connect is retried on the other. That includes `/js/p.js`, the tracking script, which ingest serves from memory ([decision 44](decisions.md)) |
-| `mieru.example/api/*` | `api` |
-| `mieru.example/*` | the web app's static files; unknown paths get `index.html` |
-| any other host name | the connection is closed |
+| `in.<domain>/*` | `ingest-1` and `ingest-2`, round robin; includes `/js/p.js`, the tracking script, which ingest serves from memory |
+| `<domain>/health`, `/health/ready`, `/health/pipeline` | `api`, so an uptime check and the deploy can reach them |
+| `<domain>/api/*` | `api` |
+| `<domain>/*` | the web app's static files; unknown paths get `index.html` |
+| any other host name | connection closed |
 
-**How Caddy is set up**
+**Why Caddy**, not nginx or Traefik: automatic certificates, active and passive health checks, retries that look the upstream up again, and a static file server, in one open-source binary with no access to the Docker socket. Open-source nginx has only passive checks, and its `resolve` lost retries when a stopped replica left Docker's DNS mid-request. Traefik needs the Docker socket and can't serve files.
+
+## How Caddy is set up
 
 One `Caddyfile` in `ops/caddy/` describes both sites.
 
-- **TLS.** Caddy gets Let's Encrypt certificates itself, using the HTTP challenge on port 80, and renews them in the background. The certificates live in the `caddy-data` volume. There is no certbot, no renewal timer and no reload. On the Mac, the domain is `localhost`, and Caddy signs certificates with its own local authority instead.
-- **Health and retries.** Active checks: Caddy asks each replica's `/health` every 2 seconds and takes a failing one out of the rotation. Passive checks: a failed request marks the replica down for a few seconds. When a connection fails, Caddy picks another replica and tries again for up to 5 seconds. A failed connection means the request was never sent, so this is safe even for a `POST`. Other failures are retried only for `GET`. Idle connections to the apps are closed after 4 seconds, before uvicorn's own 5-second limit, so Caddy never sends a request on a connection the app is closing.
-- **Container addresses.** The upstreams are Compose service names. Caddy looks the name up in Docker's DNS on every new connection. A stopped container's name doesn't resolve, so the connection fails at once and is retried. A recreated container is found at its new address, with no reload. Adding replicas past fixed names would use `dynamic a` on a shared network alias, which gives up the active checks ([decision 24](decisions.md)).
-- **Client IP.** Caddy sets `X-Real-IP` to the address of the TCP peer and removes `X-Forwarded-For` and `Forwarded` before proxying, so nothing the client sends gets through. `ingest` reads only `X-Real-IP`, and only from the proxy.
-- **Privacy in logs.** The ingest site has no access log. The dashboard's access log and every other Caddy log line (errors, health checks, TLS) go through a filter that deletes the client address, the port, all request headers and the query string. The log level stays at `INFO`: at `DEBUG`, failed TLS handshakes print the client's address in the message text. Alloy sends every container's Docker log to Grafana Cloud but its own. Postgres prints row values in an error's `DETAIL:` line (`Key (domain)=(...) already exists` when a domain is taken, an email when two registrations race) and COPY's data in a `CONTEXT:` line, so Alloy drops those two kinds of Postgres line; they stay in `docker logs` on the server. Its `ERROR:` and `STATEMENT:` lines go, since the app's statements carry `$1` placeholders, not values. Redis logs no key or value. ClickHouse logs to files inside its container, not to Docker, so none of its lines, which hold query texts, leave ([decision 80](decisions.md)).
-- **Headers.** HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and the CSP from [frontend.md](../frontend.md) on the dashboard. `Access-Control-Allow-Origin: *` on ingest only. The `Server` and `Via` headers are removed.
-- **HTTP/3 off.** Caddy speaks HTTP/1.1 and HTTP/2 only. That keeps the firewall at TCP 80 and 443, and HTTP/3 adds nothing measurable for one small request per page view.
-- **The web app's files.** `caddy` mounts `/opt/mieru/web` read-only at `/srv/web`. On the dashboard host, `/assets/*` comes from the shared `assets/` folder, and everything else from `current/`, with `index.html` for any path that isn't a file. `file_server` sends the `.gz` copy beside a file when the client accepts gzip, with `Vary: Accept-Encoding`. The cache headers are in [frontend.md](../frontend.md) section 3; an asset gets its year-long `immutable` only when the file exists, so a 404 is never cached.
-- **Health checks from outside.** On the dashboard host, `/health`, `/health/ready` and `/health/pipeline` also go to `api`, so an uptime check and the deploy can reach them at `https://mieru.example/health/ready`, and the stream's check at `https://mieru.example/health/pipeline` ([decision 81](decisions.md)).
+- **TLS.** Caddy gets and renews Let's Encrypt certificates itself (HTTP challenge on port 80), kept in the `caddy-data` volume. On the Mac, with `localhost`, it signs with its own local authority.
+- **Health and retries.** Caddy asks each replica's `/health` every 2 seconds and takes a failing one out of the rotation; a failed request also marks it down for a few seconds. A failed connection is retried on another replica for up to 5 seconds: the request was never sent, so this is safe even for a `POST`. Other failures are retried only for `GET`. Idle upstream connections close after 4 seconds, before uvicorn's 5, so Caddy never sends on a connection the app is closing.
+- **Container addresses.** The upstreams are Compose service names, looked up in Docker's DNS on every new connection: a stopped container fails at once and is retried, a recreated one is found at its new address with no reload. Replicas beyond fixed names would need `dynamic a` on a network alias, which gives up the active checks.
+- **Client IP.** Caddy sets `X-Real-IP` to the TCP peer and removes `X-Forwarded-For` and `Forwarded`, so nothing the client sends gets through. Ingest reads only `X-Real-IP`.
+- **Privacy in logs.** The ingest site has no access log. Every other Caddy line goes through a filter that deletes the client address, port, request headers and query string. The level stays `INFO`: at `DEBUG`, failed TLS handshakes print the client address in the message. The cost: a log line can't be tied to a client, so abuse is investigated from the apps' counters. Alloy ships every container's log but its own, less two kinds of Postgres line that print row values: `DETAIL:` (a taken domain, a racing email) and COPY's `CONTEXT:`. They stay in `docker logs`. Postgres's `ERROR:` and `STATEMENT:` lines go, since statements carry `$1` placeholders. Redis logs no key or value; ClickHouse logs to files inside its container, so its query texts never leave.
+- **Headers.** HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` and the CSP from [frontend.md](../frontend.md) on the dashboard; `Access-Control-Allow-Origin: *` on ingest only; `Server` and `Via` removed.
+- **HTTP/3 off**, so the firewall stays at TCP 80 and 443. QUIC adds nothing measurable for one small request per page view.
+- **The web app's files.** `/opt/mieru/web` is mounted read-only at `/srv/web`. `/assets/*` comes from the shared `assets/` folder, everything else from `current/`, with `index.html` for any path that isn't a file. A `.gz` copy is sent when the client accepts gzip, with `Vary: Accept-Encoding`. The cache headers are in [frontend.md](../frontend.md); an asset gets its year-long `immutable` only when the file exists, so a 404 is never cached.
 
-**Network and access**
+## Network and access
 
-- Databases sit on the `internal` Compose network and have no published ports.
-- The provider's firewall, outside the server, allows only 22, 80 and 443. This matters because Docker writes its own packet-filter rules and bypasses a host firewall such as `ufw` for published ports.
+- The databases sit on the `internal` network and publish no ports.
+- The provider's firewall allows only TCP 22, 80 and 443. It must be outside the server: Docker's own packet-filter rules bypass a host firewall such as `ufw` for published ports.
 - SSH with keys only; no root login, no passwords.
-- Cloudflare hosts DNS in DNS-only mode ([decision 21](decisions.md)).
-- DNS has A records only, no AAAA ([decision 30](decisions.md)).
-- Server layout: one `deploy` user with an SSH key, the `docker` group and passwordless sudo ([decision 32](decisions.md)). The repository is checked out at `/srv/mieru`, and the stack's variables live in `/srv/mieru/.env`, mode 600 ([decision 33](decisions.md)). `ops/bootstrap.sh` prepares a fresh server; `ops/README.md` is the runbook.
-- **ClickHouse users.** `mieru` writes: the writer, the migrations and the seed tool. The api reads as `mieru_reader`, a read-only user with query limits, defined in `ops/clickhouse/users.xml` and mounted into `users.d/` ([decision 65](decisions.md)). Each password is in the server's `.env`: `CLICKHOUSE_PASSWORD` and `CLICKHOUSE_READER_PASSWORD`.
-- Secrets live in an `.env` file on the server, readable only by the deploy user, never in the repository. CI holds one SSH deploy key, in the GitHub `production` environment, which only `main` can use. It needs no registry token on the server: the image on GHCR is public, and CI pushes it with the job's own `GITHUB_TOKEN`.
+- **DNS** is on Cloudflare, DNS-only. Proxied mode would show a third party every visitor's IP and can interfere with load tests. The cost: the server's address is public, and there is no CDN.
+- **A records only, no AAAA.** Through Docker's userland proxy every IPv6 visitor reaches Caddy as the bridge gateway, so the daily hash would merge them all into one visitor. IPv6-only clients rely on their network's NAT64.
+- **One `deploy` user**: SSH key, `docker` group, passwordless sudo. A Docker-only second user adds no boundary, since the `docker` group already equals root; the CI key is limited by a forced command instead.
+- **The code** is a git checkout at `/srv/mieru`, detached at the deployed commit, so config and image always come from one commit. The repository is public, so the server needs no access token.
+- **ClickHouse users.** `mieru` writes (writer, migrations, seed tool). The api reads as `mieru_reader`, read-only with query limits, from `ops/clickhouse/users.xml` mounted into `users.d/`. Passwords: `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_READER_PASSWORD`.
 
-**Deploy pipeline**
+## Secrets
+
+- **The store** is Infisical's EU cloud, free tier, environment `prod`, one project per trust boundary: `mieru-prod` (folders `/server`, `/deploy`, `/restore`) and `mieru-grafana` (Terraform's values, see [observability.md](observability.md)). Nobody types a value: `ops/secrets.sh` fills and reads the store from the Mac ([ops/docs/secrets.md](../../ops/docs/secrets.md)).
+- **On the server**: `/srv/mieru/.env` (mode 600) and `secrets/grafana-cloud-token`, readable only by `deploy`. Each CI deploy rewrites both from `/server`.
+- **CI holds no secret.** Each job reads the store by OIDC as a machine identity that views one project, its subject an exact GitHub environment or event. The deploy job's is the `production` environment, which only `main` can use. The images on GHCR are public, so the server needs no registry token.
+
+A project per trust boundary because roles per folder may need a paid plan, and what a pull request's plan may read must stay apart from what the server runs on. The costs: deploys depend on Infisical being up and its free tier (5 identities: the developer and 3 machines), and the developer's Infisical login holds every secret.
+
+## Deploy pipeline
 
 ```mermaid
-flowchart LR
-    P["push to main"] --> CI["GitHub Actions<br/>ruff, mypy, pytest,<br/>vitest, script size check"]
-    CI --> IMG["build images,<br/>push to registry"]
-    IMG --> SSH["SSH to the server,<br/>pull images"]
-    SSH --> MIG["run migrations<br/>Alembic + ClickHouse"]
-    MIG --> ROLL["restart app containers<br/>one at a time,<br/>wait for healthy"]
+flowchart TD
+    P["push to main"] --> CI["tests, build and push images"]
+    CI --> SSH["secrets from Infisical, SSH to the server"]
+    SSH --> INF["write .env, bring up the infra, migrate"]
+    INF --> ROLL["restart apps one at a time, install web files"]
 ```
 
-- **Who triggers it.** CI's `deploy` job runs after `publish` on every push to `main`. It calls `.github/workflows/deploy.yml`, which can also be run by hand with any commit on `main` ([decision 35](decisions.md)). CI on `main` runs one at a time, so deploys happen in merge order.
-- **What the CI key can do.** It connects as `deploy`, and its line in `authorized_keys` forces `ops/deploy.sh` with `restrict`. The client's text is only the commit sha, and the script refuses anything but a full sha on `main` ([decision 34](decisions.md)).
-- **`ops/deploy.sh`.** Stage 1 takes a lock, checks the commit, pulls its image and detaches the checkout at it; a failure there changes nothing. Then it `exec`s the target commit's own copy for stage 2, so a commit that changes the deploy steps is deployed by those steps. Stage 2 runs the migrations, sets `MIERU_TAG` in `.env`, restarts the app containers one at a time, installs the web app's files, reloads Caddy's config, and removes the local images of every other commit. For a commit that has `apps/web/Dockerfile` (T28 on), stage 1 also checks that `/opt/mieru/web` is writable and pulls `mieru-web:<sha>`, and stage 2 does both again before migrating, since stage 1 may be the older copy of a pre-T28 checkout. An older commit skips both, so a rollback past T28 still works.
-- **Restart order:** `writer`, `worker`, `ingest-1`, `ingest-2`, `api`. The stream's reader is new before any new ingest writes to it ([decision 46](decisions.md)). `writer` and `worker` have no port and no healthcheck, so the script counts one as ready when its new container has logged `startup_complete`, within 30 seconds.
-- **No lost events during a deploy.** The script restarts `ingest-1`, waits until its `/health/ready` answers, waits 10 more seconds (longer than Caddy's `fail_duration` plus one health check interval, so Caddy routes to it again), then restarts `ingest-2`. While one replica is down, Caddy's health checks take it out of the rotation and any request that fails to connect is retried on the other. `api` has one replica, so the dashboard is unavailable for a few seconds while it restarts. The deploy drill (`ops/drills/deploy-under-traffic.sh`, T15, [decision 56](decisions.md)) measures this. It sends page views through `in.<domain>` while `deploy.sh` runs, then checks that each one got `202` and is stored exactly once. On the server, a redeploy under 20 events a second sent 904 events, 745 of them during the 42 s deploy, and every one got `202` and is stored exactly once. A request in flight on a stopping replica isn't covered by the retries: Caddy retries a `POST` only when the connection failed. One run at about 20 events a second can miss that race (`ops/README.md` section 15).
-- **Clean shutdown.** On SIGTERM `ingest` finishes in-flight requests and `writer` finishes and acknowledges its current batch. The writer's `stop_grace_period` is 45 seconds, longer than one insert can take (the ClickHouse client's 30-second timeout). The worker's is 15 seconds, longer than one rotation's 10-second timeout. A SIGKILL after that loses nothing: the writer's batch stays pending and is stored once on the next start, and a rotation cut short only rolls back.
-- **Failed migration** stops the deploy before any container restarts. Schema changes follow expand, migrate, contract so old and new code can overlap. One failure is let through: when the database is at a revision the image doesn't know (`Can't locate revision`, a rollback past a migration), the script logs `Postgres is ahead of this image (a rollback): migrations skipped` and goes on, since the older code runs on the expanded schema ([decision 57](decisions.md)). That holds for rollbacks to T16 or later; an older `deploy.sh` still stops there.
-- **A failed deploy stops** where it failed and doesn't roll back by itself: the services it hadn't reached keep the old version ([decision 36](decisions.md)).
-- **Rollback** is a deploy of an earlier commit on `main`, with the same script: the checkout, the config and the images (tagged with the commit) go back together.
-- **Old images.** Every image is tagged with its commit's full sha, so a tag names exactly the code it holds. Each deploy pulls a new tag of `mieru-app` and `mieru-web`, and its last step removes every other local tag of the two, then the layers no tag names. A rollback pulls its image from GHCR again, so no old tag is kept for it. A removal that fails only warns: the deploy is done by then ([decision 79](decisions.md)).
-- **The web install** runs after `api`, so the new release's `index.html` goes live only once the api it calls runs the same commit. The one-off container has no network, a read-only root and `deploy`'s uid. It adds the new hashed assets without overwriting any, copies the rest into `releases/<sha>/`, renames a new `current` link over the old one, and prunes assets and releases older than 30 days, except the ones it just shipped and the release `current` names ([decision 74](decisions.md)).
-- **Database containers and Caddy are not restarted** by an app deploy. A change to their service in `compose.prod.yaml` is applied by hand (`ops/README.md`).
+How to run, watch and roll back a deploy: [ops/docs/deploy.md](../../ops/docs/deploy.md).
 
-**Backups and restore**
+- **Trigger.** CI's `deploy` job runs after `publish` and `ops` on every push to `main`, through the reusable workflow `deploy.yml`, which also runs by hand for any commit on `main`. CI on `main` runs one at a time, so deploys follow merge order.
+- **The CI key.** Its `authorized_keys` line forces `ops/deploy.sh` with `restrict`. It sends only the commit sha, and the script refuses anything but a full sha on `main`. Its stdin carries the store's `/server` folder as `NAME='value'` lines. A stolen key can redeploy a commit already on `main` and write `.env` within `server-env.sh`'s names and charsets, nothing else. Sending the values with the deploy means a changed value arrives with the next deploy, and the server holds no Infisical credential.
 
-| What | How | Kept | Off the server |
-|---|---|---|---|
-| Postgres | `pg_dump -Fc` every night at 02:30 UTC to Cloudflare R2 | 30 days | Yes |
-| ClickHouse | `BACKUP DATABASE` every Sunday at 03:00 UTC to R2 | 28 days | Yes |
-| Server setup | Bootstrap script and Compose file in the repo | git history | Yes |
-| Whole disk | None: the provider's backups are off ([decision 77](decisions.md)) | | |
+**`ops/deploy.sh`**, in order:
 
-Losing the server loses at most a day of accounts and a week of analytics. Redis isn't backed up: its stream only holds events on their way to ClickHouse. R2's free tier covers 10 GB.
+1. **Stage 1** takes a lock, checks the commit, pulls both images, checks that `/opt/mieru/web` is writable and detaches the checkout at the commit. A failure here changes nothing. It then `exec`s the commit's own copy of the script, so a commit that changes the deploy steps is deployed by those steps.
+2. **Write `.env`.** Under the forced command, stdin goes to `ops/server-env.sh`, which writes `.env` and the token file or refuses the whole stream (a missing, unknown or unsafe name; a changed `POSTGRES_PASSWORD` or `BACKUP_PASSPHRASE`). An empty or refused stream stops the deploy before any migration or restart. A deploy by hand keeps `.env`.
+3. **Bring the infra to the commit.** Start `postgres` and `redis` if missing, and warn if their definition changed. Run `up -d --no-deps --wait` for `clickhouse`, `alloy` and `caddy`, so Compose recreates exactly the ones that changed. Install the backup units that differ from the installed ones. So a fresh server, after `ops/bootstrap.sh`, comes up from one deploy.
+4. **Migrate** Postgres, then ClickHouse, in one-off containers of the new image.
+5. **Restart** the apps one at a time, **install** the web files, reload Caddy's config, and **remove** every other commit's images.
 
-- **How a backup runs.** Two systemd timers, installed by `ops/bootstrap.sh`, start `mieru-backup@postgres` and `mieru-backup@clickhouse`. Each runs `ops/backup/backup.sh <kind>` as `deploy` in `/srv/mieru`, with the server's `.env` as its environment, and logs to journald. `Persistent=true` starts a run missed while the server was off at the next boot. Everything runs in containers: `pg_dump` in `postgres`, `clickhouse-client` in `clickhouse`, and rclone from its official image, pinned to a version, with `docker run --rm`.
-- **Encrypted before it leaves.** rclone's `crypt` layer over the R2 remote encrypts each file's content with `BACKUP_PASSPHRASE`. File and folder names stay clear, so the backups can be listed by stamp. The R2 keys and the passphrase enter rclone's container as `-e NAME` with no value, and the passphrase is turned into rclone's obscured form inside it from stdin, so no secret reaches an argv, a file or the log. The R2 token is scoped to the one bucket, hence `no_check_bucket`.
-- **Layout in the bucket.** `<stamp>` is the run's UTC time, `YYYYMMDDTHHMMSSZ`: `postgres/<stamp>.dump`, `clickhouse/<stamp>/` (the files of the backup), and a manifest `<kind>/<stamp>.counts` for each, with one `<table>\t<rows>` line per table, sorted by table.
-- **Postgres.** The dump streams from `pg_dump` into `rclone rcat` with no file on the server. It is then read back from R2, and `pg_restore --data-only` counts its COPY rows per table for the manifest.
-- **ClickHouse.** `BACKUP DATABASE mieru TO Disk('backups', 'clickhouse/<stamp>/')` writes to the local disk `backups` (`ops/clickhouse/backups.xml`), the volume `clickhouse-backups` at `/backups`. It is a full copy on the server's disk before the upload, so the backup needs free space about the size of the database. A temporary read-only database over the backup (`ENGINE = Backup`) gives the counts of the MergeTree tables; a materialized view has no rows of its own. A merging engine (`sessions` is an `AggregatingMergeTree`) is counted with `FINAL`, so the count doesn't depend on when the background merges ran. Then rclone uploads the folder from the volume, mounted read-only, and the local copy is deleted.
-- **Complete or not at all.** The manifest is written last, so a backup without one is incomplete. A failed step exits 1, removes the run's partial objects (and the local copy) and prunes nothing. The last line of a success is `backup: <kind> <stamp> uploaded: <n> tables, <rows> rows, <bytes> bytes; pruned <k>`.
-- **The last-success metric.** When `BACKUP_METRICS_DIR` is set (the unit sets `/var/lib/mieru/metrics`, which `ops/bootstrap.sh` creates, owner `deploy`), a complete upload writes `backup_<kind>.prom` there: `mieru_backup_last_success_timestamp_seconds{kind="<kind>"} <unix seconds>`. It goes to a temp file in the same folder, whose name doesn't end in `.prom`, then `mv` replaces the old file, so Alloy's textfile collector never reads half of one. A failed run leaves the file as it was, so its age is the time since the last good backup, and an alert watches it (T25). Without the variable nothing is written.
-- **Retention.** After a successful upload, the backups of that kind whose stamp is older than the retention are deleted, whole, with or without a manifest. The stamp in the name decides, not the objects' times, so the newest backup always survives.
-- **Restore.** `ops/backup/restore.sh` takes a stamp of each kind, or `latest`: the newest stamp that has a manifest, so an incomplete backup is never chosen. It reads both manifests first, which proves the stamps are complete and the passphrase decrypts them. It writes only into empty databases: when Postgres has a table or ClickHouse's `mieru` has one, it refuses, exits 1 and changes nothing. The empty `mieru` database the ClickHouse image creates stays: `RESTORE DATABASE` accepts a database that exists and creates the tables in it. Then the ClickHouse backup is downloaded into `/backups`, so a broken remote or a wrong passphrase fails before any database is written. The dump streams from R2 into `pg_restore --no-owner --exit-on-error --single-transaction`, so a failure leaves Postgres empty. `RESTORE DATABASE mieru FROM Disk('backups', 'clickhouse/<stamp>/')` attaches the backup's parts, so a materialized view doesn't fill its table a second time. The download is then deleted. The last line is the `restore-check.sh` command for the two stamps.
-- **The restore check.** `ops/backup/restore-check.sh --postgres <stamp> --clickhouse <stamp>` prints each backup's age, then a line per manifest line: the table, the rows the manifest expects, the rows the database holds, and `ok` or `MISMATCH`. ClickHouse is counted as the backup counted it (MergeTree tables, `FINAL` for a merging engine). Its last line is `PASS: <n> tables match` (exit 0) or `FAIL: <kind>/<table>, ...` (exit 1); exit 2 when it couldn't run.
-- **The test.** `ops/backup/backup.test.sh` runs `postgres` and `clickhouse` from `compose.prod.yaml` in a Compose project of its own, with a local folder (`BACKUP_REMOTE`) in R2's place under the same crypt layer. It checks the uploads, the counts, the encryption, the retention, a failed upload and the last-success metric; then, on fresh volumes, the restore of the latest backups, the restore check, the refusal on databases that have tables, a deleted row and a wrong passphrase. CI runs it in the job `backup`.
+- **Config folders.** Compose can't see a change inside a bind-mounted folder (a single-file mount keeps the old inode after a checkout, and Alloy reads its config only at start). So the deploy writes the git tree hashes of `ops/clickhouse` and `ops/alloy` into `.env` (`MIERU_CLICKHOUSE_CONFIG`, `MIERU_ALLOY_CONFIG`), and `compose.prod.yaml` puts them in a `mieru.config` label: a folder change becomes a definition change. A forced recreate at every deploy would restart ClickHouse and Caddy for nothing. Costs: a change to `ops/clickhouse/` restarts ClickHouse for seconds (the stream holds the events), and a crash-looping `alloy` stops the deploy before the migrations.
+- **`postgres` and `redis` are never recreated by a deploy.** A recreate drops every connection, and a new definition (a major version, a volume) can need steps of its own. The deploy only warns; the change is applied by hand.
+- **Restart order: `writer`, `worker`, `ingest-1`, `ingest-2`, `api`.** Consumers before producers: when the stream entry's format changes, the new writer reads both formats before any new ingest writes the new one, where an old writer would drop the new entries as invalid. `writer` and `worker` have no healthcheck, so each counts as ready once its new container logs `startup_complete` within 30 seconds (a crash right after it goes unseen).
+- **No lost events.** After restarting `ingest-1`, the script waits for its `/health/ready`, then 10 more seconds (longer than Caddy's `fail_duration` plus one check interval), then restarts `ingest-2`. Meanwhile Caddy routes around the down replica and retries failed connections on the other. A `POST` in flight on a stopping replica is the known gap: Caddy retries a `POST` only when the connection failed. `api` has one replica, so the dashboard's API is down for a few seconds.
+- **The deploy drill**, `ops/drills/deploy-under-traffic.sh`, proves it from the Mac: one `curl` per page view through `in.<domain>` during a real deploy, each with a unique path in its own site, then a check that each got `202` and is stored exactly once. On the server, 904 events (745 during the 42-second deploy) were all stored once. One client at 20 events a second can miss a rare race.
+- **Clean shutdown.** On SIGTERM, ingest finishes its requests and the writer finishes and acknowledges its batch. `stop_grace_period` is 45 seconds for the writer (one insert times out at 30) and 15 for the worker (one rotation times out at 10). A SIGKILL after that loses nothing: the batch stays pending and is stored once on the next start, and a cut-short rotation rolls back.
+- **Migrations are expand-only** (expand, migrate, contract), so old and new code run on the same schema. A failed migration stops the deploy before any restart, with one exception: when Postgres is at a revision the image doesn't know (`Can't locate revision`, a rollback past a migration), the deploy logs `Postgres is ahead of this image (a rollback): migrations skipped` and goes on. Nothing runs `alembic downgrade`, which could drop data written since. A migration that isn't expand-only would break the older code with no warning.
+- **A failed deploy stops** where it failed; what it hadn't reached keeps the old version. No automatic rollback: stopping keeps the evidence, and a second deploy can fail the same way (a database down).
+- **Rollback** is a deploy of an earlier commit on `main`: checkout, config and images go back together.
+- **Images** are tagged with the commit's full sha. Each deploy removes every other local tag of `mieru-app` and `mieru-web`, so the 40 GB disk doesn't fill; a rollback pulls its image from GHCR again.
 
-Before launch, one restore drill: last night's backups restored on the Mac into empty volumes of the Compose project `mieru-restore`, and every table's row count checked against its manifest. Target: under an hour. Recovery on a new server (bootstrap script, restore, switch DNS) is written in the runbook but not run ([decision 78](decisions.md)).
+## The web install
 
-**Keeping the server healthy:** automatic security updates; container logs capped by Docker's `local` driver at 5 files of 10 MB per container (`/etc/docker/daemon.json`, `ops/bootstrap.sh`); a memory limit per container; 2 GB of swap for a rare peak; the images of old commits pruned at each deploy; containers set to start on boot; an email when the root disk passes 70%, host memory runs low or a container nears its limit ([observability.md](observability.md)).
+`/opt/mieru/web` is a host folder owned by `deploy`, created by `ops/bootstrap.sh`, not a named volume, so it stays readable with plain `ls` and `readlink current` and belongs to `deploy` rather than root.
 
-**Local development:** the same Compose file with a dev override. Postgres, Redis and ClickHouse run in Docker; the Python services and the web app run natively with reload. Since T18, CI starts ClickHouse from the same `compose.yaml`: a GitHub service container starts before the checkout, so it can't mount `users.xml`.
+The install runs after `api` restarts, so the new `index.html` goes live only once the api it calls runs the same commit. A one-off `mieru-web` container (no network, read-only root, `deploy`'s uid) adds the new hashed assets without overwriting any, copies the rest into `releases/<sha>/`, and renames a new `current` link over the old one.
 
-**What this gives up compared with a platform like Railway:** a preview environment per pull request, managed TLS and deploys, and any protection against the server itself failing.
+Pruning goes by age: assets and releases older than 30 days are deleted, except what this install ships (it touches every asset it ships) and the release `current` names. No asset lists to store, and 30 days covers any open tab and a rollback to a recent release. A release unused for longer loses its old chunks, and the app reloads once on `vite:preloadError`.
 
-**MVP stack:** Caddy (which also serves the web app's files and renews its own certificates), two ingest replicas, api, writer, worker, Postgres, Redis and ClickHouse, and since T25 Alloy for the monitoring. That is 10 containers on 4 GB. Before adding a container, set a memory limit for it and measure it. Since T11 all of them run in `compose.prod.yaml`. The limits are ceilings, not reservations, so their sum (about 4.5 GiB) may pass the RAM: on 2026-12-12 the whole stack used about 1.1 GiB, ClickHouse 167 MiB of it. ClickHouse is capped at 2 GiB by `low-memory.xml` inside a 2304 MB limit; Postgres and Redis have 256 MB (Redis's `maxmemory` is 192 MB); the apps keep their first estimates, and `api` and `ingest-1` already run near theirs, which T25 measures under load ([decision 79](decisions.md)). Alloy has 320 MB: it used about 80 MiB in the Mac rehearsal, and its send queue is capped at 100 requests, so a Grafana Cloud outage makes it wait rather than grow.
+## Backups and restore
 
-**The image.** One `mieru-app` image runs every app container. Its Dockerfile has three stages ([decision 45](decisions.md)):
-- `tracker` (Node 24): installs the tracker's locked dev dependencies and runs `build.mjs`, so a script over the 1 KB budget fails the image build;
-- `build`: installs the Python dependencies, then the `mieru` package with the built `p.js` inside it;
-- the runtime stage: copies the virtualenv and the migration files, and runs as a non-root user. Node never reaches it.
+| What | How | Kept |
+|---|---|---|
+| Postgres | `pg_dump -Fc` every night at 02:30 UTC to Cloudflare R2 | 30 days |
+| ClickHouse | `BACKUP DATABASE` every Sunday at 03:00 UTC to R2 | 28 days |
+| Server setup | `ops/bootstrap.sh` and the Compose file, in the repo | git history |
+| Redis | not backed up: its stream only holds events on their way to ClickHouse | |
+| Whole disk | none: the provider's backups are off | |
 
-CI's smoke steps check that the image imports the apps and holds the script within budget.
+Losing the server loses at most a day of accounts and a week of analytics. R2's free tier covers 10 GB. The provider's disk backups stay off: they sit with the same provider, catch databases mid-write, and cost 20% of the server for what the dumps already cover. How to check backups and run a restore: [ops/docs/backups.md](../../ops/docs/backups.md).
 
-**The web image.** `mieru-web` (`apps/web/Dockerfile`) has two stages:
-- `build` (Node 24): installs the web app's locked dependencies, runs `vite build` and writes the `.gz` copies (`pnpm build:dist`). CI's web job checks the types, so `tsc` doesn't run here;
-- the final stage, `busybox`: `dist/` at `/web`, without the build manifest, and `apps/web/deploy/install.sh` as the entrypoint `install-web <release id>`. It runs as uid 65534 unless `--user` says otherwise. About 5 MB.
+- **How a backup runs.** Two systemd timers start `mieru-backup@postgres` and `mieru-backup@clickhouse`, which run `ops/backup/backup.sh <kind>` as `deploy` with `.env` as the environment, logging to journald. `Persistent=true` runs a missed backup at the next boot. The tools run in containers: `pg_dump` in `postgres`, `clickhouse-client` in `clickhouse`, rclone from its pinned official image.
+- **Encrypted before it leaves.** rclone's `crypt` layer encrypts each file's content with `BACKUP_PASSPHRASE`; names stay clear, so backups list by stamp. Secrets enter rclone's container as `-e NAME` and the passphrase is obscured inside it from stdin, so none reaches an argv, a file or a log. The R2 token is scoped to the one bucket. rclone and not restic or borg: it streams a dump with no temporary file and keeps names listable, with no repository format to restore through. R2's server-side encryption alone would leave the data readable to anyone with the token. **Losing `BACKUP_PASSPHRASE` loses every backup**, so it lives in a password manager too.
+- **Layout.** `postgres/<stamp>.dump`, `clickhouse/<stamp>/`, and per backup a manifest `<kind>/<stamp>.counts` with every table's row count; `<stamp>` is the run's UTC time, `YYYYMMDDTHHMMSSZ`.
+- **Postgres** streams from `pg_dump` into `rclone rcat` with no file on the server. **ClickHouse** backs up to the local disk `backups` (the `clickhouse-backups` volume) before the upload, so it needs free space about the size of the database. Its counts cover the MergeTree tables, with `FINAL` for a merging engine such as `sessions`, so merges don't change them.
+- **Complete or not at all.** The manifest is written last, so a backup without one is incomplete. A failed step removes the run's partial objects and prunes nothing.
+- **Last success.** A complete upload writes `/var/lib/mieru/metrics/backup_<kind>.prom` (`mieru_backup_last_success_timestamp_seconds{kind="<kind>"}`) by an atomic `mv`, for Alloy's textfile collector. A failed run leaves it, so its age is the time since the last good backup, and an alert watches it ([observability.md](observability.md)).
+- **Retention.** After a successful upload, backups of that kind whose stamp is older than the retention are deleted whole. The stamp decides, not the objects' times, so the newest backup always survives.
+- **Restore.** `ops/backup/restore.sh` takes a stamp per kind, or the newest with a manifest. It reads both manifests first (proving the stamps complete and the passphrase right) and writes only into empty databases. The dump goes through `pg_restore --single-transaction`, so a failure leaves Postgres empty. `RESTORE DATABASE` attaches the backup's parts, so a materialized view doesn't fill its table twice. `ops/backup/restore-check.sh` then compares every table with its manifest. CI tests both scripts with `ops/backup/backup.test.sh`, a local folder in R2's place.
 
-CI builds it in the `image` job and runs `apps/web/deploy/install.test.sh` against a temporary folder; `publish` pushes it next to `mieru-app`, with the same tags.
+**The restore drill** runs on the Mac, into empty volumes of the Compose project `mieru-restore`, in under an hour. It proves what can fail silently: that the backups decrypt, restore and hold every row. Recovery onto a new server is written in ops/docs/backups.md but not rehearsed; the bootstrap and the deploy are exercised anyway, so the DNS switch is the untested part.
+
+## Keeping the server healthy
+
+- Automatic security updates.
+- Container logs capped by Docker's `local` driver at 5 files of 10 MB each (`/etc/docker/daemon.json`, from `ops/bootstrap.sh`).
+- A memory limit per container; 2 GB of swap, swappiness 10.
+- Old commits' images removed at each deploy; containers start on boot.
+- An email when the root disk passes 70%, host memory runs low or a container nears its limit ([observability.md](observability.md)).
+
+## Local development and CI
+
+`compose.yaml` runs Postgres, Redis and ClickHouse in Docker; the Python services and the web app run natively with reload. CI starts ClickHouse from the same `compose.yaml`, not as a GitHub service container, which starts before the checkout and so can't mount `users.xml`.
+
+## The images
+
+### The app image
+
+One `mieru-app` image runs every app container. A Node 24 stage builds the tracker, so a script over the 1 KB budget fails the image build; a `build` stage installs the `mieru` package with `p.js` inside; the runtime stage holds the virtualenv and the migrations, runs as a non-root user, and has no Node. So one commit gives one image with everything it serves, and a local `docker build` matches CI's. CI's smoke steps check that the image imports the apps and holds the script within budget.
+
+### The web image
+
+`mieru-web` (`apps/web/Dockerfile`, about 5 MB). A Node 24 stage runs `vite build` and writes the `.gz` copies (`pnpm build:dist`); CI's web job checks the types, so no `tsc` here. The final `busybox` stage holds `dist/` at `/web`, without the build manifest, and `apps/web/deploy/install.sh` as the entrypoint `install-web <release id>`, running as uid 65534 unless `--user` says otherwise. CI builds it in the `image` job, tests the install with `apps/web/deploy/install.test.sh`, and `publish` pushes it beside `mieru-app` with the same tags.

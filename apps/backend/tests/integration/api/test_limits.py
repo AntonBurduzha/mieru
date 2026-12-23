@@ -8,7 +8,6 @@ Every address is from 203.0.113.0/24 (RFC 5737), as Caddy would set it in X-Real
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
-from hashlib import sha256
 
 import httpx
 import pytest
@@ -29,6 +28,7 @@ from tests.integration.api.conftest import (
 )
 
 from mieru.core.config import Settings
+from mieru.core.security import short_hash
 
 pytestmark = pytest.mark.integration
 
@@ -37,11 +37,6 @@ IP_A = "203.0.113.1"
 IP_B = "203.0.113.2"
 WRONG_PASSWORD = "wrong-password-but-long"  # noqa: S105 (a test password)
 NEW_PASSWORD = "violet-harbour-lantern-42"  # noqa: S105 (a test password)
-
-
-def short_hash(value: str) -> str:
-  """sha256(value)[:16], the limiter's key part for an IP or an email."""
-  return sha256(value.encode()).hexdigest()[:16]
 
 
 async def login(client: httpx.AsyncClient, email: str, password: str, ip: str) -> httpx.Response:

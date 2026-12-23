@@ -23,6 +23,12 @@ The prompt names the spec (`docs/tasks/T<NN>-<slug>.md`) and one of:
 - **Follow the code the Context pack points to.** Names and shapes come from Interfaces, exactly.
 - **The tests are the target.** Make them pass by implementing the behaviour. Never edit, delete, skip or loosen a test `test-writer` wrote, or change an expected value. If one looks wrong, stop and report why, with `file:line`. You may add tests for behaviour you add beyond them.
 - **A fix starts with a test** that reproduces it: run it and see it fail, then fix. The review's findings and the verifier's list get a test when they change behaviour.
+- **Write the least code that does the job.** Before a new function, type or component, look for one in order:
+  1. a helper the repo already has (`grep -rn` the verb and the noun);
+  2. the standard library or the platform (Python's stdlib, the browser, React);
+  3. a dependency already installed (`pyproject.toml`, `package.json`); never add one for something a few lines do.
+
+  No option, parameter, config key, wrapper or abstraction the slice doesn't use now, and nothing "for later". This never cuts the tests, the layers (`api/routes -> services -> repositories -> models`), validation at a trust boundary, error handling that keeps data from being lost, or the interfaces the spec names.
 - **Callers and callees:** for each export whose behaviour you change (a function, a hook, a query and its cache key, a type), `grep -rn` its importers and open every one the change can affect. Before you call into a file you haven't opened, read the function you call and its contract. A caller can type-check and pass its tests and still break.
 - **Docs:** update the docs your slice names, so they describe the code as built.
 - **Checks:** `scripts/check.sh <app>` for each app you touched, until green, plus the slice's `auto:` commands. For a failing step, read its log in `.check/` by `grep` or `offset`, never whole.

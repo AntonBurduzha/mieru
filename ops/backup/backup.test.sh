@@ -5,7 +5,10 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+# shellcheck source=ops/testlib.sh
+. ops/testlib.sh
 
+readonly TL_NAME=backup.test.sh TL_TAIL=20
 readonly PROJECT=mieru-backup-test
 readonly ENV_FILE=ops/rehearsal.env
 # compose.prod.yaml's postgres image, already pulled for the fixture: its GNU tools handle
@@ -38,9 +41,6 @@ readonly REMOTE=$WORK/remote
 RCLONE_IMAGE=
 # The crypt suffix of the stored names: empty for rclone's default .bin, or none
 CRYPT_SUFFIX=
-CRIT=
-CHECK=
-CHECKS=0
 RUNS=0
 STATUS=0
 LAST_OUT=
@@ -50,21 +50,10 @@ PRUNED=
 PG_STAMP=
 CH_STAMP=
 
-die() { printf 'backup.test.sh: could not run: %s\n' "$*" >&2; exit 2; }
-start() { CRIT=$1; CHECK=$2; }
-pass() { printf 'ok - criterion %s: %s\n' "$CRIT" "$CHECK"; CHECKS=$((CHECKS + 1)); }
-fail() { printf 'not ok - criterion %s: %s\n    %s\n' "$CRIT" "$CHECK" "$*"; exit 1; }
-
 # The dummy secrets replaced, so a failure's output never shows them
 redact() {
   sed -e "s/$R2_ACCESS_KEY_ID/<access key>/g" -e "s/$R2_SECRET_ACCESS_KEY/<secret>/g" \
     -e "s/$BACKUP_PASSPHRASE/<passphrase>/g"
-}
-
-fail_run() {
-  printf 'not ok - criterion %s: %s\n    %s\n    its output, last 20 lines:\n' "$CRIT" "$CHECK" "$*"
-  tail -n 20 "$LAST_OUT" | redact | sed 's/^/      /'
-  exit 1
 }
 
 compose() { docker compose -p "$PROJECT" -f compose.prod.yaml --env-file "$ENV_FILE" "$@"; }
@@ -827,7 +816,7 @@ main() {
   check_unreachable
   check_size_failure
   check_no_secrets
-  printf 'backup.test.sh: all %d checks passed\n' "$CHECKS"
+  printf 'backup.test.sh: all %d checks passed\n' "$TL_PASSED"
 }
 
 main "$@"

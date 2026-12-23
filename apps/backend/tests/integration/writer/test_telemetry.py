@@ -6,7 +6,6 @@ cumulative, so each test reads a value before the action and compares after it.
 """
 
 import asyncio
-from collections.abc import AsyncIterator
 from contextlib import suppress
 from datetime import UTC, datetime
 
@@ -14,19 +13,19 @@ import pytest
 import time_machine
 from opentelemetry.sdk.metrics.export import HistogramDataPoint
 from opentelemetry.sdk.trace import ReadableSpan
-from pydantic import AnyHttpUrl, Secret
 from redis.asyncio import Redis
 from structlog.testing import capture_logs
 from tests.conftest import TelemetryProbe
 from tests.factories import make_entry
 from tests.integration.conftest import eventually
+from tests.integration.writer.conftest import clickhouse_down, cycle
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings
 from mieru.core.telemetry import HISTOGRAM_BUCKETS
 from mieru.ingest import stream
 from mieru.ingest.stream import STREAM
-from mieru.writer.consumer import ensure_group, run_forever, run_once, watch_stream
+from mieru.writer.consumer import ensure_group, run_forever, watch_stream
 
 pytestmark = pytest.mark.integration
 
@@ -35,23 +34,8 @@ INSERT_DURATION = "mieru.writer.insert.duration"
 INSERT_FAILURES = "mieru.writer.insert.failures"
 STREAM_LENGTH = "mieru.stream.length"
 STREAM_AGE = "mieru.stream.oldest_age"
-# Nothing listens on port 1, so every connection is refused at once
-CLICKHOUSE_DOWN = "http://mieru:mieru@127.0.0.1:1/mieru_test"
 NOW = datetime(2026, 11, 2, 12, 0, 0, tzinfo=UTC)
 NOW_MS = int(NOW.timestamp() * 1000)
-
-
-@pytest.fixture
-async def clickhouse(settings: Settings) -> AsyncIterator[ClickHouse]:
-  """The writer's lazy client for mieru_test"""
-  client = ClickHouse(settings)
-  yield client
-  await client.close()
-
-
-async def cycle(redis_db: Redis, clickhouse: ClickHouse) -> int:
-  """One writer cycle with fast settings, and no stop request"""
-  return await run_once(redis_db, clickhouse, batch_max=100, flush_ms=100, stop=asyncio.Event())
 
 
 def histogram_sum(telemetry: TelemetryProbe, name: str) -> float:
@@ -114,9 +98,7 @@ async def test_batch_metrics_and_span(
 async def test_insert_failure_counted(
   telemetry: TelemetryProbe, redis_db: Redis, settings: Settings, site_id: int
 ) -> None:
-  down = ClickHouse(
-    settings.model_copy(update={"clickhouse_url": Secret(AnyHttpUrl(CLICKHOUSE_DOWN))})
-  )
+  down = clickhouse_down(settings)
   await ensure_group(redis_db)
   for _ in range(2):
     await stream.append(redis_db, make_entry(site_id))

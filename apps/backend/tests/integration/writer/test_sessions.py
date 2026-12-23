@@ -4,21 +4,16 @@ Each entry's ts is set by the test: the writer measures gaps on event time, so n
 needs freezing.
 """
 
-from collections.abc import AsyncIterator
-
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
 from clickhouse_connect.driver.exceptions import OperationalError
-from pydantic import AnyHttpUrl, Secret
 from redis.asyncio import Redis
 from structlog.testing import capture_logs
 from tests.factories import make_entry
-from tests.integration.writer.test_consumer import CLICKHOUSE_DOWN, cycle, pending
+from tests.integration.writer.conftest import T, append, clickhouse_down, cycle, pending
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings
-from mieru.ingest import stream
-from mieru.ingest.stream import StreamEntry
 from mieru.writer.consumer import ensure_group
 from mieru.writer.sessions import (
   SESSION_GAP_MS,
@@ -31,23 +26,9 @@ from mieru.writer.sessions import (
 pytestmark = pytest.mark.integration
 
 MINUTE_MS = 60_000
-T = 1_795_262_400_000  # 2026-11-21 12:00:00 UTC, in milliseconds since the epoch
 MIDNIGHT = 1_795_305_600_000  # 2026-11-22 00:00:00 UTC
 GOOGLE = "https://www.google.com/"
 YESTERDAYS_VID, TODAYS_VID = 601, 602  # one visitor's ids under the two salts
-
-
-@pytest.fixture
-async def clickhouse(settings: Settings) -> AsyncIterator[ClickHouse]:
-  """The writer's lazy client for mieru_test"""
-  client = ClickHouse(settings)
-  yield client
-  await client.close()
-
-
-async def append(redis_db: Redis, entries: list[StreamEntry]) -> list[str]:
-  """Add the entries in order and return their stream ids"""
-  return [await stream.append(redis_db, entry) for entry in entries]
 
 
 async def stored_sessions(ch: AsyncClient, site_id: int) -> list[tuple[int, int, int, str]]:
@@ -143,13 +124,13 @@ async def test_the_record_holds_the_session_and_outlives_the_gap(
     utm_source="",
     utm_medium="",
     utm_campaign="",
-    cc="DE",
+    country="DE",
     device="desktop",
     browser="Firefox",
     os="Linux",
   )
   ttl = await redis_db.ttl(session_key(site_id, 501))
-  # Longer than the gap: a writer behind its stream still finds the record (decision 55)
+  # Longer than the gap: a writer behind its stream still finds the record
   assert SESSION_GAP_MS // 1000 < ttl <= SESSION_TTL_S
 
 
@@ -212,9 +193,7 @@ async def test_midnight_within_one_batch_the_session_moves_to_todays_id(
 async def test_a_failed_insert_writes_no_records_and_the_retry_stores_the_sessions(
   redis_db: Redis, ch: AsyncClient, clickhouse: ClickHouse, settings: Settings, site_id: int
 ) -> None:
-  down = ClickHouse(
-    settings.model_copy(update={"clickhouse_url": Secret(AnyHttpUrl(CLICKHOUSE_DOWN))})
-  )
+  down = clickhouse_down(settings)
   await ensure_group(redis_db)
   ids = await append(
     redis_db,

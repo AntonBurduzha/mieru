@@ -6,13 +6,14 @@ Monorepo: `apps/backend` (Python 3.13, uv, FastAPI, package `mieru` under `src/`
 ## Docs: read the one the work needs
 A task's spec lists in its Context pack the doc sections the work needs. Read a long doc by section: `grep -n '^#' <doc>` for the line numbers, then Read with `offset` and `limit`.
 - `docs/product.md`: what Mieru does and for whom; stories with acceptance criteria; MVP scope.
-- `docs/architecture/`: the system design, one file per topic. `README.md` maps them; `decisions.md` indexes the decisions by number, and `decisions/<topic>.md` holds them in full. Read only the files the spec names.
+- `docs/architecture/`: the system design, one file per topic. `README.md` maps them; each holds its topic's decisions as the current design. Read only the files the spec names.
 - `docs/frontend.md`: the design of the React app.
 - `docs/conventions.md`: layout, names, code style, tests, security. It wins when docs disagree.
 - `docs/reference/`: the reference behind the conventions, read when a spec names it: `layout.md` (the repository file by file), `backend-names.md` (modules, names, data shapes), `backend-tests.md` (test databases and fixtures).
-- `docs/roadmap.md`: the "Now" block and the task list. What's built: the `done` tasks and "Done before the replan".
+- `docs/roadmap.md`: the "Now" block, the next tasks, and the built ones with their ids.
 - `docs/workflow.md`: the developer's guide to the workflow. Agents follow the skills in `.claude/skills/` instead.
 - `docs/features.json`: one entry per feature, with the command that proves it.
+- `ops/README.md` and `ops/docs/`: the operator guides (a new server, deploys and rollbacks, backups, monitoring, secrets, sites, troubleshooting).
 
 ## Rules that never bend
 - Layers: `api/routes -> services -> repositories -> models`. Routes never touch SQL.
@@ -23,7 +24,7 @@ A task's spec lists in its Context pack the doc sections the work needs. Read a 
 - Errors: raise `AppError` subclasses. Async everywhere; blocking work goes through `asyncio.to_thread`.
 - Never delete, skip or weaken a test. If a test looks wrong, say so and stop.
 - Never mark a feature in `docs/features.json` as passing without running its check.
-- Public files never link to private ones (`docs/learn/`, `CLAUDE.local.md`, the files conventions section 1 lists).
+- Public files never link to private ones (`docs/learn/`, `CLAUDE.local.md`, the files conventions.md "Repository layout" lists).
 
 ## Working on a task
 A task runs through `/task` in two runs. Run 1 writes the spec in `docs/tasks/T<NN>-<slug>.md`, gets it approved and commits it; then, in a fresh session (`/clear`, `/task <ID>`), it orchestrates the build slice by slice through subagents, proves it on a stand and writes a private debug lab over the code. Run 2, after the developer's test, checks, fixes and makes the task's one commit.
@@ -45,7 +46,7 @@ Every tool result stays in the context until the session ends, so read and print
 ## Commands
 From the repo root:
 - `scripts/check.sh [backend|web|tracker|all] [--full]`: the standard checks of the apps the branch changes (or those named), one line per passing step, and for a failing one its first 40 lines of errors and its full log in `.check/`. `--full` adds the backend's pipeline test, the web build with its size budgets and the web journeys
-- `scripts/diff-check.sh [--spec <spec>] [base]`: the files the branch changes against `main` with their line counts, those outside the spec's allowed files, and in tests every removed test or assertion and every new skip
+- `scripts/diff-check.sh [--spec <spec>] [base]`: the files the branch changes against `main` with their line counts, those outside the spec's allowed files, and in tests every removed test or assertion and every new skip; `bash scripts/diff-check.test.sh` tests it over throwaway git repos
 
 From `apps/backend`:
 - `uv run pytest -m "not integration and not e2e"`: unit tests, no services needed
@@ -60,16 +61,17 @@ From `apps/backend`:
 
 From the repo root:
 - `docker compose up -d`: Postgres, Redis, ClickHouse
-- `docker compose --profile observability up -d lgtm`: Grafana with Prometheus and Loki on `localhost:3001` (admin/admin) and OTLP on :4318, where the rehearsed prod stack's `alloy` sends (`ops/README.md` section 18)
-- `docker run --rm -v "$PWD/ops/alloy:/etc/alloy:ro" grafana/alloy:v1.23.0 validate /etc/alloy/config.alloy`: checks the Alloy config, as CI's `monitoring` job does
+- `docker compose --profile observability up -d lgtm`: Grafana with Prometheus and Loki on `localhost:3001` (admin/admin) and OTLP on :4318, where the rehearsed prod stack's `alloy` sends (`ops/docs/monitoring.md`)
 - `ops/fetch-geoip.sh`: the country database into `apps/backend/data/` (gitignored), for local runs and image builds; without it every country is `ZZ`
+- `ops/secrets.sh <server|deploy|restore|grafana> [-- <cmd>...]`: the command, or a `bash`, with one Infisical folder's secrets in its environment; `ops/secrets.sh check|generate|import-server` checks and fills the store, and `MIERU_HOST=<ip> ops/secrets.sh deploy-key` rotates CI's deploy key (`ops/docs/secrets.md`). Needs `infisical login --domain https://eu.infisical.com` and `gh`
+- The ops scripts' tests, the Alloy config check and `ops/grafana/tf.sh check`: `ops/README.md` "The ops tests"; no server needed
 - `pnpm --dir apps/tracker test`: builds the tracker within its 1 KB budget, then the Playwright tests (once: `pnpm --dir apps/tracker install && pnpm --dir apps/tracker exec playwright install chromium`)
 - `pnpm --dir apps/tracker dev`: the tracker's fixture pages on port 5179, printing each event
 - `pnpm --dir apps/web dev`: the dashboard on port 3000, proxying `/api` to the api on :8000 (once: `pnpm --dir apps/web install`)
-- `pnpm --dir apps/web typecheck`, `lint`, `test`: strict types, ESLint, the Vitest tests (no services needed)
-- `pnpm --dir apps/web build && pnpm --dir apps/web size`: the build, then the gzipped sizes against the budgets of `docs/frontend.md` section 2
+- `pnpm --dir apps/web typecheck`, `lint`, `test`: strict types, oxlint with the oxfmt format check and Steiger, the Vitest tests (no services needed)
+- `pnpm --dir apps/web build && pnpm --dir apps/web size`: the build, then the gzipped sizes against the budgets of `docs/frontend.md` "Quality bar"
 - `pnpm --dir apps/web test:e2e`: the Playwright journeys; starts the api and `vite preview` on :3000 itself, needs `docker compose up -d` (once: `pnpm --dir apps/web exec playwright install chromium`)
-- `pnpm --dir apps/web api:types`: regenerates `src/api/schema.d.ts` from the api's schema (`python -m mieru.tools.openapi`); commit the result
+- `pnpm --dir apps/web api:types`: regenerates `src/shared/api/schema.d.ts` from the api's schema (`python -m mieru.tools.openapi`); commit the result
 - `ops/drills/deploy-under-traffic.sh`: the deploy drill, a deploy under traffic, then sent and stored counts compared; needs `MIERU_HOST` and `MIERU_DOMAIN`, or `--local` for the prod stack rehearsed on the Mac (`README.md`)
 
 ## When compacting

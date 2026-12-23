@@ -1,7 +1,7 @@
 """The stats cache: one Redis string per answer, under a hash of the query that made it.
 
 A range still receiving data is kept 30 s, as the dashboard polls; one that ended long
-enough ago is kept a day, since nothing can change it any more (decision 70).
+enough ago is kept a day, since nothing can change it any more.
 """
 
 import hashlib
@@ -35,12 +35,6 @@ cache_counter = meter.create_counter("mieru.stats.cache", description="Stats ans
 query_duration = meter.create_histogram(
   "mieru.stats.query.duration", unit="s", description="Stats query duration on a miss, by kind"
 )
-
-
-def start_cache_counter() -> None:
-  """Export both results from startup, so the first hit and the first miss are increases."""
-  for result in ("hit", "miss"):
-    cache_counter.add(0, {"result": result})
 
 
 def stats_key(kind: str, site_id: int, parts: Mapping[str, object]) -> str:

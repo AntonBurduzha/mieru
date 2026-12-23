@@ -3,13 +3,12 @@ import { test, expect } from "@playwright/test";
 import {
   DIST_SCRIPT,
   ORIGIN,
+  PAGE,
   calls,
   pageview,
   sent,
   track,
 } from "./helpers.js";
-
-const PAGE = `${ORIGIN}/page.html`;
 
 test("loading the page sends one page view with the URL, the referrer and the domain", async ({
   page,

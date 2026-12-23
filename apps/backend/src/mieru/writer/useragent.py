@@ -1,4 +1,4 @@
-"""Browser, OS and device from a user agent string, by hand-written token rules (decision 52).
+"""Browser, OS and device from a user agent string, by hand-written token rules.
 
 Each list is tried in order and the first rule with a token in the string wins. Tokens
 are case-sensitive, as browsers send them. Most real strings name several browsers

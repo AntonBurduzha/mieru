@@ -1,7 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { ORIGIN, event, pageview, sent, track } from "./helpers.js";
+import { ORIGIN, PAGE, event, pageview, sent, track } from "./helpers.js";
 
-const PAGE = `${ORIGIN}/page.html`;
 const QUEUE = `${ORIGIN}/queue.html`;
 
 test("mieru() with props sends one event with every prop value as a string", async ({

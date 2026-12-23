@@ -1,9 +1,8 @@
 # Mieru: system design
 
 > A privacy-first web analytics SaaS, modelled on Plausible. **FastAPI + Redis Streams + ClickHouse + Postgres + React**, running as one Docker Compose stack on a single VPS behind Caddy.
-> Status: living document. Numbers marked *est.* are estimates, replaced by measurements during the build.
 
-**How to read this:** this file says what is being built: the summary, the requirements and the components. Each part of how it works has its own file (table below), so a task reads only the files its spec names.
+**How to read this:** this file gives the summary, the requirements and the components. Each part of how it works has its own file (table below), so a task reads only the files its spec names. Each file describes the design as it is now, and says why only where a choice might otherwise be undone; the history is in git.
 
 **Scope:** this design describes the full product. Parts marked *(after MVP)* are designed here but built after the MVP. The MVP is the core loop: tracking script, ingest, writer, ClickHouse, dashboard, accounts and sites, deployed. Who it is for and the acceptance criteria are in [product.md](../product.md). The frontend is designed in [frontend.md](../frontend.md). The build order is in [roadmap.md](../roadmap.md).
 
@@ -18,9 +17,8 @@
 | [deployment.md](deployment.md) | The server, containers, Caddy, network, deploy pipeline, backups |
 | [observability.md](observability.md) | Logs, health, metrics and the load test |
 | [security.md](security.md) | What is protected and from whom: assets, actors, threats and their controls |
-| [decisions.md](decisions.md) | Every design decision by number, with what was chosen; the full rows (alternative and reason) are in `decisions/<topic>.md` |
 
-**Keeping it readable:** each file stays under about 250 lines and describes design: what and why. Step-by-step how-to (commands, server setup, config details) goes to `ops/README.md`.
+**Keeping it readable:** each file stays under about 250 lines. Step-by-step how-to (commands, server setup, config details) goes to `ops/docs/`.
 
 ---
 
@@ -41,7 +39,7 @@ flowchart LR
 
 ## Functional requirements
 
-The features by id (tracking T1-T4, ingest I1-I4, dashboard D1-D8, accounts, plans and alerts A1-A6), each with its story and acceptance criteria, are in [product.md](../product.md) section 3. [features.json](../features.json) holds the command that proves each one.
+The features by id (tracking T1-T4, ingest I1-I4, dashboard D1-D8, accounts, plans and alerts A1-A6, operations OPS1-OPS2, security SEC1), each with its story and acceptance criteria, are in [product.md](../product.md). [features.json](../features.json) holds the command that proves each one.
 
 ---
 
@@ -115,4 +113,3 @@ flowchart LR
 - Plausible source code (ingestion pipeline, write buffer, session cache, ClickHouse migrations, tracker): <https://github.com/plausible/analytics>
 - Hetzner price list of 15 June 2026: <https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/>
 - Cloudflare R2 pricing: <https://developers.cloudflare.com/r2/pricing/>
-- Railway pricing, for the comparison in [decision 17](decisions.md): <https://docs.railway.com/pricing/plans>

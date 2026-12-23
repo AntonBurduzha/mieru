@@ -3,17 +3,17 @@ import os
 import signal
 import time
 from collections.abc import Sequence
-from contextlib import suppress
 from typing import cast
 
 import structlog
 from opentelemetry import metrics, trace
-from opentelemetry.trace import Status, StatusCode
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
-from mieru.core import clock, health
+from mieru.core import clock
 from mieru.core.clickhouse import ClickHouse
+from mieru.core.lifecycle import wait_stop
+from mieru.core.telemetry import error_span, start_at_zero
 from mieru.ingest import stream
 from mieru.ingest.stream import STREAM
 from mieru.writer.batch import RawEntry, backoff_s, build_batch
@@ -135,15 +135,8 @@ async def run_once(
   if not entries:
     return 0
   batch_size.record(len(entries))
-  # No exception event and no description: an error's message can hold an entry's values
-  with tracer.start_as_current_span(
-    "writer.batch", record_exception=False, set_status_on_exception=False
-  ) as span:
-    try:
-      return await store_batch(redis, ch, entries, span, crash_after_insert=crash_after_insert)
-    except Exception:
-      span.set_status(Status(StatusCode.ERROR))
-      raise
+  with error_span("writer.batch", tracer=tracer) as span:
+    return await store_batch(redis, ch, entries, span, crash_after_insert=crash_after_insert)
 
 
 async def store_batch(
@@ -196,8 +189,7 @@ async def run_forever(
   crash_after_insert: bool = False,
 ) -> None:
   """Run cycles until stop is set. A failed cycle is retried after a growing pause."""
-  # A zero first, so the first failure is an increase the alert's increase() can see
-  insert_failures.add(0)
+  start_at_zero(insert_failures)
   failures = 0
   while not stop.is_set():
     try:
@@ -215,8 +207,7 @@ async def run_forever(
       delay = backoff_s(failures)
       log.warning("batch_failed", error_type=type(exc).__name__, retry_in_s=delay)
       # A stop ends the pause early; the batch stays pending for the next start
-      with suppress(TimeoutError):
-        await asyncio.wait_for(stop.wait(), timeout=delay)
+      await wait_stop(stop, delay)
     else:
       failures = 0
 
@@ -228,13 +219,11 @@ async def watch_stream(
   until stop is set. An empty stream has age 0, as /health says."""
   while not stop.is_set():
     try:
-      length = await stream.length(redis)
-      oldest = await stream.oldest_ms(redis)
+      length, age = await stream.backlog(redis, now=clock.now())
     except Exception as exc:
       # run_forever logs the outage too; the gauges keep their last values meanwhile
       log.warning("stream_watch_failed", error_type=type(exc).__name__)
     else:
       stream_length.set(length)
-      stream_oldest_age.set(0 if oldest is None else health.pipeline_age_s(oldest, now=clock.now()))
-    with suppress(TimeoutError):
-      await asyncio.wait_for(stop.wait(), timeout=interval_s)
+      stream_oldest_age.set(age)
+    await wait_stop(stop, interval_s)

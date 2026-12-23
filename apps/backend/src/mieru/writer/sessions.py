@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis.asyncio import Redis
 from redis.asyncio.client import Pipeline
 from redis.typing import EncodableT, FieldT
@@ -24,12 +24,24 @@ SESSION_GAP_MS = 30 * 60 * 1000
 SESSION_TTL_S = 2 * 60 * 60
 
 MILLISECOND = timedelta(milliseconds=1)
+# The columns a session takes from its first event, in the event row and the record alike
+FIRST_TOUCH = (
+  "source",
+  "referrer",
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "country",
+  "device",
+  "browser",
+  "os",
+)
 
 
 class SessionRecord(BaseModel):
   """A live session as Redis keeps it: its id, its times and its first-touch attributes."""
 
-  model_config = ConfigDict(frozen=True)
+  model_config = ConfigDict(frozen=True, validate_by_name=True)
 
   sid: int
   start: int  # the first event's time, in milliseconds since the epoch
@@ -39,14 +51,14 @@ class SessionRecord(BaseModel):
   utm_source: str
   utm_medium: str
   utm_campaign: str
-  cc: str
+  country: str = Field(alias="cc")  # the hash field keeps its short name
   device: str
   browser: str
   os: str
 
   def to_fields(self) -> dict[str, str]:
     """The record as a Redis hash stores it: every value a string."""
-    return {name: str(value) for name, value in self.model_dump().items()}
+    return {name: str(value) for name, value in self.model_dump(by_alias=True).items()}
 
   @classmethod
   def from_fields(cls, fields: Mapping[str, str] | Mapping[bytes | str, bytes | str]) -> Self:
@@ -133,15 +145,7 @@ def start_session(entry_id: str, row: EventRow, ts: int) -> SessionRecord:
     sid=session_id(entry_id),
     start=ts,
     last=ts,
-    source=row.source,
-    referrer=row.referrer,
-    utm_source=row.utm_source,
-    utm_medium=row.utm_medium,
-    utm_campaign=row.utm_campaign,
-    cc=row.country,
-    device=row.device,
-    browser=row.browser,
-    os=row.os,
+    **{name: getattr(row, name) for name in FIRST_TOUCH},
   )
 
 
@@ -151,15 +155,7 @@ def with_session(row: EventRow, record: SessionRecord) -> EventRow:
     update={
       "session_id": record.sid,
       "session_start": EPOCH + timedelta(milliseconds=record.start),
-      "source": record.source,
-      "referrer": record.referrer,
-      "utm_source": record.utm_source,
-      "utm_medium": record.utm_medium,
-      "utm_campaign": record.utm_campaign,
-      "country": record.cc,
-      "device": record.device,
-      "browser": record.browser,
-      "os": record.os,
+      **{name: getattr(record, name) for name in FIRST_TOUCH},
     }
   )
 

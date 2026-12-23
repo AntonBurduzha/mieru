@@ -1,79 +1,103 @@
 # Observability and load test
 
-> Part of the [system design](README.md).
+> Part of the [system design](README.md). Mieru is itself a monitoring product, so its own pipeline has to be visible. This file says what is measured and why. Setup, the full alert list and Terraform: [ops/docs/monitoring.md](../../ops/docs/monitoring.md).
 
-Mieru is itself a monitoring product, so its own pipeline has to be visible.
+## Where the signals go
 
-**MVP:**
-- Structured JSON logs to Docker, with a size cap per container.
-- `/health/ready` on every HTTP service, and `/health/pipeline` on the api with the stream length and the age of its oldest entry (below).
-- Grafana Cloud's free tier, in the EU, fed by one Grafana Alloy container on the server: host metrics (CPU, load, memory, disks), each container's memory and CPU from cAdvisor, the backups' last success, and every container's log but Alloy's own, less Postgres's lines with row values (deployment.md "Privacy in logs"). An allowlist of metric names keeps it at about 100 series of the 10k ([decision 80](decisions.md)).
-- Three Synthetic Monitoring checks every 5 min from three EU probes: the dashboard (`https://<domain>/`), ingest (`https://in.<domain>/health`) and the stream (`https://<domain>/health/pipeline`, which must answer 200 with `"status":"ok"`). Each alerts on more than one failed run in 15 min; the two domains also when their certificate has under 14 days left.
-- Six server rules on Alloy's metrics: the root disk over 70% for 10 min; host memory available under 10% for 10 min; a container's working set over 90% of its limit for 10 min; the last Postgres backup over 26 h old, the last ClickHouse one over 8 days, either with no metric at all; no host metric for 10 min (Alloy silent).
-- Every alert goes by email. The Grafana side (the contact point, the policy, the checks, the rules and the Server and Pipeline dashboards) is Terraform in `ops/grafana/`; the runbook is `ops/README.md` section 18, "Monitoring".
+One Grafana Cloud stack on the free tier, in the EU, fed by one Grafana Alloy container on the server:
 
-**Ingest's log lines (T12, T13).** The drops are in the logs too, beside the `mieru.ingest.dropped` counter (T29, decision 50). None of these lines holds an IP, a user agent or a referrer.
+- **Host and container metrics:** CPU, load, memory, disks, and each container's memory and CPU from cAdvisor. An allowlist of metric names keeps them near 100 series of the tier's 10k.
+- **Logs:** structured JSON to Docker, capped per container. Alloy sends every container's log but its own, less the Postgres lines that print row values ([deployment.md](deployment.md), "Privacy in logs").
+- **The apps' traces and metrics** over OTLP, the backups' last success, and the dashboard's real users through Faro (all below).
+- **Alerts**, by email: three uptime checks from EU probes, six server rules (disk, memory, container limits, backup age, Alloy silent), and the pipeline and web rules below.
+
+Why not self-hosted: Prometheus, Loki and Grafana won't fit beside the app on the 4 GB server, and a second server would need watching from outside. Costs: host metrics and logs leave for Grafana Labs (the logs hold no IP, user agent or query string); the free tier's limits (10k series, 50 GB of logs, 14 days) can change; and Alloy runs privileged, as root, with the Docker and containerd sockets so cAdvisor can read every container's cgroups, which makes it root on the host.
+
+The Grafana side (checks, rules, dashboards, the Faro app) is Terraform in `ops/grafana/`, planned on a pull request and applied by CI on merge, so `main` and the stack never drift. A plan file holds every variable in clear text and a public repository's artifacts and logs are public, so plan and apply share one job, and every value Terraform prints must be masked or marked sensitive.
+
+## Health endpoints
+
+Every HTTP service has `/health/ready`, which never looks at the stream: deploys wait on it, and a writer catching up after a restart must not fail a deploy.
+
+`GET /health/pipeline` on the api, also at `https://<domain>/health/pipeline` through Caddy, is what the uptime check watches for the stream. It reads `XLEN events` and the first entry's id (`XRANGE events - + COUNT 1`). The age is `clock.now()` minus that id's millisecond part, in whole seconds, never below 0.
+
+| Answer | When |
+|---|---|
+| `200 {"status": "ok", "stream_length": 3, "oldest_age_s": 1}` | Oldest entry at most 30 s old (`PIPELINE_MAX_AGE_S`). An empty stream is `0`, `0` |
+| `503 {"status": "behind", ...}` with both numbers | Oldest entry older than 30 s: the writer or ClickHouse is behind |
+| `503 {"status": "error", "stream_length": null, "oldest_age_s": null}` | Redis didn't answer within 2 s. The api logs `dependency_unavailable` (`dependency`, `error_type`) |
+
+An HTTP answer needs no telemetry stack. Costs: each check is one sample, and anyone can read the stream's length (no tenant data).
+
+## Ingest's log lines
+
+None holds an IP, a user agent or a referrer.
 
 | Event | Fields | When |
 |---|---|---|
 | `events_counted` | `accepted`, `dropped` (reason to count, non-zero only) | Every 60 s and at shutdown, unless nothing came in. Held events count as accepted |
-| `redis_unavailable` | `error_type` | The first event of an outage whose Redis call failed. It went into the fallback queue |
-| `fallback_full` | `size` | Once per outage, when the queue is full and events start being dropped as `redis_unavailable` |
-| `fallback_drained` | `events` | The queue is empty again, and that many held events are in the stream |
+| `redis_unavailable` | `error_type` | An outage's first failed Redis call; the event went to the fallback queue |
+| `fallback_full` | `size` | Once per outage: the queue is full, drops as `redis_unavailable` begin |
+| `fallback_drained` | `events` | The queue is empty; that many held events reached the stream |
 | `fallback_lost` | `events` | At shutdown, the held events the last drain couldn't write in 5 s |
-| `delivery_failed` | `error_type` | The once-a-second stream check and drain failed on something other than a Redis error. The loop goes on |
-| `startup_complete` | `sites`, `spam_domains`, `geoip` (the country file's build date, or null) | The caches, the spam list, the country file and the script are loaded |
-| `geoip_unavailable` | `path`, `error_type` | At startup, a warning: the country file is missing or isn't one. Ingest serves, and every country is `ZZ` |
+| `delivery_failed` | `error_type` | The once-a-second check and drain failed on a non-Redis error; the loop goes on |
+| `startup_complete` | `sites`, `spam_domains`, `geoip` (country file's date, or null) | Everything is loaded |
+| `geoip_unavailable` | `path`, `error_type` | At startup: the country file is missing or invalid. Ingest serves, every country is `ZZ` |
 
-**Pipeline health (T25).** `GET /health/pipeline`, on the api and through Caddy at `https://<domain>/health/pipeline`, is what the external check watches for the stream (decision 81). It reads `XLEN events` and the first entry's id (`XRANGE events - + COUNT 1`); the age is `clock.now()` minus that id's millisecond part, in whole seconds, never below 0.
+Drops are counted in memory per process: they cost no Redis write and survive a Redis outage. `events_counted` stays beside the `mieru.ingest.dropped` counter: the counters reach Grafana only through Alloy, and the log still shows a replica's counts when that path is down.
 
-| Answer | When |
-|---|---|
-| `200 {"status": "ok", "stream_length": 3, "oldest_age_s": 1}` | The oldest entry is at most 30 s old (`PIPELINE_MAX_AGE_S`); an empty stream is `0`, `0` |
-| `503 {"status": "behind", ...}` with both numbers | The oldest entry is older than 30 s: the writer or ClickHouse is behind |
-| `503 {"status": "error", "stream_length": null, "oldest_age_s": null}` | Redis didn't answer within 2 s; the api logs `dependency_unavailable` (`dependency`, `error_type`) |
+## Backup metric
 
-`/health/ready` doesn't look at the stream, so a writer catching up never fails a deploy's `wait_ready`.
+Each successful backup writes `/var/lib/mieru/metrics/backup_<kind>.prom` (`mieru_backup_last_success_timestamp_seconds{kind="postgres|clickhouse"}`, Unix seconds) for Alloy's textfile collector ([deployment.md](deployment.md), "Backups and restore"). The alert fires on a stale value and on a missing one.
 
-**Backup metric (T25).** Each successful backup writes `/var/lib/mieru/metrics/backup_<kind>.prom` (`mieru_backup_last_success_timestamp_seconds{kind="postgres|clickhouse"}`, Unix seconds) for Alloy's textfile collector; [deployment.md](deployment.md), "Backups and restore".
+## The apps' telemetry
 
-**The apps' telemetry (T29).** Ingest, the api, the writer and the worker send their own traces and metrics over OTLP/HTTP to the same Alloy container, which keeps only the `mieru.*` metrics and forwards both to the same stack ([decision 82](decisions.md)). There is no instrumentation package: the apps make their own spans and instruments.
+Ingest, the api, the writer and the worker push traces and metrics over OTLP/HTTP to `alloy:4318`. Alloy keeps only `mieru.*` metrics, drops their `service.version` (traces keep it), adds `env` and forwards. With the endpoint unset (the default) nothing is exported.
 
-- **Spans.** One server span per HTTP request, `"<METHOD> <route>"`, with only the method, the route template and the status; ERROR on a 5xx. `writer.batch` (`rows`, `invalid`) around each non-empty batch, and `worker.<task>` around each job run after the startup one. No span records an exception or reads a `traceparent`: each request is a trace of its own, and the stream doesn't carry one to the writer (`tp` stays reserved). One trace in ten is kept (`OTEL_TRACES_SAMPLER_RATIO`).
-- **Logs.** A line written inside a span carries its `trace_id` and `span_id`, uvicorn's and the stdlib's lines too, and so does an unhandled error's `unhandled_error` line, which Starlette logs after the request's span has closed. An unsampled span has ids as well, so most of them name a trace that was never kept.
-- **Metrics.** Sent every 60 s; their names in Prometheus are in `ops/README.md` section 18. Histograms have explicit buckets, so the series stay countable (a few hundred of the free tier's 10k), and Alloy takes the commit (`service.version`) off them, so a deploy starts no new series. The counters an alert or a ratio divides or watches start at 0 when their app starts.
+The apps make their own spans and instruments (`mieru.core.telemetry`). No instrumentation package, and FastAPI's built-in telemetry is off: they record `url.path`, `url.query` or `client.address` and add metric names of their own ([security.md](security.md), "Traces"). Push, not a scraped `/metrics`, because the writer and the worker have no HTTP port.
 
-**The numbers that say whether the pipeline is healthy**
+- **Spans.** One server span per HTTP request from `TelemetryMiddleware`, `"<METHOD> <route>"`, with only the method, the route template (none for an unmatched path) and the status; ERROR on a 5xx. `writer.batch` (`rows`, `invalid`) around each non-empty batch; `worker.<task>` around each job run after the startup one. No span records an exception or reads a `traceparent`, and the stream carries no trace to the writer (`tp` stays reserved). One trace in ten is kept (`OTEL_TRACES_SAMPLER_RATIO`).
+- **Resource.** `service.name`, `service.instance.id` (the host name, set per service in `compose.prod.yaml`, so the two ingest replicas write separate series), `service.version`, `deployment.environment`. Built with `Resource(...)`, so no `OTEL_*` variable changes it.
+- **Providers.** `setup_telemetry` installs them once per process; exit paths only flush.
+- **Logs.** Every line written inside a span, uvicorn's too, carries its `trace_id` and `span_id`, as does `unhandled_error`. Most of these ids name an unsampled trace.
+- **Metrics.** Sent every 60 s. Histograms have explicit buckets, keeping series countable. No commit label, so a deploy starts no new series. Counters an alert or ratio watches start at 0: one that first appears at 1 shows no `increase()`, and an absent denominator reads as OK.
+
+Costs: each new route, job or query needs its span or instrument by hand, and no span times Postgres, Redis or ClickHouse.
+
+## The dashboard in real browsers
+
+The web app loads the Faro Web SDK after its first render and sends web vitals, page and resource timings, JS errors and failed API calls to the Frontend Observability app `mieru-web` (`ops/grafana/frontend.tf`). What is never sent: [docs/frontend.md](../frontend.md), "Watching in production". The tracker and ingest never load Faro.
+
+Signals land in Loki, one line each, labelled `app_id` and `kind` (`measurement`, `exception`, `event` ...), fields in logfmt, a vital under its own name (`lcp`, `inp`, `cls` ...). The `Web` rules alert on more than 5 JS errors in 15 min, and on the 24-hour p75 of LCP, INP or CLS above the budgets of `docs/frontend.md`, "Quality bar" (2000 ms, 100 ms, 0.05) for 30 min, given at least 20 measurements, so one slow session fires nothing. No data counts as OK, but a watchdog fires after 7 days with no measurement, the empty result a wrong label or data source gives. Lighthouse CI checks the same budgets on every pull request.
+
+## The numbers that say whether the pipeline is healthy
 
 | Metric | Where | Alert when |
 |---|---|---|
-| Ingest requests/s by route and status, latency p50/p95/p99 (`mieru.ingest.requests`, `.duration`) | `ingest`, `TelemetryMiddleware` | `/api/event`'s p99 > 100 ms for 5 min |
+| Ingest requests/s by route and status, latency p50/p95/p99 (`mieru.ingest.requests`, `.duration`) | `ingest` | `/api/event`'s p99 > 100 ms for 5 min |
 | Events dropped by reason, and accepted (`mieru.ingest.dropped`, `.accepted`) | `ingest` | Drops other than `bot` > 1% of accepted for 10 min |
-| **Stream length and age of the oldest entry** (`mieru.stream.length`, `.oldest_age`) | `writer`, every 15 s | Oldest entry > 30 s, through `/health/pipeline` and its check |
-| Batch size, insert duration, writer failures (`mieru.writer.batch_size`, `.insert.duration`, `.insert.failures`: every failed cycle, a Redis outage too) | `writer` | Failures in two 60-s sends in a row |
-| Stats query duration by kind, on a cache miss (`mieru.stats.query.duration`) | `api` | One kind's p95 > 1 s for 10 min |
+| **Stream length and oldest entry's age** (`mieru.stream.length`, `.oldest_age`) | `writer`, every 15 s | Oldest > 30 s, through `/health/pipeline` |
+| Batch size, insert duration, failures (`mieru.writer.batch_size`, `.insert.duration`, `.insert.failures`: every failed cycle, a Redis outage too) | `writer` | Failures in two 60-s sends in a row |
+| Stats duration by kind, on a cache miss (`mieru.stats.query.duration`) | `api` | One kind's p95 > 1 s for 10 min |
 | Cache hits and misses (`mieru.stats.cache`) | `api` | Informational |
 | Job failures by task (`mieru.worker.job.failures`) | `worker` | Any in the last hour |
-| Host CPU, memory and disk; memory per container | `alloy` | Disk > 70%, memory < 10% available, a container > 90% of its limit |
 
-ClickHouse's own metrics (active parts, memory) aren't sent; the host disk rule covers its disk. The Pipeline dashboard in `ops/grafana/` shows every row but the last, which is on the Server dashboard.
+The stats duration times a whole answer, since that is what the user waits for and one answer can run several queries. ClickHouse's own metrics aren't sent; the disk rule covers its disk.
 
 Stream age is the single best signal: if it grows, the writer or ClickHouse is behind, whatever the cause.
 
-**Load test (k6)** *(after MVP)*
+## Load test (k6) *(after MVP)*
 
-k6 runs on a second server rented by the hour in the same data centre, so the load generator does not take CPU from the system under test. It targets the public domain, so TLS and Caddy are part of the measurement. The vCPUs are shared with other customers, so each scenario runs three times and the median is reported.
-
-All k6 traffic comes from one IP, which would make every request the same visitor. A header accepted only with a load-test secret lets k6 supply a visitor seed, so the test produces a realistic number of sessions.
+k6 runs on an hourly second server in the same data centre, against the public domain, so TLS and Caddy are measured and the load takes no CPU from the system under test. Each scenario runs three times (shared vCPUs); the median counts. All traffic comes from one IP, so a header accepted only with a load-test secret supplies a visitor seed.
 
 | # | Scenario | Passes when |
 |---|---|---|
-| 1 | Ramp to 1,000 events/s, hold 10 min | p99 < 100 ms, stream age < 5 s, ClickHouse row count = events sent |
+| 1 | 1,000 events/s for 10 min | p99 < 100 ms, stream age < 5 s, rows = events sent |
 | 2 | Burst to 3,000 events/s for 30 s | No errors; stream drains within 60 s |
-| 3 | One site at 5x its rate limit, others normal | Other sites' latency unchanged; excess counted as `rate_limited` |
-| 4 | Kill `writer` during scenario 1 | No loss, no duplicates, lag recovers after restart |
-| 5 | Restart ClickHouse during scenario 1 | No loss; ingest latency unaffected |
-| 6 | 20 dashboard users on a 10M-event site during scenario 1 | Dashboard p95 < 300 ms |
-| 7 | Deploy a new version during scenario 1 | No loss, no failed requests seen by k6 |
+| 3 | One site at 5x its rate limit | Others unaffected; excess counted as `rate_limited` |
+| 4 | Kill `writer`, during 1 | No loss or duplicates, lag recovers |
+| 5 | Restart ClickHouse during 1 | No loss; ingest latency unaffected |
+| 6 | 20 dashboard users on a 10M-event site, during 1 | p95 < 300 ms |
+| 7 | Deploy, during 1 | No loss, no failed request |
 
-Output: a results table and the bottlenecks found, in the README. The headline is "N events/s on one 2 vCPU / 4 GB server (Hetzner CX23)", with proxy, application, Redis and ClickHouse all sharing that server.
+Results and bottlenecks go in the README: "N events/s on one 2 vCPU / 4 GB server (Hetzner CX23)".

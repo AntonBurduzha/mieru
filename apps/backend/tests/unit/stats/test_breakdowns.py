@@ -7,6 +7,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from mieru.core.errors import ValidationFailed
+from mieru.schemas.stats import BreakdownRow
+from mieru.stats import breakdowns
 from mieru.stats.breakdowns import (
   BREAKDOWN_METRICS,
   BREAKDOWN_PROPERTIES,
@@ -14,8 +16,10 @@ from mieru.stats.breakdowns import (
   order_metric,
   parse_breakdown_metrics,
 )
+from mieru.stats.filters import FILTER_PROPERTIES
+from mieru.stats.metrics import METRICS
 
-# The conventions' order (section 5, Stats API)
+# The order of the Stats API's breakdown properties
 ELEVEN: list[BreakdownProperty] = [
   "source",
   "utm_source",
@@ -54,6 +58,14 @@ def reason_of(raw: str, by: BreakdownProperty) -> object:
 def test_there_are_eleven_breakdown_properties_in_the_conventions_order() -> None:
   assert list(BREAKDOWN_PROPERTIES) == ELEVEN
   assert list(get_args(BreakdownProperty)) == ELEVEN
+
+
+def test_one_property_list() -> None:
+  row_properties = tuple(name for name in BreakdownRow.model_fields if name not in METRICS)
+
+  assert FILTER_PROPERTIES is BREAKDOWN_PROPERTIES
+  assert row_properties == BREAKDOWN_PROPERTIES
+  assert not hasattr(breakdowns, "SESSION_PROPERTIES")
 
 
 def test_every_property_has_its_metrics() -> None:

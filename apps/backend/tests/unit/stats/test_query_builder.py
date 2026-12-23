@@ -7,6 +7,7 @@ can show up in SQL by chance: if one is in the text, the builder put it there.
 import re
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from hypothesis import given, settings
@@ -15,7 +16,7 @@ from hypothesis import strategies as st
 from mieru.stats import query_builder
 from mieru.stats.filters import Filter
 from mieru.stats.periods import Interval
-from mieru.stats.query_builder import Query, events_query, sessions_query
+from mieru.stats.query_builder import Query, Scope, events_query, sessions_query
 
 Builder = Callable[..., Query]
 
@@ -54,6 +55,17 @@ TIMEZONES = ["UTC", "Europe/Kyiv", "Asia/Tokyo", TIMEZONE]
 PLACEHOLDER = re.compile(r"\{(\w+):")
 
 
+def scope(
+  *,
+  site_id: int = SITE_ID,
+  start: datetime = START,
+  end: datetime = END,
+  timezone: str = TIMEZONE,
+  filters: Sequence[Filter] = (),
+) -> Scope:
+  return Scope(site_id=site_id, timezone=timezone, start=start, end=end, filters=tuple(filters))
+
+
 def build(
   builder: Builder,
   *,
@@ -65,7 +77,8 @@ def build(
   interval: Interval | None = None,
 ) -> Query:
   return builder(
-    site_id, start=start, end=end, timezone=timezone, filters=list(filters), interval=interval
+    scope(site_id=site_id, start=start, end=end, timezone=timezone, filters=filters),
+    interval=interval,
   )
 
 
@@ -83,6 +96,21 @@ def renderings_of_values() -> list[str]:
     str(int(START.timestamp())),
     str(int(END.timestamp())),
   ]
+
+
+def test_scope_parameters() -> None:
+  filtered = scope(filters=[Filter("source", "Google"), Filter("page", "/pricing")])
+  bare = scope(filters=[])
+
+  assert filtered.parameters() == {
+    "site_id": SITE_ID,
+    "start": START,
+    "end": END,
+    "tz": TIMEZONE,
+    "source": "Google",
+    "page": "/pricing",
+  }
+  assert bare.parameters() == {"site_id": SITE_ID, "start": START, "end": END, "tz": TIMEZONE}
 
 
 @pytest.mark.parametrize("interval", INTERVALS)
@@ -138,7 +166,7 @@ def test_without_filters_the_values_stay_out_too(
   assert {SITE_ID, START, END} <= set(query.parameters.values())
 
 
-@pytest.mark.parametrize("prop", PROPERTIES)
+@pytest.mark.parametrize("prop", [*PROPERTIES, "entry_page", "exit_page"])
 @pytest.mark.parametrize("builder", BUILDERS)
 def test_a_hostile_value_stays_out_of_the_sql(builder: Builder, prop: str) -> None:
   query = build(builder, filters=[Filter(prop, HOSTILE)])
@@ -289,16 +317,7 @@ def renderings_of_t19_values() -> list[str]:
 
 def events_breakdown(by: str, *, filters: Sequence[Filter] = ELEVEN_FILTERS) -> Query:
   builder: Builder = query_builder.events_breakdown_query
-  return builder(
-    SITE_ID,
-    by=by,
-    start=START,
-    end=END,
-    timezone=TIMEZONE,
-    filters=list(filters),
-    limit=ROW_LIMIT,
-    offset=ROW_OFFSET,
-  )
+  return builder(scope(filters=filters), by=by, limit=ROW_LIMIT, offset=ROW_OFFSET)
 
 
 def sessions_breakdown(
@@ -306,19 +325,15 @@ def sessions_breakdown(
 ) -> Query:
   builder: Builder = query_builder.sessions_breakdown_query
   if keys is not None:
-    return builder(
-      SITE_ID, by=by, start=START, end=END, timezone=TIMEZONE, filters=list(filters), keys=keys
-    )
-  return builder(
-    SITE_ID,
-    by=by,
-    start=START,
-    end=END,
-    timezone=TIMEZONE,
-    filters=list(filters),
-    limit=ROW_LIMIT,
-    offset=ROW_OFFSET,
-  )
+    return builder(scope(filters=filters), by=by, keys=keys)
+  return builder(scope(filters=filters), by=by, limit=ROW_LIMIT, offset=ROW_OFFSET)
+
+
+def breakdowns(events_by: Sequence[str], sessions_by: Sequence[str]) -> list[Any]:
+  """(breakdown, by) for each of the events breakdown's bys, then the sessions breakdown's."""
+  return [pytest.param(events_breakdown, by, id=f"events-{by}") for by in events_by] + [
+    pytest.param(sessions_breakdown, by, id=f"sessions-{by}") for by in sessions_by
+  ]
 
 
 def assert_values_bound_not_written(query: Query) -> None:
@@ -370,19 +385,9 @@ def test_the_events_query_keeps_the_events_of_visits_with_that_entry_or_exit_pag
   assert_scoped_by_the_site(query)
 
 
-@pytest.mark.parametrize("prop", ["entry_page", "exit_page"])
-@pytest.mark.parametrize("builder", BUILDERS)
-def test_a_hostile_entry_or_exit_page_stays_out_of_the_sql(builder: Builder, prop: str) -> None:
-  query = build(builder, filters=[Filter(prop, HOSTILE)])
-
-  assert HOSTILE not in query.sql
-  assert "DROP" not in query.sql.upper()
-  assert HOSTILE in query.parameters.values()
-
-
-@pytest.mark.parametrize("by", EVENT_BREAKDOWNS)
-def test_the_events_breakdown_keeps_every_value_out_of_the_sql(by: str) -> None:
-  query = events_breakdown(by)
+@pytest.mark.parametrize(("breakdown", "by"), breakdowns(EVENT_BREAKDOWNS, SESSION_BREAKDOWNS))
+def test_the_breakdown_keeps_every_value_out_of_the_sql(breakdown: Builder, by: str) -> None:
+  query = breakdown(by)
 
   assert_values_bound_not_written(query)
   assert {SITE_ID, START, END, ROW_LIMIT, ROW_OFFSET} <= set(query.parameters.values())
@@ -391,29 +396,11 @@ def test_the_events_breakdown_keeps_every_value_out_of_the_sql(by: str) -> None:
   assert_scoped_by_the_site(query)
 
 
-@pytest.mark.parametrize("by", SESSION_BREAKDOWNS)
-def test_the_sessions_breakdown_keeps_every_value_out_of_the_sql(by: str) -> None:
-  query = sessions_breakdown(by)
-
-  assert_values_bound_not_written(query)
-  assert {SITE_ID, START, END, ROW_LIMIT, ROW_OFFSET} <= set(query.parameters.values())
-  bound = query.parameters.values()
-  assert [f.value for f in ELEVEN_FILTERS if f.value not in bound] == []
-  assert_scoped_by_the_site(query)
-
-
-@pytest.mark.parametrize("by", EVENT_BREAKDOWNS)
-def test_the_events_breakdown_pages_with_row_limit_and_row_offset(by: str) -> None:
-  query = events_breakdown(by, filters=[])
-
-  assert "LIMIT {row_limit:UInt32} OFFSET {row_offset:UInt32}" in query.sql, query.sql
-  assert query.parameters["row_limit"] == ROW_LIMIT
-  assert query.parameters["row_offset"] == ROW_OFFSET
-
-
-@pytest.mark.parametrize("by", ["entry_page", "exit_page", "source"])
-def test_the_sessions_breakdown_pages_with_row_limit_and_row_offset(by: str) -> None:
-  query = sessions_breakdown(by, filters=[])
+@pytest.mark.parametrize(
+  ("breakdown", "by"), breakdowns(EVENT_BREAKDOWNS, ["entry_page", "exit_page", "source"])
+)
+def test_the_breakdown_pages_with_row_limit_and_row_offset(breakdown: Builder, by: str) -> None:
+  query = breakdown(by, filters=[])
 
   assert "LIMIT {row_limit:UInt32} OFFSET {row_offset:UInt32}" in query.sql, query.sql
   assert query.parameters["row_limit"] == ROW_LIMIT
@@ -440,19 +427,11 @@ def test_the_entry_and_exit_breakdowns_read_the_merged_visit(by: str) -> None:
 
 
 @pytest.mark.parametrize("prop", ["source", "page", "entry_page", "exit_page"])
-@pytest.mark.parametrize("by", EVENT_BREAKDOWNS)
-def test_a_hostile_filter_value_stays_out_of_the_events_breakdown_sql(by: str, prop: str) -> None:
-  query = events_breakdown(by, filters=[Filter(prop, HOSTILE)])
-
-  assert HOSTILE not in query.sql
-  assert "DROP" not in query.sql.upper()
-  assert HOSTILE in query.parameters.values()
-
-
-@pytest.mark.parametrize("prop", ["source", "page", "entry_page", "exit_page"])
-@pytest.mark.parametrize("by", SESSION_BREAKDOWNS)
-def test_a_hostile_filter_value_stays_out_of_the_sessions_breakdown_sql(by: str, prop: str) -> None:
-  query = sessions_breakdown(by, filters=[Filter(prop, HOSTILE)])
+@pytest.mark.parametrize(("breakdown", "by"), breakdowns(EVENT_BREAKDOWNS, SESSION_BREAKDOWNS))
+def test_a_hostile_filter_value_stays_out_of_the_breakdown_sql(
+  breakdown: Builder, by: str, prop: str
+) -> None:
+  query = breakdown(by, filters=[Filter(prop, HOSTILE)])
 
   assert HOSTILE not in query.sql
   assert "DROP" not in query.sql.upper()
@@ -460,32 +439,15 @@ def test_a_hostile_filter_value_stays_out_of_the_sessions_breakdown_sql(by: str,
 
 
 @pytest.mark.parametrize(
-  "by",
-  [
-    pytest.param("entry_page", id="entry_page"),
-    pytest.param("exit_page", id="exit_page"),
-    pytest.param("city", id="city"),
-    pytest.param("goal", id="goal"),
-    pytest.param("source; DROP TABLE events; --", id="hostile"),
-  ],
+  ("breakdown", "by"),
+  breakdowns(
+    ["entry_page", "exit_page", "city", "goal", "source; DROP TABLE events; --"],
+    ["page", "city", "goal", "source; DROP TABLE events; --"],
+  ),
 )
-def test_an_events_breakdown_outside_its_whitelist_raises_value_error(by: str) -> None:
+def test_a_breakdown_outside_its_whitelist_raises_value_error(breakdown: Builder, by: str) -> None:
   with pytest.raises(ValueError):  # noqa: PT011 (the spec fixes the type, not the message)
-    events_breakdown(by, filters=[])
-
-
-@pytest.mark.parametrize(
-  "by",
-  [
-    pytest.param("page", id="page"),
-    pytest.param("city", id="city"),
-    pytest.param("goal", id="goal"),
-    pytest.param("source; DROP TABLE events; --", id="hostile"),
-  ],
-)
-def test_a_sessions_breakdown_outside_its_whitelist_raises_value_error(by: str) -> None:
-  with pytest.raises(ValueError):  # noqa: PT011 (the spec fixes the type, not the message)
-    sessions_breakdown(by, filters=[])
+    breakdown(by, filters=[])
 
 
 def test_the_realtime_query_binds_the_site_and_the_moment() -> None:
@@ -523,23 +485,10 @@ def test_the_breakdown_sql_never_depends_on_the_values(
     query_builder.sessions_breakdown_query,
   ]
   for builder in builders:
-    baseline = builder(
-      SITE_ID,
-      by=by,
-      start=START,
-      end=END,
-      timezone=TIMEZONE,
-      filters=[Filter(prop, "baseline")],
-      limit=10,
-      offset=0,
-    )
+    baseline = builder(scope(filters=[Filter(prop, "baseline")]), by=by, limit=10, offset=0)
     query = builder(
-      site_id,
+      scope(site_id=site_id, timezone="UTC", filters=[Filter(prop, value)]),
       by=by,
-      start=START,
-      end=END,
-      timezone="UTC",
-      filters=[Filter(prop, value)],
       limit=100,
       offset=990,
     )

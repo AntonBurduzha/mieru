@@ -1,11 +1,9 @@
 import uuid
-from datetime import datetime
 
 from sqlalchemy import CheckConstraint, ForeignKey, Identity, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from mieru.core import clock
-from mieru.models.base import Base
+from mieru.models.base import Base, CreatedAt
 
 DEFAULT_RATE_LIMIT_PER_MIN = 6000
 
@@ -28,4 +26,4 @@ class Site(Base):
   rate_limit_per_min: Mapped[int] = mapped_column(
     default=DEFAULT_RATE_LIMIT_PER_MIN, server_default=text(str(DEFAULT_RATE_LIMIT_PER_MIN))
   )
-  created_at: Mapped[datetime] = mapped_column(default=clock.now)
+  created_at: Mapped[CreatedAt]

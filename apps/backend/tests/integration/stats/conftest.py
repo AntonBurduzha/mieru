@@ -1,20 +1,25 @@
-"""Stats fixtures: the reader client on mieru_test, seeded rows, and their answers in plain Python.
+"""Stats fixtures: the reader client on mieru_test, seeded rows, their periods, and their answers
+in plain Python.
 
 expected_metrics() and expected_breakdown() follow the spec's definitions directly, row by row,
 so they share no code with the queries they check. With 1,500 rows, uniq() is exact (it counts
 exactly up to 65,536).
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
+from tests.factories import make_event
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings
+from mieru.stats.filters import Filter
+from mieru.stats.periods import DateRange
 from mieru.writer.enrich import EventRow
 from mieru.writer.inserter import insert_rows
 
@@ -23,6 +28,22 @@ SEED_EVENTS = 1500
 SEED_DAYS = 10
 SEED_END = datetime(2026, 11, 21, tzinfo=UTC)
 SEED = 18
+
+KYIV = "Europe/Kyiv"
+# The seed's ten UTC days, 2026-11-11 to 2026-11-20
+SEEDED_DAYS = DateRange(date(2026, 11, 11), date(2026, 11, 20))
+SEEDED_START = datetime(2026, 11, 11, tzinfo=UTC)
+SEEDED_END = SEED_END
+# Three Kyiv days inside them: local midnight is 22:00 UTC in November
+KYIV_DAYS = DateRange(date(2026, 11, 14), date(2026, 11, 16))
+KYIV_START = datetime(2026, 11, 13, 22, tzinfo=UTC)
+KYIV_END = datetime(2026, 11, 16, 22, tzinfo=UTC)
+
+# The built cases happen on one UTC day
+DAY = date(2026, 11, 5)
+ONE_DAY = DateRange(DAY, DAY)
+T0 = datetime(2026, 11, 5, 10, 0, tzinfo=UTC)
+PAGE_PROPERTIES = ("page", "entry_page", "exit_page")
 
 
 @pytest.fixture
@@ -44,6 +65,30 @@ async def seeded(ch: AsyncClient, site_id: int) -> list[EventRow]:
   return rows
 
 
+def visit(
+  site_id: int,
+  session_id: int,
+  start: datetime,
+  steps: Sequence[tuple[int, str, str]],
+  **columns: object,
+) -> list[dict[str, object]]:
+  """A session's rows: each step is (seconds after start, event name, path)."""
+  visitor_id = 1_000 + session_id
+  return [
+    make_event(
+      site_id,
+      timestamp=start + timedelta(seconds=offset),
+      name=name,
+      pathname=pathname,
+      visitor_id=visitor_id,
+      session_id=session_id,
+      session_start=start,
+      **columns,
+    )
+    for offset, name, pathname in steps
+  ]
+
+
 def everything(_row: EventRow) -> bool:
   return True
 
@@ -55,7 +100,7 @@ class Filters:
   where is a filter on a session column, which every row of a session shares. page keeps the
   events on that path, and the visits with a page view of it in the period. entry_page and
   exit_page keep the visits started in the period whose first or last page view is that
-  path, and those visits' events in the period (decision 68).
+  path, and those visits' events in the period.
   """
 
   where: Callable[[EventRow], bool] = everything
@@ -90,6 +135,36 @@ def exit_of(visit: Sequence[EventRow]) -> str:
   """The path of the visit's last page view; '' for a visit without one."""
   views = page_views(visit)
   return max(views, key=lambda row: row.timestamp).pathname if views else ""
+
+
+def most_common(values: Sequence[str]) -> str:
+  counts = Counter(values)
+  assert len(counts) > 1, f"the seed gives one value only ({counts}): a filter on it proves nothing"
+  return counts.most_common(1)[0][0]
+
+
+def most_common_value(rows: Sequence[EventRow], prop: str) -> str:
+  """The property's most common value in the rows: a page view's path, or a visit's entry or
+  exit page, or the column's value."""
+  visits = list(visits_of(rows).values())
+  if prop == "page":
+    return most_common([row.pathname for row in rows if row.name == "pageview"])
+  if prop == "entry_page":
+    return most_common([entry_of(visit) for visit in visits])
+  if prop == "exit_page":
+    return most_common([exit_of(visit) for visit in visits])
+  return most_common([getattr(row, prop) for row in rows])
+
+
+def narrowed_by(filters: Sequence[Filter]) -> dict[str, Any]:
+  """The keyword arguments of expected_metrics() and expected_breakdown() for the filters."""
+  narrowing: dict[str, Any] = {
+    f.property: f.value for f in filters if f.property in PAGE_PROPERTIES
+  }
+  columns = [f for f in filters if f.property not in PAGE_PROPERTIES]
+  if columns:
+    narrowing["where"] = lambda row: all(getattr(row, f.property) == f.value for f in columns)
+  return narrowing
 
 
 def kept_visits(

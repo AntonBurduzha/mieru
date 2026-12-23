@@ -5,12 +5,14 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <!-- Here, not in the JS, so a new commit leaves every hashed asset as it was -->
+    <meta name="mieru-version" content="%VITE_GIT_SHA%" />
     <title>Mieru</title>
     <!-- Sets the theme class before the CSS and the app, so there is no flash of the wrong theme -->
     <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/app/main.tsx"></script>
   </body>
 </html>

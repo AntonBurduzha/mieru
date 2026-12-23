@@ -6,10 +6,8 @@ Every app of the run shares the one in-memory provider of tests/conftest.py. Its
 are cumulative, so each test reads a value before the action and compares after it.
 """
 
-import json
 from collections import Counter
-from collections.abc import Mapping
-from datetime import UTC, datetime
+from functools import partial
 from typing import get_args
 
 import httpx
@@ -20,31 +18,35 @@ from opentelemetry.sdk.metrics.export import HistogramDataPoint
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.trace import SpanKind
 from opentelemetry.util.types import AttributeValue
-from pydantic import RedisDsn, Secret
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import TelemetryProbe
+from tests.conftest import SpyCounter, TelemetryProbe
 from tests.factories import make_site
 from tests.integration.conftest import serve
-from tests.integration.ingest.conftest import Refresh
+from tests.integration.ingest.conftest import (
+  CURL,
+  EVENT_ROUTE,
+  NOON,
+  Refresh,
+  event,
+  load_caches,
+  post_event,
+  redis_down,
+)
 
-from mieru.core import clock, redis
 from mieru.core.config import Settings
 from mieru.core.telemetry import HISTOGRAM_BUCKETS
 from mieru.ingest import routes
 from mieru.ingest.app import create_app
 from mieru.ingest.pipeline import DropReason
-from mieru.ingest.refresh import refresh_once
 from mieru.ingest.stream import STREAM
 
 pytestmark = pytest.mark.integration
 
-NOON = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
 REQUESTS = "mieru.ingest.requests"
 DURATION = "mieru.ingest.duration"
 DROPPED = "mieru.ingest.dropped"
 ACCEPTED = "mieru.ingest.accepted"
-EVENT_ROUTE = "/api/event"
 
 # Distinctive values, so a match anywhere in a span can only be a leak
 PROBE_IP = "203.0.113.197"  # a documentation range, never a real visitor
@@ -53,40 +55,11 @@ PROBE_REFERRER = "https://referrer-probe.example/a-private-referrer-path"
 PROBE_QUERY = "probe=query-secret-4242"
 PROBE_PAGE_QUERY = "utm_source=page-query-secret-4343"
 
-BROWSER = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
-CURL = "curl/8.7.1"
 SPAM_REFERRER = "https://www.0-0.fr/"
-# Port 1 has nothing listening: every call is refused at once
-DEAD_REDIS_URL = "redis://127.0.0.1:1/0"
 
 Attributes = dict[str, AttributeValue]
 
-
-class SpyCounter:
-  """Stands in for a counter and keeps every add, so a test sees the ones of one app."""
-
-  def __init__(self) -> None:
-    self.adds: list[tuple[float, Attributes]] = []
-
-  def add(self, amount: float, attributes: Mapping[str, AttributeValue] | None = None) -> None:
-    self.adds.append((amount, dict(attributes or {})))
-
-
-def event(domain: str, **fields: object) -> bytes:
-  return json.dumps({"n": "pageview", "d": domain, "u": f"https://{domain}/"} | fields).encode()
-
-
-async def post(
-  client: httpx.AsyncClient,
-  body: bytes,
-  *,
-  user_agent: str = BROWSER,
-  ip: str = PROBE_IP,
-  path: str = EVENT_ROUTE,
-) -> httpx.Response:
-  # Content-Type as the tracker sends it; X-Real-IP as Caddy sets it
-  headers = {"Content-Type": "text/plain", "User-Agent": user_agent, "X-Real-IP": ip}
-  return await client.post(path, content=body, headers=headers)
+post = partial(post_event, ip=PROBE_IP)
 
 
 def span_texts(span: ReadableSpan) -> list[str]:
@@ -247,7 +220,7 @@ async def test_drops_counted_by_reason(
   async with serve(app) as client:
     with time_machine.travel(NOON, tick=False):
       state = app.state
-      await refresh_once(db_session, state.sites, state.salts, today=clock.today())
+      await load_caches(app, db_session)
       seen = [
         await post(client, event("unregistered-drops.example")),
         await post(client, event("drops-blocked.example")),
@@ -258,14 +231,8 @@ async def test_drops_counted_by_reason(
         await post(client, event("drops-metric.example")),
         await post(client, event("drops-metric.example")),
       ]
-      dead_url = Secret(RedisDsn(DEAD_REDIS_URL))
-      dead = redis.connect(settings.model_copy(update={"redis_url": dead_url}))
-      working, state.delivery.redis = state.delivery.redis, dead
-      try:
+      async with redis_down(state.delivery, settings):
         seen.append(await post(client, event("drops-metric.example")))
-      finally:
-        state.delivery.redis = working
-        await dead.aclose()
       for filler in range(3):
         await redis_db.xadd(STREAM, {"filler": str(filler)})
       await state.delivery.check_stream()

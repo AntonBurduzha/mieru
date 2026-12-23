@@ -30,6 +30,7 @@ from mieru.repositories.sites import (
 )
 from mieru.repositories.users import get_user
 from mieru.schemas.sites import InstallCheck, SiteOut
+from mieru.services.auth import NOT_LOGGED_IN
 from mieru.stats.events import has_events
 
 if TYPE_CHECKING:
@@ -120,9 +121,10 @@ def _out(site: Site, ingest_base_url: str) -> SiteOut:
   )
 
 
-async def _site_for(
+async def site_for(
   session: AsyncSession, user_id: UUID, site_id: int, *, owner: bool = False
 ) -> Site:
+  """A site of one of the user's organizations; with owner, one the user owns."""
   site = await get_site_for_user(session, user_id, site_id, owner=owner)
   if site is None:
     # The same answer whether the site exists or not, so ids can't be probed
@@ -146,7 +148,7 @@ async def get_site(
   session: AsyncSession, user_id: UUID, site_id: int, *, ingest_base_url: str
 ) -> SiteOut:
   """One site of the user's organizations; 404 for any other id."""
-  return _out(await _site_for(session, user_id, site_id), ingest_base_url)
+  return _out(await site_for(session, user_id, site_id), ingest_base_url)
 
 
 async def add_site(
@@ -161,7 +163,7 @@ async def add_site(
   """Add a site to the user's own organization, then tell ingest. Verified users only."""
   user = await get_user(session, user_id)
   if user is None:
-    raise Unauthorized("Not logged in")
+    raise Unauthorized(NOT_LOGGED_IN)
   if user.email_verified_at is None:
     raise Forbidden("Verify your email to add a site")
   # The organization every user gets at signup: the oldest one they own
@@ -186,7 +188,7 @@ async def update_site(
   ingest_base_url: str,
 ) -> SiteOut:
   """Change the domain or the timezone of a site the user owns, then tell ingest."""
-  site = await _site_for(session, user_id, site_id, owner=True)
+  site = await site_for(session, user_id, site_id, owner=True)
   if domain is None and timezone is None:
     return _out(site, ingest_base_url)
   name = clean_domain(domain) if domain is not None else None
@@ -206,9 +208,9 @@ async def update_site(
 async def delete_site(session: AsyncSession, redis: Redis, user_id: UUID, site_id: int) -> None:
   """Delete a site the user owns, then tell ingest. Its events stay in ClickHouse.
 
-  Site ids are never reused, so no later site can reach those events (decision 64).
+  Site ids are never reused, so no later site can reach those events.
   """
-  site = await _site_for(session, user_id, site_id, owner=True)
+  site = await site_for(session, user_id, site_id, owner=True)
   await delete_site_by_id(session, site.id)
   await session.commit()
   await _announce_change(redis)
@@ -219,7 +221,7 @@ async def check_install(
   session: AsyncSession, ch: "ClickHouse", user_id: UUID, site_id: int
 ) -> InstallCheck:
   """Whether any event of the site has arrived. The membership check comes first."""
-  site = await _site_for(session, user_id, site_id)
+  site = await site_for(session, user_id, site_id)
   # End the transaction first: a slow ClickHouse must not hold a Postgres connection
   await session.commit()
   return InstallCheck(installed=await has_events(ch, site.id))

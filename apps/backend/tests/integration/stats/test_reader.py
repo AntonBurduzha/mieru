@@ -11,7 +11,8 @@ import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
 from clickhouse_connect.driver.exceptions import DatabaseError
 from pydantic import AnyHttpUrl, Secret
-from tests.factories import insert_events, make_event
+from tests.factories import count_events, insert_events, make_event
+from tests.integration.conftest import DEAD_READER_URL
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings
@@ -20,8 +21,6 @@ from mieru.core.errors import StatsUnavailable
 pytestmark = pytest.mark.integration
 
 READER = "mieru_reader"
-# Nothing listens on port 1
-DEAD_READER_URL = "http://mieru_reader:mieru@127.0.0.1:1/mieru_test"
 # Refused by the server for the right reason: readonly mode (164), a missing grant (497),
 # or a settings constraint (452); never a syntax error (62)
 REFUSED = {164, 452, 497}
@@ -35,13 +34,6 @@ def require_reader_url(settings: Settings) -> None:
       " (http://mieru_reader:mieru@localhost:8123/mieru, as .env.example has it),"
       " then run docker compose up -d clickhouse so ClickHouse loads the users file"
     )
-
-
-async def count_events(ch: AsyncClient, site_id: int) -> int:
-  result = await ch.query(
-    "SELECT count() FROM events WHERE site_id = {site_id:UInt32}", parameters={"site_id": site_id}
-  )
-  return int(result.result_rows[0][0])
 
 
 @pytest.fixture

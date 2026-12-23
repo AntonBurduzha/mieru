@@ -33,19 +33,11 @@ parse_args() {
   [[ $CH_STAMP =~ $STAMP_RE ]] || usage
 }
 
-read_manifest() {
-  local counts
-  counts=$(rclone_b cat "b:$1/$2.counts" </dev/null) || die_usage "cannot read $1/$2.counts from the remote"
-  [[ -n $counts ]] || die_usage "$1/$2.counts is empty"
-  printf '%s\n' "$counts"
-}
-
 # A name without a schema is in public; a table that doesn't exist is left out
 pg_counts() {
   local manifest=$1 existing table query=
-  existing=$(compose exec -T postgres psql -U mieru -d mieru -v ON_ERROR_STOP=1 -qAt -c \
-    "SELECT CASE schemaname WHEN 'public' THEN tablename ELSE schemaname || '.' || tablename END
-     FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')" </dev/null) || return 1
+  existing=$(pg_query "SELECT CASE schemaname WHEN 'public' THEN tablename ELSE schemaname || '.' || tablename END
+                       FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')") || return 1
   while IFS=$'\t' read -r table _; do
     grep -qxF -- "$table" <<<"$existing" || continue
     [[ -z $query ]] || query+=" UNION ALL "
@@ -56,7 +48,7 @@ pg_counts() {
     fi
   done <<<"$manifest"
   [[ -n $query ]] || return 0
-  compose exec -T postgres psql -U mieru -d mieru -v ON_ERROR_STOP=1 -qAt -F $'\t' -c "$query" </dev/null
+  pg_query -F $'\t' "$query"
 }
 
 compare() {
@@ -79,8 +71,10 @@ main() {
   parse_args "$@"
   check_remote_env
 
-  pg_manifest=$(read_manifest postgres "$PG_STAMP")
-  ch_manifest=$(read_manifest clickhouse "$CH_STAMP")
+  pg_manifest=$(read_manifest postgres "$PG_STAMP") ||
+    die_usage "cannot read postgres/$PG_STAMP.counts from the remote, or it is empty"
+  ch_manifest=$(read_manifest clickhouse "$CH_STAMP") ||
+    die_usage "cannot read clickhouse/$CH_STAMP.counts from the remote, or it is empty"
   pg_actual=$(pg_counts "$pg_manifest") || die_usage "cannot count the Postgres rows: is postgres running?"
   ch_actual=$(ch_counts mieru </dev/null) || die_usage "cannot count the ClickHouse rows: is clickhouse running?"
 

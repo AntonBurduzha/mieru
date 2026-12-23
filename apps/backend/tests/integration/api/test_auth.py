@@ -29,7 +29,6 @@ from tests.integration.api.conftest import (
   REGISTER,
   VERIFY,
   RegisterVerified,
-  app_origin,
   auth_settings_for,
   body,
   build_auth_app,
@@ -787,7 +786,7 @@ async def test_origin_of_the_app_itself_passes_to_the_route(
   response = await auth_client.post(
     LOGIN,
     json={"email": user.email, "password": PASSWORD},
-    headers={"Origin": app_origin(auth_settings)},
+    headers={"Origin": auth_settings.app_origin},
   )
 
   assert response.status_code == 200

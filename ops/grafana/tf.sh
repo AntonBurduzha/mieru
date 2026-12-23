@@ -4,6 +4,7 @@
 set -euo pipefail
 
 readonly IMAGE=hashicorp/terraform:1.17.3
+DATA_DIR=""
 
 main() {
   local dir name
@@ -19,15 +20,19 @@ main() {
   done
   # The host user owns .terraform/ and the lock file, and HOME is writable for that user
   docker_args+=(--user "$(id -u):$(id -g)" -e HOME=/tmp -e CHECKPOINT_DISABLE=1)
-  docker_args+=(-v "$dir:/work" -w /work "$IMAGE")
+  docker_args+=(-v "$dir:/work" -w /work)
 
   if [[ "${1:-}" == check ]]; then
-    docker run "${docker_args[@]}" fmt -check -recursive -diff
+    # A data dir of its own: a backend cached in ops/grafana/.terraform/ would need R2's keys
+    DATA_DIR="$(mktemp -d)"
+    trap 'rm -rf "$DATA_DIR"' EXIT
+    docker_args+=(-v "$DATA_DIR:/tfdata" -e TF_DATA_DIR=/tfdata)
+    docker run "${docker_args[@]}" "$IMAGE" fmt -check -recursive -diff
     # -lockfile=readonly: a provider the committed lock file doesn't cover fails here
-    docker run "${docker_args[@]}" init -backend=false -input=false -lockfile=readonly
-    docker run "${docker_args[@]}" validate
+    docker run "${docker_args[@]}" "$IMAGE" init -backend=false -input=false -lockfile=readonly
+    docker run "${docker_args[@]}" "$IMAGE" validate
   else
-    exec docker run "${docker_args[@]}" "$@"
+    exec docker run "${docker_args[@]}" "$IMAGE" "$@"
   fi
 }
 

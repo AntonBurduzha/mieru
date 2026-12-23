@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sourced by backup.sh and restore.sh after they set SCRIPT_NAME.
+# Sourced by backup.sh, restore.sh and restore-check.sh after they set SCRIPT_NAME.
 # The R2 keys and BACKUP_PASSPHRASE enter rclone's container as `-e NAME` with no value, and the
 # crypt password is obscured inside it from stdin, so none of them reaches an argv, a file or the output.
 # macOS ships bash 3.2: no associative arrays or mapfile, and no "${array[@]}" that may be
@@ -115,12 +115,29 @@ ch_counts() {
   ch_query "$query FORMAT TSV" | LC_ALL=C sort
 }
 
-volume_at() {
-  local service=$1 path=$2 container volume
-  container=$(compose ps -q "$service")
-  [[ -n $container ]] || return 1
-  volume=$(docker inspect -f "{{range .Mounts}}{{if eq .Destination \"$path\"}}{{.Name}}{{end}}{{end}}" "$container")
-  [[ -n $volume ]] || return 1
+# <psql option...> <SQL>: one statement over the container's local socket, no password
+pg_query() {
+  compose exec -T postgres psql -U mieru -d mieru -v ON_ERROR_STOP=1 -qAt "${@:1:$#-1}" -c "${!#}" </dev/null
+}
+
+# Prints <kind>/<stamp>.counts, read through crypt: it proves the stamp is complete and
+# BACKUP_PASSPHRASE decrypts it. Returns 1 when it can't be read or is empty
+read_manifest() {
+  local counts
+  counts=$(rclone_b cat "b:$1/$2.counts" </dev/null) || return 1
+  [[ -n $counts ]] || return 1
+  printf '%s\n' "$counts"
+}
+
+# The volume at clickhouse's /backups, where BACKUP writes and RESTORE reads. Called inside $(...),
+# so its die ends only the substitution: the caller's errexit stops the script
+backups_volume() {
+  local container volume=
+  container=$(compose ps -q clickhouse)
+  if [[ -n $container ]]; then
+    volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/backups"}}{{.Name}}{{end}}{{end}}' "$container")
+  fi
+  [[ -n $volume ]] || die "no volume at /backups in clickhouse: recreate clickhouse"
   printf '%s\n' "$volume"
 }
 
@@ -141,10 +158,14 @@ stamp_age() {
   printf '%dd %dh %dm\n' $((age / 86400)) $((age % 86400 / 3600)) $((age % 3600 / 60))
 }
 
+# [--with-manifest] <kind>: the stamps in the remote, sorted; with --with-manifest only those with
+# a <stamp>.counts, the complete backups
 remote_stamps() {
-  local listing name
+  local manifest=0 listing name
+  if [[ $1 == --with-manifest ]]; then manifest=1; shift; fi
   listing=$(rclone_b lsf "b:$1" </dev/null) || return 1
   while IFS= read -r name; do
+    if [[ $manifest -eq 1 && $name != *.counts ]]; then continue; fi
     name=${name%/}
     name=${name%%.*}
     if [[ $name =~ $STAMP_RE ]]; then printf '%s\n' "$name"; fi

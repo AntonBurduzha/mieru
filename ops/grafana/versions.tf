@@ -9,8 +9,10 @@ terraform {
   }
 
   # Cloudflare R2: the skip_* settings turn off the AWS-only calls R2 doesn't answer, and
-  # there is no use_lockfile, as R2 didn't keep its lock. The endpoint and bucket: backend.hcl
+  # there is no use_lockfile, as R2 didn't keep its lock. With endpoints unset, the endpoint
+  # comes from AWS_ENDPOINT_URL_S3, the keys from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
   backend "s3" {
+    bucket                      = "mieru-tfstate"
     key                         = "grafana/terraform.tfstate"
     region                      = "auto"
     use_path_style              = true

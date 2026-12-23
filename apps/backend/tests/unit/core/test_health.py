@@ -2,6 +2,7 @@ import asyncio
 from datetime import UTC, datetime
 
 import pytest
+from fastapi import Response
 
 from mieru.core import health
 
@@ -59,3 +60,32 @@ def test_pipeline_age_from_a_future_id_is_floored_at_zero() -> None:
 
 def test_pipeline_age_limit_is_30_seconds() -> None:
   assert health.PIPELINE_MAX_AGE_S == 30
+
+
+# ready (T33): the readiness answer that api and ingest share
+async def test_ready_reports_each_dependency_and_keeps_the_status_when_all_answer() -> None:
+  response = Response()
+
+  assert await health.ready(response, {"redis": ok, "postgres": ok}) == {
+    "redis": "ok",
+    "postgres": "ok",
+  }
+  assert response.status_code == 200
+
+
+async def test_ready_is_503_when_a_dependency_fails() -> None:
+  response = Response()
+
+  assert await health.ready(response, {"redis": ok, "clickhouse": broken}) == {
+    "redis": "ok",
+    "clickhouse": "error",
+  }
+  assert response.status_code == 503
+
+
+async def test_ready_is_503_when_a_probe_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
+  monkeypatch.setattr(health, "PROBE_TIMEOUT_S", 0.05)
+  response = Response()
+
+  assert await health.ready(response, {"redis": hangs}) == {"redis": "error"}
+  assert response.status_code == 503

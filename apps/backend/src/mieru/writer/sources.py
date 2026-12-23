@@ -1,8 +1,10 @@
-"""The traffic source and UTM tags of an event, from its URL and its referrer (decision 53)."""
+"""The traffic source and UTM tags of an event, from its URL and its referrer."""
 
 import re
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit
+
+from mieru.core.urls import host, parent_domains
 
 DIRECT = "Direct"
 UTM_KEYS = ("utm_source", "utm_medium", "utm_campaign")
@@ -60,7 +62,7 @@ class Source:
 def classify_source(url: str, referrer: str) -> Source:
   """The source of an event on url: its utm_source, else its referrer's name, else Direct."""
   utm_source, utm_medium, utm_campaign = utm_tags(url)
-  source = utm_source or referrer_source(referrer, page_host=_host(url))
+  source = utm_source or referrer_source(referrer, page_host=host(url))
   return Source(source, utm_source, utm_medium, utm_campaign)
 
 
@@ -74,31 +76,21 @@ def utm_tags(url: str) -> tuple[str, str, str]:
   return first[0], first[1], first[2]
 
 
-def referrer_source(referrer: str, *, page_host: str) -> str:
+def referrer_source(referrer: str, *, page_host: str | None) -> str:
   """The referrer's name, its host, or Direct when it has no host or is the page's own."""
-  host = _host(referrer)
-  if not host or host == page_host:
+  name = host(referrer)
+  if name is None or name == page_host:
     return DIRECT
-  return source_name(host)
+  return source_name(name)
 
 
 def source_name(host: str) -> str:
   """The name of a host, or of a parent domain of it; else the host itself."""
-  labels = host.split(".")
-  for start in range(len(labels)):
-    candidate = ".".join(labels[start:])
+  # Every known name has a dot, so the bare top-level label parent_domains skips never matches
+  for candidate in parent_domains(host):
     name = KNOWN_SOURCES.get(candidate)
     if name is not None:
       return name
     if GOOGLE.fullmatch(candidate):
       return "Google"
   return host
-
-
-def _host(url: str) -> str:
-  """The URL's host, lowercase, without its port and one leading "www."; "" when none."""
-  try:
-    host = urlsplit(url).hostname or ""
-  except ValueError:
-    return ""
-  return host.removeprefix("www.")

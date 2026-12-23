@@ -88,7 +88,7 @@ jobs:
 
   web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17
@@ -141,12 +141,12 @@ jobs:
           cache-dependency-path: apps/web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: The API types match the backend's schema
-        run: pnpm api:types && git diff --exit-code src/api/schema.d.ts
+        run: pnpm api:types && git diff --exit-code src/shared/api/schema.d.ts
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
-      - name: Size budgets (frontend.md section 2)
+      - name: Size budgets (frontend.md "Quality bar")
         run: pnpm size
       # Headless shell only: no test runs headed in CI
       - run: pnpm exec playwright install --with-deps --only-shell chromium
@@ -163,6 +163,21 @@ jobs:
           name: playwright-report
           path: apps/web/playwright-report/
           retention-days: 7
+      # lhci measures after Playwright and its api have exited, so the api runs here
+      - name: Lighthouse on five pages
+        run: |
+          uv run --directory ../backend uvicorn --factory mieru.api.app:create_app --port 8000 \
+            > "$RUNNER_TEMP/api.log" 2>&1 &
+          timeout 60 sh -c 'until curl -sf http://localhost:8000/health > /dev/null; do sleep 1; done'
+          pnpm lighthouse
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: lighthouse-report
+          path: apps/web/.lighthouseci/report/
+          include-hidden-files: true # the folder's name starts with a dot
+          if-no-files-found: ignore
+          retention-days: 7
 
   backup:
     runs-on: ubuntu-24.04
@@ -175,7 +190,7 @@ jobs:
         run: ops/backup/backup.test.sh
 
   # Alloy's validate builds no component: a value that only fails at run time shows in the
-  # rehearsal, not here. A Terraform plan against the stack runs on the Mac
+  # rehearsal, not here. The Terraform plan against the stack is grafana.yml's
   monitoring:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -188,6 +203,25 @@ jobs:
       - name: The Grafana Terraform is formatted and valid
         run: ops/grafana/tf.sh check
 
+  # The ops scripts against fakes of docker, infisical, gh and ssh: nothing reaches a server or
+  # the store, and diff-check.sh over throwaway git repos. The runner has the flock and GNU timeout
+  # deploy.test.sh needs
+  ops:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no job needs git credentials after checkout
+      - name: server-env.sh writes the server's env from the store's
+        run: ops/server-env.test.sh
+      - name: secrets.sh maps the store's folders and rotates the CI key
+        run: ops/secrets.test.sh
+      - name: deploy.sh writes the env from stdin before it migrates
+        run: ops/deploy.test.sh
+      - name: diff-check.sh reports removed tests and assertions
+        run: bash scripts/diff-check.test.sh
+
   # Every PR builds both images, so a broken image fails review
   image:
     needs: backend
@@ -197,38 +231,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # no job needs git credentials after checkout
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # The image carries it; DB-IP publishes a new one each month
-      - name: The country database
-        run: ops/fetch-geoip.sh
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - uses: ./.github/actions/images
         with:
-          context: .
-          file: apps/backend/Dockerfile
-          build-args: GIT_SHA=${{ github.sha }}
-          load: true
-          push: false
-          tags: mieru-app:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: Import smoke test
-        run: docker run --rm mieru-app:ci python -c "import mieru.api.app, mieru.ingest.app"
-      - name: The tracking script is in the image, within budget
-        run: docker run --rm mieru-app:ci python -c "from mieru.ingest.tracker import load_tracker; t = load_tracker(); assert t is not None and len(t.gzipped) <= 1024"
-      - name: The country database is in the image and answers
-        run: docker run --rm mieru-app:ci python -c "from pathlib import Path; from mieru.ingest.geo import open_geo; c = open_geo(Path('data/dbip-country-lite.mmdb')).country('8.8.8.8'); assert len(c) == 2 and c != 'ZZ', c; print(c)"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: apps/web/Dockerfile
-          load: true
-          push: false
-          tags: mieru-web:ci
-          # A scope of its own, so the two images don't evict each other's cache
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,scope=web,mode=max
-      - name: The web install works against a temporary folder
-        run: apps/web/deploy/install.test.sh mieru-web:ci
+          app-tags: mieru-app:ci
+          web-tags: mieru-web:ci
+          cache-to: true
 
   # A separate job, so only main ever holds a token that can write packages
   publish:
@@ -243,49 +250,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # no job needs git credentials after checkout
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The image carries it; DB-IP publishes a new one each month
-      - name: The country database
-        run: ops/fetch-geoip.sh
       # Mostly cache hits from the image job; still smoke-tested here, so the
-      # image pushed is exactly the one that was imported
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      # image pushed is exactly the one that was imported. GHCR names in lowercase
+      - uses: ./.github/actions/images
         with:
-          context: .
-          file: apps/backend/Dockerfile
-          build-args: GIT_SHA=${{ github.sha }}
-          load: true
-          push: false
-          # GHCR names in lowercase
-          tags: |
+          app-tags: |
             ghcr.io/antonburduzha/mieru-app:${{ github.sha }}
             ghcr.io/antonburduzha/mieru-app:main
-          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha
-      - name: Import smoke test
-        run: docker run --rm ghcr.io/antonburduzha/mieru-app:${{ github.sha }} python -c "import mieru.api.app, mieru.ingest.app"
-      - name: The tracking script is in the image, within budget
-        run: docker run --rm ghcr.io/antonburduzha/mieru-app:${{ github.sha }} python -c "from mieru.ingest.tracker import load_tracker; t = load_tracker(); assert t is not None and len(t.gzipped) <= 1024"
-      - name: The country database is in the image and answers
-        run: docker run --rm ghcr.io/antonburduzha/mieru-app:${{ github.sha }} python -c "from pathlib import Path; from mieru.ingest.geo import open_geo; c = open_geo(Path('data/dbip-country-lite.mmdb')).country('8.8.8.8'); assert len(c) == 2 and c != 'ZZ', c; print(c)"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: apps/web/Dockerfile
-          load: true
-          push: false
-          tags: |
+          web-tags: |
             ghcr.io/antonburduzha/mieru-web:${{ github.sha }}
             ghcr.io/antonburduzha/mieru-web:main
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha,scope=web
-      - name: The web install works against a temporary folder
-        run: apps/web/deploy/install.test.sh ghcr.io/antonburduzha/mieru-web:${{ github.sha }}
       # Both images or neither: deploy.sh pulls both for the commit
       - name: Push
         run: |
@@ -294,10 +274,12 @@ jobs:
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: publish
-    permissions: {}
+    # ops: a red test of deploy.sh or server-env.sh must not reach the server
+    needs: [publish, ops]
+    # The most deploy.yml's job may ask: an OIDC token for Infisical, which holds the deploy's
+    # secrets. GitHub holds none
+    permissions:
+      id-token: write
     uses: ./.github/workflows/deploy.yml
     with:
       sha: ${{ github.sha }}
-    secrets:
-      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

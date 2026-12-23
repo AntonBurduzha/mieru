@@ -56,7 +56,8 @@
 
 {$MIERU_DOMAIN} {
 	import security_headers
-	header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+	# connect-src: the host of terraform output faro_collector_url
+	header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://faro-collector-prod-eu-west-8.aws-eu-west-3-0.grafana.net; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 	log {
 		output stderr

@@ -5,21 +5,29 @@ rows in plain Python. A row's numbers are also checked against aggregate() with 
 filter added, since aggregate is itself checked against the rows (test_aggregate.py).
 """
 
-from collections import Counter
 from collections.abc import Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
-from tests.factories import insert_events, make_event
+from tests.factories import insert_events
 from tests.integration.stats.conftest import (
+  KYIV,
+  KYIV_DAYS,
+  KYIV_END,
+  KYIV_START,
+  ONE_DAY,
   ORDERED_BY,
+  SEEDED_DAYS,
+  SEEDED_END,
+  SEEDED_START,
   SUPPORTED,
-  entry_of,
-  exit_of,
+  T0,
   expected_breakdown,
-  visits_of,
+  most_common_value,
+  narrowed_by,
+  visit,
 )
 
 from mieru.core.clickhouse import ClickHouse
@@ -32,7 +40,6 @@ from mieru.writer.enrich import EventRow
 
 pytestmark = pytest.mark.integration
 
-KYIV = "Europe/Kyiv"
 ELEVEN = [
   "source",
   "utm_source",
@@ -47,54 +54,10 @@ ELEVEN = [
   "os",
 ]
 
-# The seed's ten UTC days, 2026-11-11 to 2026-11-20 (conftest's SEED_END is 2026-11-21)
-SEEDED_DAYS = DateRange(date(2026, 11, 11), date(2026, 11, 20))
-SEEDED_START = datetime(2026, 11, 11, tzinfo=UTC)
-SEEDED_END = datetime(2026, 11, 21, tzinfo=UTC)
-# Three Kyiv days inside them: local midnight is 22:00 UTC in November
-KYIV_DAYS = DateRange(date(2026, 11, 14), date(2026, 11, 16))
-KYIV_START = datetime(2026, 11, 13, 22, tzinfo=UTC)
-KYIV_END = datetime(2026, 11, 16, 22, tzinfo=UTC)
-
-# The built cases happen on one UTC day
-DAY = date(2026, 11, 5)
-ONE_DAY = DateRange(DAY, DAY)
-T0 = datetime(2026, 11, 5, 10, 0, tzinfo=UTC)
-
-
-def visit(
-  site_id: int,
-  session_id: int,
-  start: datetime,
-  steps: Sequence[tuple[int, str, str]],
-  **columns: object,
-) -> list[dict[str, object]]:
-  """A session's rows: each step is (seconds after start, event name, path)."""
-  visitor_id = 1_000 + session_id
-  return [
-    make_event(
-      site_id,
-      timestamp=start + timedelta(seconds=offset),
-      name=name,
-      pathname=pathname,
-      visitor_id=visitor_id,
-      session_id=session_id,
-      session_start=start,
-      **columns,
-    )
-    for offset, name, pathname in steps
-  ]
-
 
 def rows_of(out: Any) -> list[dict[str, object]]:
   """The breakdown's rows as the API sends them: only the fields that are set."""
   return [row.model_dump(exclude_none=True) for row in out.results]
-
-
-def most_common(values: Sequence[str]) -> str:
-  counts = Counter(values)
-  assert len(counts) > 1, f"the seed gives one value only ({counts}): a filter on it proves nothing"
-  return counts.most_common(1)[0][0]
 
 
 async def run_breakdown(
@@ -281,22 +244,9 @@ async def test_a_breakdown_with_a_filter_equals_the_answer_from_the_rows(
   metrics: list[str],
   prop: str,
 ) -> None:
-  visits = list(visits_of(seeded).values())
-  if prop == "page":
-    value = most_common([row.pathname for row in seeded if row.name == "pageview"])
-  elif prop == "entry_page":
-    value = most_common([entry_of(visit) for visit in visits])
-  elif prop == "exit_page":
-    value = most_common([exit_of(visit) for visit in visits])
-  else:
-    value = most_common([getattr(row, prop) for row in seeded])
-  narrowing: dict[str, Any] = (
-    {prop: value}
-    if prop in ("page", "entry_page", "exit_page")
-    else {"where": lambda row: getattr(row, prop) == value}
-  )
+  value = most_common_value(seeded, prop)
   expected = expected_breakdown(
-    seeded, SEEDED_START, SEEDED_END, by=by, metrics=metrics, **narrowing
+    seeded, SEEDED_START, SEEDED_END, by=by, metrics=metrics, **narrowed_by([Filter(prop, value)])
   )
   unfiltered = expected_breakdown(seeded, SEEDED_START, SEEDED_END, by=by, metrics=metrics)
   assert expected
