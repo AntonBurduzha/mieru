@@ -88,8 +88,9 @@
 | T30 | **Frontend monitoring and web vitals.** Real-user vitals, load times, JS errors and failed API calls through Grafana Faro into Grafana Cloud Frontend Observability, with its alerts; Lighthouse CI on every PR against the budgets of [frontend.md](frontend.md) section 2; no backend change | | T29, T32 | done |
 | T31 | **Cleanup comments.** Only the comments a line needs, in the web app, the backend, the tracker and then the infra files; no links from code to docs; the rule in [conventions.md](conventions.md) section 4 | | | done |
 | T33 | **Simplify and dedupe the backend.** One property list, one stats scope and query model, one service lifecycle, one URL parser, shared test fixtures, dead config removed; behaviour, endpoints and the OpenAPI schema unchanged, no test lost | | T31 | done |
-| T34 | **Simplify and dedupe the web app, the tracker and ops.** Unused web code removed, shared form and dashboard helpers, shared Vitest and Playwright helpers, one test library for the ops shell tests, a simpler `deploy.sh`, the Grafana Terraform with `for_each` and `moved` blocks, `diff-check.sh` watching `*.test.sh` | | T33 | todo |
-| T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30, T31, T34 | todo |
+| T34 | **Feature-Sliced web app, simplified, with the tracker.** The web app in Feature-Sliced Design layers (pages first), checked by Steiger; unused web code removed, shared form and dashboard helpers, shared Vitest and Playwright helpers, the tracker's tests tidied; `diff-check.sh` following renames and watching `*.test.sh` | | T33 | build |
+| T35 | **Simplify and dedupe ops.** One test library for the ops shell tests, a simpler `deploy.sh`, the Grafana Terraform with `for_each` and `moved` blocks, the backup scripts' shared helpers, the repeated image checks in CI said once | | T34 | todo |
+| T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30, T31, T35 | todo |
 
 ---
 
