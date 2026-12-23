@@ -34,6 +34,8 @@ Caddy routes `mieru.example/api/v1/...` to `api` on the dashboard's origin, so t
 | Sharing *(after MVP)* | `POST /sites/{id}/shared-links`; `GET /share/{slug}/stats/...` (no login, read-only) |
 | Billing *(after MVP)* | `GET /billing/usage`, `POST /billing/checkout`, `POST /billing/portal`, `POST /billing/webhook`. Stripe Checkout and webhooks, so no card data reaches Mieru |
 | Alerts *(after MVP)* | `GET/POST /sites/{id}/alerts`, `GET/POST /channels`, `POST /channels/{id}/verify` |
+| Tokens *(after MVP)* | `GET/POST /tokens`, `DELETE /tokens/{id}`: the API tokens of MCP and the Stats API |
+| MCP *(after MVP)* | `POST /mcp`, outside `/api/v1`; see "MCP" below |
 
 **Conventions.** JSON, with one error shape: `{"error": {"code", "message", "details"}}`. A site the user cannot access returns `404`, not `403`, so ids cannot be probed.
 
@@ -106,3 +108,16 @@ Under `/api/v1`. Any member of the site's organization may read; how they read C
 - **FastAPI's own `422`** for an unknown `period`, `interval` or `property`, a `limit` or `page` out of range, or a date that isn't `YYYY-MM-DD` or falls outside 1970-01-01 to 2105-12-31 (what ClickHouse's `DateTime` holds).
 - **Cached** in Redis, after the membership check ("The cache" in read-path.md).
 - **`change`** is always `null` until the comparison with the previous period *(after MVP)*.
+
+## MCP *(after MVP)*
+
+A read-only [Model Context Protocol](https://modelcontextprotocol.io/specification) server, so an AI assistant (Claude, ChatGPT, Cursor) can answer questions about a site's traffic. Two tasks build it, in the order of [roadmap.md](../roadmap.md), "After the MVP".
+
+- **Transport.** Stateless Streamable HTTP at `POST /mcp` in the `api` service, which Caddy routes on the dashboard's origin. Not stdio, which runs only on the user's own machine.
+- **Tools.** `list_sites`, then one tool per stats endpoint: `get_aggregate`, `get_timeseries`, `get_breakdown`, `get_realtime`, with the parameters of "Stats endpoints". Each calls the same function of `mieru.services.stats`, so the membership check, the cache and the validation rules hold as they are. Why four tools and not one `query_stats`: the endpoints differ in their parameters, and a typed schema per tool is easier for the model to fill in correctly. No tool changes anything.
+- **Auth, step 1: API tokens.** A user creates a token on a settings page and sends it as `Authorization: Bearer`. A token can only read, carries its user's memberships, is shown once and stored as a hash like a session, and a revoked one fails on the next call. Claude Code and Cursor take a header, so this step serves them. The same tokens are the Stats API's keys (D8).
+- **Auth, step 2: OAuth 2.1 with PKCE.** The discovery metadata, `/authorize` with login and consent, `/token` with refresh, and Client ID Metadata Documents, so claude.ai and ChatGPT connectors work. Its own task, being the larger and more sensitive.
+- **Budget.** An hourly budget of MCP calls per organization, a Redis counter like the login limiter, answering a tool error once it runs out.
+- **Logs** carry ids only: `mcp_call` (`tool`, `site_id`). Never a prompt, a parameter value or a token.
+
+The MCP Python SDK's API (stateless HTTP inside FastAPI, its auth hooks) is checked when each task's spec is written.
