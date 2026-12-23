@@ -35,15 +35,17 @@
 
 Planned after the launch, roughly in this order. Each gets a task id when it's next:
 
-1. Goals and custom-property breakdowns (D5)
-2. Shared links (D7)
-3. Comparison and CSV export (D8)
-4. Plans, quotas and usage (A3)
-5. Stripe in test mode (A4)
-6. Email alerts and the weekly report (A5, A6)
-7. Load tests and the rollup decision
-8. The Stats API (D8)
-9. A landing page
+1. API tokens and the MCP server (D9, and D8's API keys): read-only tokens, `/mcp` with the stats tools ([architecture/api.md](architecture/api.md), "MCP")
+2. OAuth for MCP connectors (D9), so claude.ai and ChatGPT connect
+3. Goals and custom-property breakdowns (D5)
+4. Shared links (D7)
+5. Comparison and CSV export (D8)
+6. Plans, quotas and usage (A3)
+7. Stripe in test mode (A4)
+8. Email alerts and the weekly report (A5, A6)
+9. Load tests and the rollup decision
+10. The Stats API (D8)
+11. A landing page
 
 ## Built
 

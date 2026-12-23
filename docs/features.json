@@ -128,6 +128,14 @@
     "passes": false
   },
   {
+    "id": "D9",
+    "feature": "A read-only MCP server: AI assistants list the sites and query their stats, with an API token or OAuth, within an hourly budget",
+    "scope": "after-mvp",
+    "task": "after MVP",
+    "check": "uv run --directory apps/backend pytest -k mcp",
+    "passes": false
+  },
+  {
     "id": "A1",
     "feature": "Sign up, verify email by link, log in, log out; the session lasts 30 days and ends at once on logout",
     "scope": "mvp",

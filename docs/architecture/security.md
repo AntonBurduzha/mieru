@@ -38,3 +38,4 @@ Some OpenTelemetry instrumentations record `client.address`, `url.path` or `url.
 ## After the MVP
 
 - **Account deletion:** `DELETE /api/v1/me` removes the user and their sole-member orgs and sites from Postgres, queues a ClickHouse delete for their events and sessions, and cancels any subscription. The UI says analytics data is gone within 24 hours.
+- **API tokens and OAuth for MCP** ([api.md](api.md), "MCP"): new assets, each handing over its user's read access to stats. Tokens are read-only, shown once, stored as hashes and revocable at once; OAuth gets its own review of redirect URIs, PKCE and token lifetimes.
