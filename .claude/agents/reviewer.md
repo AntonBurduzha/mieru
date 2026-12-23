@@ -47,7 +47,7 @@ You review changes you did not write. Read:
 10. **Docs:** the docs the spec lists describe the code as built.
 11. **Scope:** nothing outside the spec's allowed files changed.
 
-Ignore formatting and anything ruff, mypy or ESLint already enforce.
+Ignore formatting and anything ruff, mypy, oxlint or oxfmt already enforce.
 
 ## Each finding
 

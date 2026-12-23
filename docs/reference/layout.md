@@ -92,11 +92,11 @@ mieru/
     │   ├── pnpm-workspace.yaml   # written by pnpm: versions excused from its one-day minimumReleaseAge
     │   ├── index.html
     │   ├── vite.config.ts    # React, Tailwind, the router plugin, dev and preview proxy /api -> :8000, Vitest
-    │   ├── eslint.config.js, .prettierrc.json, tsconfig*.json
+    │   ├── .oxlintrc.jsonc, .oxfmtrc.json, tsconfig*.json  # oxlint's rules and oxfmt's options (decision 89)
     │   ├── steiger.config.ts # the Feature-Sliced Design checks `lint` runs (decision 88)
     │   ├── knip.json         # unused files and exports: `pnpm dlx knip`
     │   ├── playwright.config.ts  # starts the api and `vite preview` on :3000
-    │   ├── scripts/          # size.mjs: the gzipped budgets of frontend.md section 2, from the build's manifest; precompress.mjs (+ test): the .gz copies of dist/
+    │   ├── scripts/          # size.mjs: the gzipped budgets of frontend.md section 2, from the build's manifest; precompress.mjs (+ test): the .gz copies of dist/; lint-probe.sh, format-probe.sh: the kept rules still fire and the classes still sort, run by hand after an oxlint or oxfmt bump
     │   ├── Dockerfile        # the mieru-web image: dist/ and the install script, on busybox
     │   ├── deploy/           # install.sh: install-web, which deploy.sh runs into /opt/mieru/web; install.test.sh <image>
     │   ├── components.json   # shadcn config

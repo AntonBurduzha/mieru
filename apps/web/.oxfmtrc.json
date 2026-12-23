@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "semi": true,
+  "singleQuote": true,
+  "printWidth": 100,
+  "sortPackageJson": false,
+  "sortTailwindcss": {
+    "stylesheet": "./src/app/styles.css",
+    "functions": ["cn", "cva"]
+  },
+  "ignorePatterns": [
+    "dist",
+    "playwright-report",
+    "test-results",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "src/app/routeTree.gen.ts"
+  ]
+}

@@ -1,7 +1,7 @@
 ---
 id: T36
 title: oxlint and oxfmt in the web app
-status: build
+status: done
 features: []
 depends: [T34]
 branch: t36-oxlint-oxfmt
@@ -92,6 +92,18 @@ The web app is linted by oxlint (type-aware, with the TanStack plugins) and form
 - Risks: pnpm may ask to approve build scripts for the new packages (they ship platform binaries as optional dependencies, so normally none); the lockfile must hold the Linux binaries for CI and the `mieru-web` Docker build (`apps/web/Dockerfile` runs `pnpm install --frozen-lockfile`, devDependencies included).
 - Decision 89, "How the web app is linted and formatted": oxlint (type-aware through oxlint-tsgolint, the TanStack plugins as JS plugins) and oxfmt with Tailwind sorting, `semi: true`, formatting checked in `pnpm lint`; why: one fast Rust toolchain, Tailwind sorting without a plugin; alternative: Biome (no type-aware rules, no TanStack plugins).
 
+**From the build (slice 2):**
+- Versions: oxlint 1.99.0, oxlint-tsgolint 7.1.2000 (release age accepted). Config `apps/web/.oxlintrc.jsonc` (comments), from `npx @oxlint/migrate@1.99.0 --type-aware`, reviewed by hand; type-aware, `denyWarnings` and `reportUnusedDisableDirectives: "error"` live in its `options`, so `lint` is `oxlint && oxfmt --check && steiger ./src`. The resolved ESLint rules of `src/app/main.tsx`, `e2e/auth.spec.ts` and `scripts/size.mjs` were compared with the new config: the only gaps are the rules below.
+- Rules oxlint can't run, with their reason:
+  - `no-restricted-syntax` (the `dangerouslySetInnerHTML` selector): ESLint core only, not in oxlint; `react/no-danger` at `error` stands in, with the frontend.md section 8 comment.
+  - `@tanstack/query/no-void-query-fn`: needs type information, which JS plugins don't get (it returns early without `parserServices.program`); left out of the config, with a comment.
+  - `@tanstack/query/no-rest-destructuring`: runs, but its branch for a custom hook's query result needs types, so only direct `useQuery`-style calls are checked.
+  - `no-dupe-args`, `no-octal`: no oxlint rule; both are syntax errors in strict-mode ES modules, which every file is (`no-dupe-args` was already off for TS).
+  - React Compiler `config` and `gating` (react-hooks `recommended-latest`): oxlint's react plugin lacks them. Dropped at the review, with `eslint-plugin-react-hooks` and its `react-hooks-js` alias: config and gating validate React Compiler options the app doesn't set (gating errors come only from `dynamicGating`, config errors from options such as `sources`), so they can never fire, and they cost about 0.7 s of oxlint's ~1.4 s. `rules-of-hooks` and `exhaustive-deps` run in oxlint's native react plugin.
+- Carried over in another form: `no-undef` (oxlint nursery) and `typescript/no-unnecessary-condition` (nursery) enabled by name; `no-undef` only on `**/*.{js,mjs}`, as typescript-eslint turned it off for TS. `no-unused-vars` takes `["error", {}]`: oxlint's default ignores `^_` names, typescript-eslint's doesn't. `jsx-a11y/control-has-associated-label` and `anchor-ambiguous-text` were off in the preset and are dropped (the former's `includeRoles` option doesn't exist in oxlint). The `steiger.config.ts` `allowDefaultProject` setting and its comment are gone: oxlint-tsgolint infers a project for a file in no tsconfig.
+- Source edits beyond oxfmt's output: none. All 7 `eslint-disable-next-line` comments in `src` are still needed (each rule fires with its comment stripped) and are honoured as they are; oxlint reported no finding in the app.
+- `eslint` 9.39.5 stays in the lockfile, not in `package.json`: pnpm installs it as the peer of the TanStack plugins. The lockfile holds oxlint's `linux-x64-gnu`, `linux-x64-musl`, `linux-arm64-gnu` and `linux-arm64-musl` bindings; oxlint-tsgolint ships one `linux-x64` and one `linux-arm64` binary (no libc split). knip (`pnpm dlx knip@6`) reports nothing, so `knip.json` is unchanged.
+
 **Finish makes two commits (the developer's choice at gate 1):** `style(web): reformat with oxfmt` first, oxfmt's output only, green under the old tools (no web format check exists before this task); then the switch, with `.git-blame-ignore-revs` naming the first. PRs merge with merge commits, so the hash survives; tell the developer not to squash. Procedure:
 1. `git add -A && git commit -qm wip && git tag t36-final` (the final tree).
 2. Back to the spec commit's tree without `--hard`: `git restore --source=HEAD~1 --staged --worktree -- .` and remove the files the task added (listed by `git diff --name-only --diff-filter=A HEAD~1 HEAD`); then `git reset -q --soft HEAD~1`.
@@ -100,5 +112,40 @@ The web app is linted by oxlint (type-aware, with the TanStack plugins) and form
 5. `git diff t36-final HEAD --stat` must list only `.git-blame-ignore-revs`; then `git tag -d t36-final`.
 
 **Build progress:**
+- Run 1 started with "without lab" (2026-12-23): no lab, and no `qa` stand either, since the stand exists to feed the lab and this task changes tooling, not app behaviour; the `auto:` criteria and the journeys (criterion 8) stand in for it.
+- Slice 1 tests: `apps/web/scripts/format-probe.sh` (4 checks: `className` sorted, `cn()` sorted, two semicolon lines); fails now with "oxfmt is not installed". Validated against Prettier with semis forced on (passes) and the app's config (semicolon checks fail).
+- Slice 1 built: oxfmt 0.84.0 (release age accepted), `.oxfmtrc.json` from `--migrate=prettier` plus `semi: true` and `sortPackageJson: false` (keeps `package.json` key order); Prettier files deleted; hook runs `apps/web/node_modules/.bin/oxfmt` from `apps/web`, tracker keeps prettier. By hand: `package.json` +4 −5, `format.sh` +14 −9, `.oxfmtrc.json` 19; reformat 148 files. Criteria 1 (Prettier half), 2, 3, 7 pass; 6 passes only once the reformatted `schema.d.ts` is committed (the reformat changes it against HEAD; regeneration is byte-identical to oxfmt's output). `check.sh web`: typecheck, lint, vitest 336 ok. For slice 2 and the review: no ESLint rule clashes with oxfmt's output; the lockfile holds oxfmt's linux gnu/musl bindings (check oxlint's too); `prettier` stays in the lockfile through `@tanstack/router-generator`; `diff-check.sh --spec` flags the 148 reformatted files as outside the list and about 659 "removed assertion" lines that are semicolon rewrites.
+- Slice 2 tests: `apps/web/scripts/lint-probe.sh` runs the local oxlint with the `lint` script's oxlint flags on one probe `.tsx`; rules: `no-danger|no-restricted-syntax`, `no-floating-promises`, `only-throw-error`, `rules-of-hooks`, `alt-text`, `stable-query-client` (Query), `route-param-names` (Router); matches `<plugin>(<rule>)` or `<plugin>/<rule>:`. ESLint today reports exactly those 7 on the probe; fails now with "oxlint is not installed".
+- Slice 2 built: oxlint 1.99.0, oxlint-tsgolint 7.1.2000 (release age accepted); `.oxlintrc.jsonc` 447 lines from `@oxlint/migrate --type-aware`, reviewed by hand; `lint` is `oxlint && oxfmt --check && steiger ./src` with `typeAware`, `denyWarnings`, `reportUnusedDisableDirectives: "error"` in `options`; ESLint deps and `eslint.config.js` gone, `tsconfig.node.json` include −1; docs and decision 89 updated; `knip.json` unchanged (knip reports nothing). Rules not run and carried-over forms in "From the build (slice 2)". No source edits beyond oxfmt: all 7 disable comments still needed. Lockfile: oxlint linux gnu/musl x64/arm64, tsgolint linux x64/arm64. Criteria 1, 3, 4, 5, 9 pass; `check.sh web` ok (lint 2s, was 10s). `eslint` stays in the lockfile as a peer of the TanStack plugins.
+- The developer asked for before/after metrics (lint, format, hook, build, sizes, dependencies): "before" on a clone of `main` in the scratchpad, "after" on the final tree, both after slice 2 so no builder skews the times; results go into Review and the PR description.
+- Metrics (Apple M1, 8 cores; median of 5 runs after a warm-up; `bench.sh` in the scratchpad; "after" re-measured after the review fixes):
+
+  | | Before (ESLint, Prettier) | After (oxlint, oxfmt) | Change |
+  |---|---|---|---|
+  | Lint alone | 7.43 s | 0.67 s (type-aware) | 11× faster |
+  | Format check | 1.14 s | 0.34 s | 3.4× faster |
+  | Format write | 1.30 s | 0.33 s | 3.9× faster |
+  | Hook, one file | 0.19 s | 0.07 s | 2.7× faster |
+  | `pnpm lint` (whole script, Steiger included) | 8.15 s, no format check | 1.88 s, with format check | 4.3× faster |
+  | `pnpm build` | 3.87 s | 3.99-4.33 s over two runs | unchanged by this task (noise) |
+  | Gzipped sizes (login, site, CSS) | 142.0 / 203.6 / 9.8 KB | 142.0 / 203.6 / 9.8 KB | identical |
+  | Lint/format devDependencies | 10 | 5 | −5 |
+  | Packages in the lockfile | 1046 | 882 | −164 |
+  | `node_modules` | 595 MB (fresh install) | 647 MB | +52 MB: native binaries for darwin-arm64 (tsgolint 21 MB, oxlint 13 MB, oxfmt 7 MB) |
+- Full checks (`check.sh web --full`): typecheck, lint, vitest 336, build and size, journeys 10: 5 ok. QA skipped (see the first line).
+- Review: 0 must-fix, 3 should-fix, 2 nits. Fixed by one builder: the hook formats every file under `apps/web` with oxfmt and no longer falls back to prettier there (also nit 4); config and probe headers list the gaps instead of naming T36, decision 89 or the spec; React Compiler `config`/`gating`, the `react-hooks-js` alias and `eslint-plugin-react-hooks` dropped (the developer's choice; lint 1.4 s to 0.67 s); the probes name `.oxlintrc.jsonc` (nit 5). Probes, criteria 1, 4, 5, 7, 9 and `check.sh web` pass. No `(design)` finding, so no second review.
+- Verifier: NEED_HUMAN (criterion 10 at Finish; criterion 6's literal command after the reformat commit). Lab skipped ("without lab"). Status: test.
 
 ## Review
+**Reviewer, 2026-12-23:** 0 must-fix, 3 should-fix, 2 nits.
+1. [should-fix, fixed] `.claude/hooks/format.sh`: the hook formatted only TS/JS/CSS while `oxfmt --check` also covers JSON, HTML, YAML and Markdown under `apps/web`, so a Claude edit of `knip.json` would fail lint; the hook now runs oxfmt on every file under `apps/web`.
+2. [should-fix, fixed] `apps/web/.oxlintrc.jsonc:1`, both probes: comments named T36, decision 89 and the spec's Notes (conventions section 4); the config header now lists the rules not carried over, with reasons.
+3. [should-fix, fixed] `apps/web/.oxlintrc.jsonc`: React Compiler `config` and `gating` (alias `react-hooks-js`) could never fire and cost ~0.7 s per lint; dropped with `eslint-plugin-react-hooks` (the developer's choice), reason in Notes and decision 89.
+4. [nit, fixed with 1] `.claude/hooks/format.sh`: without `apps/web/node_modules` a web file fell back to config-less `npx prettier`; the hook now does nothing there.
+5. [nit, fixed] the probes named `.oxlintrc.json` where the config is `.oxlintrc.jsonc`.
+
+**Verifier, 2026-12-23: NEED_HUMAN.** 1 pass (exit 0) · 2 pass · 3 pass · 4 pass · 5 pass · 6 regenerated `schema.d.ts` byte-identical to the working copy; the literal `git diff --exit-code` passes only after the reformat commit (rerun at Finish) · 7 pass · 8 pass (`--full` 5 ok, journeys 10) · 9 pass · 10 human: at Finish · Scope clean (149 flagged files are oxfmt output; every web file compared byte for byte with oxfmt over `main`) · Test integrity clean (659 "removed assertion" lines are semicolon rewrites).
+
+**Metrics (before → after, Apple M1, median of 5):** lint 7.43 s → 0.67 s; format check 1.14 s → 0.34 s; format write 1.30 s → 0.33 s; hook 0.19 s → 0.07 s; `pnpm lint` 8.15 s (no format check) → 1.88 s (with it); build and gzipped sizes unchanged; lint/format devDependencies 10 → 5; lockfile packages 1046 → 882; `node_modules` 595 → 647 MB (native binaries).
+
+**Done, 2026-12-23:** the developer ran the checks and reviewed the diff in Zed, and confirmed it works; criterion 10 and criterion 6 as written checked after the two commits; final verdict DONE.
