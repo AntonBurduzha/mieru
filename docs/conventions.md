@@ -232,8 +232,8 @@ What each one sets up and checks: [reference/backend-tests.md](reference/backend
 | Editor save | ruff format, ruff check |
 | pre-commit | ruff format, ruff check, mypy |
 | Before a push, and every agent's checks | `scripts/check.sh` (`--full` adds what only CI runs otherwise: the pipeline test, the web build and its budgets, the journeys), and `scripts/diff-check.sh` |
-| Every PR (CI) | backend: ruff, format check, mypy, pytest with real databases, then `pytest -m e2e`. tracker: install from the lockfile, the build with its budget, the Playwright tests. image: the `mieru-app` build, which builds the tracker too, then the smoke tests (the apps import, the script is in the image within budget); the `mieru-web` build, then `install.test.sh` against a temporary folder. web: the API types regenerated with no diff, typecheck, lint, Vitest, the build within its size budgets, then the Playwright journeys against the real api with Postgres and Redis |
-| `main` (CI) | everything above, then both images pushed to GHCR, and the deploy |
+| Every PR (CI) | backend: ruff, format check, mypy, pytest with real databases, then `pytest -m e2e`. tracker: install from the lockfile, the build with its budget, the Playwright tests. image: the `mieru-app` build, which builds the tracker too, then the smoke tests (the apps import, the script is in the image within budget, the country database answers); the `mieru-web` build, then `install.test.sh` against a temporary folder, all in the `.github/actions/images` action. web: the API types regenerated with no diff, typecheck, lint, Vitest, the build within its size budgets, then the Playwright journeys against the real api with Postgres and Redis |
+| `main` (CI) | everything above, then `publish` rebuilds both images with their GHCR tags through the same action and pushes them, and the deploy |
 | On demand *(after MVP)* | k6 load and resilience scenarios against the server |
 
 ### 6.8 Tests written by agents

@@ -45,7 +45,7 @@ Every tool result stays in the context until the session ends, so read and print
 ## Commands
 From the repo root:
 - `scripts/check.sh [backend|web|tracker|all] [--full]`: the standard checks of the apps the branch changes (or those named), one line per passing step, and for a failing one its first 40 lines of errors and its full log in `.check/`. `--full` adds the backend's pipeline test, the web build with its size budgets and the web journeys
-- `scripts/diff-check.sh [--spec <spec>] [base]`: the files the branch changes against `main` with their line counts, those outside the spec's allowed files, and in tests every removed test or assertion and every new skip
+- `scripts/diff-check.sh [--spec <spec>] [base]`: the files the branch changes against `main` with their line counts, those outside the spec's allowed files, and in tests every removed test or assertion and every new skip; `bash scripts/diff-check.test.sh` tests it over throwaway git repos
 
 From `apps/backend`:
 - `uv run pytest -m "not integration and not e2e"`: unit tests, no services needed

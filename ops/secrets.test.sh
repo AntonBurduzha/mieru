@@ -8,7 +8,10 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=ops/testlib.sh
+. ops/testlib.sh
 
+readonly TL_NAME=secrets.test.sh TL_CRIT=2
 readonly SCRIPT=ops/secrets.sh
 readonly RUN_ID=$RANDOM$RANDOM
 readonly PROD_ID=t32-prod-$RUN_ID
@@ -18,11 +21,7 @@ readonly HOST=203.0.113.7
 FOLDERS=(server deploy restore grafana)
 PASSWORDS=(POSTGRES_PASSWORD CLICKHOUSE_PASSWORD CLICKHOUSE_READER_PASSWORD BACKUP_PASSPHRASE)
 
-# The /server names as the spec defines them: server.env.example's but the lines deploy.sh sets,
-# plus the token
-SERVER_NAMES=$(awk -F= '
-  /^[A-Za-z_][A-Za-z0-9_]*=/ && $1 != "MIERU_TAG" && $1 != "MIERU_ALLOY_CONFIG" && $1 != "MIERU_CLICKHOUSE_CONFIG" { print $1 }
-  END { print "GRAFANA_CLOUD_TOKEN" }' ops/server.env.example | LC_ALL=C sort -u)
+SERVER_NAMES=$(tl_store_names)
 readonly SERVER_NAMES
 readonly RESTORE_NAMES='R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY BACKUP_PASSPHRASE'
 readonly GRAFANA_NAMES='GRAFANA_URL GRAFANA_AUTH GRAFANA_SM_URL GRAFANA_SM_ACCESS_TOKEN AWS_ACCESS_KEY_ID
@@ -462,38 +461,17 @@ for name in INFISICAL_DEPLOY_IDENTITY_ID INFISICAL_GRAFANA_PLAN_IDENTITY_ID INFI
 done
 export PATH=$WORK/bin:$PATH
 
-CHECK=
 LAST_OUT=
 STATUS=0
 STDIN_FILE=/dev/null
-
-die() { printf 'secrets.test.sh: could not run: %s\n' "$*" >&2; exit 2; }
-start() { CHECK=$1; }
-pass() { printf 'ok - criterion 2: %s\n' "$CHECK"; }
-fail() {
-  printf 'not ok - criterion 2: %s\n    %s\n' "$CHECK" "$*"
-  : >"$WORK/reported"
-  exit 1
-}
 
 patterns() { cat "$WORK/secrets" "$WORK/generated" | awk 'NF'; }
 
 # Each dummy value replaced, so a failure's output never shows one
 redact() {
   patterns >"$WORK/patterns"
-  awk 'FILENAME == ARGV[1] { if (length($0)) s[++n] = $0; next }
-       { for (i = 1; i <= n; i++) while ((p = index($0, s[i])) > 0) $0 = substr($0, 1, p - 1) "<value>" substr($0, p + length(s[i])); print }' \
-    "$WORK/patterns" -
+  tl_redact_file "$WORK/patterns"
 }
-
-fail_run() {
-  printf 'not ok - criterion 2: %s\n    %s\n    its output, last 10 lines:\n' "$CHECK" "$*"
-  tail -n 10 "$LAST_OUT" | redact | sed 's/^/      /'
-  : >"$WORK/reported"
-  exit 1
-}
-
-count_lines() { printf '%s\n' "$1" | awk 'NF' | wc -l | tr -d ' '; }
 
 # Sets STATUS and LAST_OUT (stdout and stderr); stdin is $STDIN_FILE
 run_secrets() {
@@ -1029,37 +1007,16 @@ test_no_value_in_an_argv_or_output() {
 }
 
 main() {
-  local check status failed=0 total=0
   [[ $# -eq 0 ]] || { printf 'usage: ops/secrets.test.sh\n' >&2; exit 2; }
   [[ -f ops/server.env.example ]] || die "no ops/server.env.example"
-  for check in test_each_folder_runs_the_command_with_its_secrets test_bare_folder_opens_bash_with_its_secrets \
+  tl_run_checks test_each_folder_runs_the_command_with_its_secrets test_bare_folder_opens_bash_with_its_secrets \
     test_command_exit_status_is_kept test_check_reports_complete_folders test_check_reports_missing_names \
     test_check_wants_every_server_name test_check_wants_every_grafana_name test_generate_fills_an_empty_server test_generate_skips_set_names \
     test_import_server_copies_the_server_values test_import_server_refuses_a_non_empty_server \
     test_import_server_needs_mieru_host test_deploy_key_sets_a_new_key_in_deploy \
     test_deploy_key_replaces_the_servers_ci_line test_deploy_key_deletes_the_github_secret \
     test_deploy_key_leaves_no_temp_dir test_deploy_key_puts_no_private_key_in_an_argv_or_output \
-    test_deploy_key_needs_mieru_host test_no_value_in_an_argv_or_output; do
-    total=$((total + 1))
-    rm -f "$WORK/reported"
-    # Each check in a subshell of its own: a failure ends that check only
-    set +e
-    (
-      set -e
-      "$check"
-    )
-    status=$?
-    set -e
-    if [[ $status -ne 0 ]]; then
-      failed=$((failed + 1))
-      [[ -e $WORK/reported ]] || printf 'not ok - %s: stopped by a failing command, status %d\n' "$check" "$status"
-    fi
-  done
-  if [[ $failed -gt 0 ]]; then
-    printf 'secrets.test.sh: %d of %d checks failed\n' "$failed" "$total"
-    exit 1
-  fi
-  printf 'secrets.test.sh: all %d checks passed\n' "$total"
+    test_deploy_key_needs_mieru_host test_no_value_in_an_argv_or_output
 }
 
 main "$@"

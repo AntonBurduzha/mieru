@@ -42,26 +42,16 @@ parse_args() {
 
 # Only a stamp with a manifest: a backup without one is incomplete
 latest_stamp() {
-  local kind=$1 listing name newest=
-  listing=$(rclone_b lsf --files-only "b:$kind" </dev/null) || die "cannot list $kind/ in the remote"
-  while IFS= read -r name; do
-    [[ $name == *.counts ]] || continue
-    name=${name%.counts}
-    if [[ $name =~ $STAMP_RE && $name > $newest ]]; then newest=$name; fi
-  done <<<"$listing"
-  [[ -n $newest ]] || die "no complete $kind backup in the remote: no $kind/<stamp>.counts"
-  printf '%s\n' "$newest"
+  local stamps
+  stamps=$(remote_stamps --with-manifest "$1") || die "cannot list $1/ in the remote"
+  [[ -n $stamps ]] || die "no complete $1 backup in the remote: no $1/<stamp>.counts"
+  printf '%s\n' "${stamps##*$'\n'}"
 }
 
-# Reads a manifest, which proves the stamp is complete and BACKUP_PASSPHRASE decrypts it
-read_manifest() {
-  local kind=$1 stamp=$2 counts
-  counts=$(rclone_b cat "b:$kind/$stamp.counts" </dev/null) ||
-    die "cannot read $kind/$stamp.counts: no such backup, or BACKUP_PASSPHRASE is not the one it was made with"
-  [[ -n $counts ]] || die "$kind/$stamp.counts is empty"
+check_manifest() {
+  read_manifest "$1" "$2" >/dev/null ||
+    die "cannot read $1/$2.counts (no such backup, or BACKUP_PASSPHRASE is not the one it was made with), or it is empty"
 }
-
-pg_query() { compose exec -T postgres psql -U mieru -d mieru -v ON_ERROR_STOP=1 -qAt -c "$1" </dev/null; }
 
 refuse_unless_empty() {
   local pg ch
@@ -79,7 +69,7 @@ refuse_unless_empty() {
 download_clickhouse() {
   local volume
   STEP="download clickhouse/$CH_STAMP into /backups"
-  volume=$(volume_at clickhouse /backups) || die "no volume at /backups in clickhouse: recreate clickhouse"
+  volume=$(backups_volume)
   DOWNLOAD=1
   rclone_b --mount "$volume:/backups" copy "b:clickhouse/$CH_STAMP" "/backups/clickhouse/$CH_STAMP" </dev/null
 }
@@ -133,8 +123,8 @@ main() {
   if [[ $PG_STAMP == latest ]]; then PG_STAMP=$(latest_stamp postgres); fi
   if [[ $CH_STAMP == latest ]]; then CH_STAMP=$(latest_stamp clickhouse); fi
   STEP="read the manifests"
-  read_manifest postgres "$PG_STAMP"
-  read_manifest clickhouse "$CH_STAMP"
+  check_manifest postgres "$PG_STAMP"
+  check_manifest clickhouse "$CH_STAMP"
   log "postgres $PG_STAMP, clickhouse $CH_STAMP"
 
   refuse_unless_empty

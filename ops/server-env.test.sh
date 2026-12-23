@@ -5,7 +5,10 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=ops/testlib.sh
+. ops/testlib.sh
 
+readonly TL_NAME=server-env.test.sh TL_CRIT=1
 readonly SCRIPT=ops/server-env.sh
 readonly TOKEN_NAME=GRAFANA_CLOUD_TOKEN
 readonly TOKEN_FILE=secrets/grafana-cloud-token
@@ -19,11 +22,8 @@ mkdir "$WORK/out"
 : >"$WORK/secrets"
 : >"$WORK/runs"
 
-# The store's names as the spec defines them, so a name added to server.env.example needs no
-# change here: its names but the lines deploy.sh sets, plus the token
-NAMES=$(awk -F= '
-  /^[A-Za-z_][A-Za-z0-9_]*=/ && $1 != "MIERU_TAG" && $1 != "MIERU_ALLOY_CONFIG" && $1 != "MIERU_CLICKHOUSE_CONFIG" { print $1 }
-  END { print "GRAFANA_CLOUD_TOKEN" }' ops/server.env.example | LC_ALL=C sort -u)
+# From server.env.example, so a name added there needs no change here
+NAMES=$(tl_store_names)
 readonly NAMES
 CORE_NAMES=(MIERU_DOMAIN POSTGRES_PASSWORD CLICKHOUSE_PASSWORD CLICKHOUSE_READER_PASSWORD ACME_EMAIL
   R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY BACKUP_PASSPHRASE GRAFANA_OTLP_ENDPOINT
@@ -32,35 +32,14 @@ DEPLOY_LINES=$(printf 'MIERU_TAG=%032x%08x\nMIERU_ALLOY_CONFIG=%032x%08x\nMIERU_
   "$RUN_ID" 1 "$RUN_ID" 2 "$RUN_ID" 3)
 readonly DEPLOY_LINES
 
-CHECK=
 CASE=
 SERVER=
 LAST_OUT=
 LAST_LINE=
 STATUS=0
 
-die() { printf 'server-env.test.sh: could not run: %s\n' "$*" >&2; exit 2; }
-start() { CHECK=$1; }
-pass() { printf 'ok - criterion 1: %s\n' "$CHECK"; }
-fail() {
-  printf 'not ok - criterion 1: %s\n    %s\n' "$CHECK" "$*"
-  : >"$WORK/reported"
-  exit 1
-}
-
 # Each dummy value replaced, so a failure's output never shows one
-redact() {
-  awk 'FILENAME == ARGV[1] { if (length($0)) s[++n] = $0; next }
-       { for (i = 1; i <= n; i++) while ((p = index($0, s[i])) > 0) $0 = substr($0, 1, p - 1) "<value>" substr($0, p + length(s[i])); print }' \
-    "$WORK/secrets" -
-}
-
-fail_run() {
-  printf 'not ok - criterion 1: %s\n    %s\n    its output, last 10 lines:\n' "$CHECK" "$*"
-  tail -n 10 "$LAST_OUT" | redact | sed 's/^/      /'
-  : >"$WORK/reported"
-  exit 1
-}
+redact() { tl_redact_file "$WORK/secrets"; }
 
 # Sets STATUS, LAST_OUT (stdout and stderr) and LAST_LINE
 run_write() {
@@ -217,8 +196,6 @@ expected_env() {
     if [[ -n ${2-} ]]; then printf '%s\n' "$2"; fi
   } | LC_ALL=C sort
 }
-
-count_lines() { printf '%s\n' "$1" | awk 'NF' | wc -l | tr -d ' '; }
 
 # The names of <new> whose value differs from <old>'s; all of them with no <old>
 changed_between() {
@@ -537,37 +514,16 @@ test_no_dummy_value_in_any_output() {
 }
 
 main() {
-  local check status failed=0 total=0
   [[ $# -eq 0 ]] || { printf 'usage: ops/server-env.test.sh\n' >&2; exit 2; }
   [[ -f ops/server.env.example ]] || die "no ops/server.env.example"
-  for check in test_names_lists_the_store_names test_full_stream_writes_env_and_keeps_deploy_lines \
+  tl_run_checks test_names_lists_the_store_names test_full_stream_writes_env_and_keeps_deploy_lines \
     test_full_stream_writes_token_in_place test_last_line_counts_names_and_lists_changes \
     test_quoted_values_are_read_without_quotes test_same_stream_again_changes_nothing test_token_alone_changed \
     test_fresh_server_gets_env_and_token test_missing_name_is_refused test_unknown_name_is_refused \
     test_repeated_name_is_refused test_empty_value_is_refused test_unsafe_value_is_refused \
     test_unsafe_token_is_refused test_line_without_name_is_refused test_empty_stream_is_refused \
     test_changed_postgres_password_is_refused test_changed_backup_passphrase_is_refused \
-    test_no_dummy_value_in_any_output; do
-    total=$((total + 1))
-    rm -f "$WORK/reported"
-    # Each check in a subshell of its own: a failure ends that check only
-    set +e
-    (
-      set -e
-      "$check"
-    )
-    status=$?
-    set -e
-    if [[ $status -ne 0 ]]; then
-      failed=$((failed + 1))
-      [[ -e $WORK/reported ]] || printf 'not ok - %s: stopped by a failing command, status %d\n' "$check" "$status"
-    fi
-  done
-  if [[ $failed -gt 0 ]]; then
-    printf 'server-env.test.sh: %d of %d checks failed\n' "$failed" "$total"
-    exit 1
-  fi
-  printf 'server-env.test.sh: all %d checks passed\n' "$total"
+    test_no_dummy_value_in_any_output
 }
 
 main "$@"

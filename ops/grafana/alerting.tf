@@ -137,6 +137,11 @@ locals {
     }
   }
 
+  prom_groups = {
+    server   = { name = "Server", rules = local.server_rules }
+    pipeline = { name = "Pipeline", rules = local.pipeline_rules }
+  }
+
   web_app         = "app_id=\"${grafana_frontend_o11y_app.mieru.id}\""
   web_measurement = "{${local.web_app}, kind=\"measurement\"}"
   # A p75 on a handful of sessions is one slow session: a vital needs this many
@@ -203,13 +208,15 @@ locals {
   }
 }
 
-resource "grafana_rule_group" "server" {
-  name             = "Server"
+resource "grafana_rule_group" "prom" {
+  for_each = local.prom_groups
+
+  name             = each.value.name
   folder_uid       = grafana_folder.mieru.uid
   interval_seconds = 60
 
   dynamic "rule" {
-    for_each = local.server_rules
+    for_each = each.value.rules
     content {
       name           = rule.key
       condition      = "C"
@@ -259,62 +266,6 @@ resource "grafana_rule_group" "server" {
   }
 }
 
-# The same rule shape as Server's, on the apps' metrics
-resource "grafana_rule_group" "pipeline" {
-  name             = "Pipeline"
-  folder_uid       = grafana_folder.mieru.uid
-  interval_seconds = 60
-
-  dynamic "rule" {
-    for_each = local.pipeline_rules
-    content {
-      name           = rule.key
-      condition      = "C"
-      for            = rule.value.pending
-      no_data_state  = rule.value.no_data
-      exec_err_state = "Alerting"
-      annotations = {
-        summary = rule.value.summary
-      }
-
-      data {
-        ref_id         = "A"
-        datasource_uid = data.grafana_data_source.prom.uid
-        relative_time_range {
-          from = 600
-          to   = 0
-        }
-        model = jsonencode({
-          refId         = "A"
-          expr          = rule.value.expr
-          instant       = true
-          range         = false
-          intervalMs    = 1000
-          maxDataPoints = 43200
-        })
-      }
-
-      data {
-        ref_id         = "C"
-        datasource_uid = "-100"
-        relative_time_range {
-          from = 0
-          to   = 0
-        }
-        model = jsonencode({
-          refId      = "C"
-          type       = "threshold"
-          expression = "A"
-          datasource = { type = "__expr__", uid = "-100" }
-          conditions = [{
-            evaluator = { type = rule.value.op, params = [rule.value.threshold] }
-          }]
-        })
-      }
-    }
-  }
-}
-
 resource "grafana_rule_group" "web" {
   name             = "Web"
   folder_uid       = grafana_folder.mieru.uid
@@ -335,6 +286,7 @@ resource "grafana_rule_group" "web" {
       data {
         ref_id         = "A"
         datasource_uid = data.grafana_data_source.logs.uid
+        query_type     = "instant"
         relative_time_range {
           from = rule.value.window
           to   = 0
@@ -355,6 +307,7 @@ resource "grafana_rule_group" "web" {
         content {
           ref_id         = "B"
           datasource_uid = data.grafana_data_source.logs.uid
+          query_type     = "instant"
           relative_time_range {
             from = rule.value.window
             to   = 0

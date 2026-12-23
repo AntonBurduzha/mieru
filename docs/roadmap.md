@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| **Next** | T35 |
+| **Next** | T26 |
 | **Open questions** | IPv6: T03 publishes no AAAA record, so every visitor connects over IPv4; IPv6 on `edge` waits for T26. T24's criteria 7 and 8 (the backup timers on the server, the OPS2 restore drill) are checked on the new CX23 server after the merge; OPS2 flips to passing then, in its own commit. T25's server checks finish after its push and merge: Alloy on the server (before the merge), the failing-check email, and the app containers' memory limits from the drill's peaks, in their own commit with decision 79. T29's stand found that the prod image's registration answers `500` on `PermissionError: '.outbox'` but still commits the user row; it needs its own fix, and with the launch task gone no task owns the Resend sender (decision 60). T30 finishes after its merge: `grafana.yml` applies the Frontend Observability app, its `faro_collector_url` goes into `apps/web/src/shared/lib/faro.ts` (and its host into the CSP if it differs) in its own commit, then criterion 9 on the rehearsal; the `Web no Faro measurement` watchdog alerts until a session arrives. |
 | **Updated** | 2026-12-23 |
 
@@ -90,7 +90,7 @@
 | T33 | **Simplify and dedupe the backend.** One property list, one stats scope and query model, one service lifecycle, one URL parser, shared test fixtures, dead config removed; behaviour, endpoints and the OpenAPI schema unchanged, no test lost | | T31 | done |
 | T34 | **Feature-Sliced web app, simplified, with the tracker.** The web app in Feature-Sliced Design layers (pages first), checked by Steiger; unused web code removed, shared form and dashboard helpers, shared Vitest and Playwright helpers, the tracker's tests tidied; `diff-check.sh` following renames and watching `*.test.sh` | | T33 | done |
 | T36 | **oxlint and oxfmt in the web app.** ESLint replaced by oxlint (TanStack rules through JS plugins, type-aware rules through `oxlint-tsgolint`), Prettier by oxfmt with Tailwind class sorting, semicolons at the end of statements (`semi: true`), the reformat in its own commit | | T34 | done |
-| T35 | **Simplify and dedupe ops.** One test library for the ops shell tests, a simpler `deploy.sh`, the Grafana Terraform with `for_each` and `moved` blocks, the backup scripts' shared helpers, the repeated image checks in CI said once | | T34 | build |
+| T35 | **Simplify and dedupe ops.** One test library for the ops shell tests, a simpler `deploy.sh`, the Grafana Terraform with `for_each` and `moved` blocks, the backup scripts' shared helpers, the repeated image checks in CI said once | | T34 | done |
 | T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30, T31, T35 | todo |
 
 ---
