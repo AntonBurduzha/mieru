@@ -67,6 +67,10 @@ Python computes the ratios from ClickHouse's counts with `round`; they are 0 for
 
 Python fills the gaps, not `WITH FILL`, since it knows the range and makes the labels; its timezone data and ClickHouse's must agree.
 
+**The comparison** (`compare=previous_period`). `mieru.stats.periods` works out the previous period, pure: `compared_until` is the range up to today (`DateRange(first, min(last, today))`), and `previous_range` is as many days just before `first`, or `None` when it would start before 1970-01-01 or the range starts after today. The previous period is one more pair of the same queries, under the same site, timezone and filters, sent with the current pair through one `asyncio.gather`, so a compared request waits as long as a plain one and sends up to four queries.
+- The aggregate counts the previous period over `previous_bounds`: the previous range's UTC bounds, its last day cut at the time of day it is now when the range runs through today, so today at 14:37 is measured against yesterday 00:00-14:37 and not a whole day. `mieru.stats.metrics.change` turns the two counts into the change: whole percent for the counts (`None` from 0), points for `bounce_rate` and seconds for `visit_duration` (`None` without previous visits, which come with the sessions row). Only event metrics asked means no sessions query, for either period.
+- The timeseries lists the previous range's buckets, whole days, at the current interval, so the chart draws a whole yesterday under a running today. The two lists pair by index, hours across a clock change too (a 25-hour day against a 24-hour one), and the comparison is shorter when the range runs past today.
+
 ## Breakdowns
 
 **One table per property.** A breakdown groups the rows of the table that holds the property, under the aggregate's scope and filters. So a row's numbers are the aggregate's with that row's filter added (a click on a row shows them on the cards), and no query needs a join to fit in the reader's 256 MiB.
@@ -89,7 +93,7 @@ Any other metric is `422 unsupported_metric`: it would need a join, which nothin
 
 ## The cache
 
-Every stats answer is one Redis string (`mieru.stats.cache`), keyed `cache:stats:` and a SHA-256 of the query: the kind, the site, its timezone, the UTC bounds, the interval, the metrics in order, the filters in any order, the property and the page. No key shows a filter value; "today" gets a new key at the site's midnight.
+Every stats answer is one Redis string (`mieru.stats.cache`), keyed `cache:stats:` and a SHA-256 of the query: the kind, the site, its timezone, the UTC bounds, the interval, the metrics in order, the filters in any order, the property and the page. A compared query adds `compare` and the previous range's UTC bounds, so a comparison is never served from a plain entry and a month's comparison gets a new key each day; a plain query's key is as it was, and the TTL follows the current range. No key shows a filter value; "today" gets a new key at the site's midnight.
 
 | Range | TTL |
 |---|---|
@@ -110,7 +114,7 @@ The services check the membership and the parameters first, so a refused or fore
 
 The limits live in the profile, not in `SETTINGS` sent by the app: `readonly=1` refuses writes and any `SETTINGS` in a query, so no query can raise its own limits. The client waits 15 s, longer than the server's 10 s.
 
-The totals leave over 1 GiB of the server's 2 GiB cap for the writer's inserts, merges and caches. Past either total (two dashboard loads at once can pass 16 queries) ClickHouse answers 202 or 241, a `503` the dashboard retries. The memory total protects inserts; the count can rise once a load test measures it.
+The totals leave over 1 GiB of the server's 2 GiB cap for the writer's inserts, merges and caches. Past either total (a dashboard load with the comparison sends about 17 queries, two loads at once more) ClickHouse answers 202 or 241, a `503` the dashboard retries. The memory total protects inserts; the count can rise once a load test measures it.
 
 **Busy is `503`.** `ClickHouse.select` turns these into `503 stats_unavailable`, logging `stats_unavailable` with the code:
 - a request that got no answer (refused, reset, timed out: the driver's `OperationalError` with no code);

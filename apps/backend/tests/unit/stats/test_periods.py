@@ -10,6 +10,7 @@ from itertools import pairwise
 import pytest
 
 from mieru.core.errors import ValidationFailed
+from mieru.stats import periods
 from mieru.stats.periods import (
   DateRange,
   Interval,
@@ -317,3 +318,122 @@ def test_hour_buckets_over_two_days_run_on_across_midnight() -> None:
 def test_utc_hour_buckets_carry_a_zero_offset() -> None:
   labels = buckets(DateRange(date(2026, 11, 1), date(2026, 11, 1)), "UTC", "hour")
   assert labels == [f"2026-11-01T{hour:02d}:00:00+00:00" for hour in range(24)]
+
+
+# T38: the previous period, for the comparison. Dates are written out by hand.
+
+
+@pytest.mark.parametrize(
+  ("period", "first", "last"),
+  [
+    pytest.param("today", date(2026, 11, 14), date(2026, 11, 14), id="today_against_yesterday"),
+    pytest.param("yesterday", date(2026, 11, 13), date(2026, 11, 13), id="yesterday"),
+    pytest.param("7d", date(2026, 11, 2), date(2026, 11, 8), id="7d"),
+    pytest.param("30d", date(2026, 9, 17), date(2026, 10, 16), id="30d"),
+    # The month is 15 days old: its first 15 days are compared with the 15 days before them
+    pytest.param("month", date(2026, 10, 17), date(2026, 10, 31), id="month_mid_way"),
+    # 12mo is 350 days old (Dec 1 2025 to Nov 15 2026)
+    pytest.param("12mo", date(2024, 12, 16), date(2025, 11, 30), id="12mo_to_date"),
+  ],
+)
+def test_previous_range_of_each_period_is_the_same_days_just_before_it(
+  period: Period, first: date, last: date
+) -> None:
+  dates = resolve_period(period, TODAY)
+
+  assert periods.previous_range(dates, TODAY) == DateRange(first, last)
+
+
+def test_previous_range_of_a_month_on_dec_23_is_nov_8_to_30() -> None:
+  today = date(2026, 12, 23)
+  dates = resolve_period("month", today)
+
+  assert periods.previous_range(dates, today) == DateRange(date(2026, 11, 8), date(2026, 11, 30))
+
+
+@pytest.mark.parametrize(
+  ("today", "first", "last"),
+  [
+    pytest.param(date(2026, 11, 20), date(2026, 10, 12), date(2026, 10, 31), id="the_20th"),
+    pytest.param(date(2026, 11, 25), date(2026, 10, 7), date(2026, 10, 31), id="the_25th"),
+  ],
+)
+def test_previous_range_of_a_month_grows_with_the_days_gone(
+  today: date, first: date, last: date
+) -> None:
+  dates = resolve_period("month", today)
+
+  assert periods.previous_range(dates, today) == DateRange(first, last)
+
+
+def test_previous_range_of_a_past_custom_range_is_as_long_and_just_before_it() -> None:
+  dates = DateRange(date(2026, 11, 1), date(2026, 11, 3))
+
+  assert periods.previous_range(dates, TODAY) == DateRange(date(2026, 10, 29), date(2026, 10, 31))
+
+
+def test_previous_range_of_a_past_range_ignores_today() -> None:
+  # A whole past 12 months is compared with the whole 12 months before it
+  dates = resolve_period("12mo", date(2026, 11, 15))
+  later = date(2027, 3, 1)
+
+  assert periods.previous_range(dates, later) == DateRange(date(2024, 12, 1), date(2025, 11, 30))
+
+
+def test_previous_range_crosses_a_leap_day() -> None:
+  dates = DateRange(date(2028, 3, 1), date(2028, 3, 3))
+
+  assert periods.previous_range(dates, date(2028, 6, 1)) == DateRange(
+    date(2028, 2, 27), date(2028, 2, 29)
+  )
+
+
+def test_previous_range_may_start_on_the_first_day_of_1970() -> None:
+  dates = DateRange(date(1970, 1, 4), date(1970, 1, 6))
+  one_day = DateRange(date(1970, 1, 2), date(1970, 1, 2))
+
+  assert periods.previous_range(dates, TODAY) == DateRange(date(1970, 1, 1), date(1970, 1, 3))
+  assert periods.previous_range(one_day, TODAY) == DateRange(date(1970, 1, 1), date(1970, 1, 1))
+
+
+@pytest.mark.parametrize(
+  "dates",
+  [
+    pytest.param(DateRange(date(1970, 1, 1), date(1970, 1, 7)), id="starts_on_the_first_day"),
+    pytest.param(DateRange(date(1970, 1, 3), date(1970, 1, 5)), id="would_start_in_1969"),
+    pytest.param(DateRange(date(1970, 1, 1), date(1970, 1, 1)), id="the_first_day_alone"),
+  ],
+)
+def test_previous_range_is_none_when_it_would_start_before_1970(dates: DateRange) -> None:
+  assert periods.previous_range(dates, TODAY) is None
+
+
+@pytest.mark.parametrize(
+  ("dates", "until"),
+  [
+    pytest.param(
+      DateRange(date(2026, 11, 1), date(2026, 11, 30)),
+      DateRange(date(2026, 11, 1), date(2026, 11, 15)),
+      id="a_month_to_today",
+    ),
+    pytest.param(
+      DateRange(date(2025, 12, 1), date(2026, 11, 30)),
+      DateRange(date(2025, 12, 1), date(2026, 11, 15)),
+      id="12mo_to_today",
+    ),
+    pytest.param(
+      DateRange(date(2026, 11, 9), date(2026, 11, 15)),
+      DateRange(date(2026, 11, 9), date(2026, 11, 15)),
+      id="a_range_ending_today",
+    ),
+    pytest.param(
+      DateRange(date(2026, 11, 1), date(2026, 11, 3)),
+      DateRange(date(2026, 11, 1), date(2026, 11, 3)),
+      id="a_past_range",
+    ),
+  ],
+)
+def test_previous_period_compares_a_range_only_up_to_today(
+  dates: DateRange, until: DateRange
+) -> None:
+  assert periods.compared_until(dates, TODAY) == until

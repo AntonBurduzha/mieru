@@ -1137,3 +1137,120 @@ async def test_another_organizations_member_gets_404_for_a_site_whose_answer_is_
 
   assert response.status_code == 404, response.text
   assert error(response)["code"] == "not_found"
+
+
+# T38: compare=previous_period on aggregate and timeseries
+
+COMPARED = [
+  pytest.param("aggregate", {"period": "today", "metrics": "visitors"}, id="aggregate"),
+  pytest.param(
+    "timeseries", {"period": "today", "interval": "day", "metrics": "visitors"}, id="timeseries"
+  ),
+]
+
+
+def compared_body(endpoint: str, *, compare: bool) -> dict[str, object]:
+  """What COMPARED's queries answer for one visitor yesterday and one today, with or without it."""
+  if endpoint == "aggregate":
+    return {"results": {"visitors": {"value": 1, "change": 0 if compare else None}}}
+  body: dict[str, object] = {"results": [{"date": "2026-11-20", "visitors": 1}]}
+  if compare:
+    body["comparison"] = [{"date": "2026-11-19", "visitors": 1}]
+  return body
+
+
+@pytest.mark.parametrize(("endpoint", "params"), COMPARED)
+@pytest.mark.parametrize("other", ["yesterday", "year_over_year", "Previous_Period"])
+async def test_compare_other_than_previous_period_is_fastapis_own_422(
+  auth_client: httpx.AsyncClient,
+  caller: Caller,
+  db_session: AsyncSession,
+  redis_db: Redis,
+  endpoint: str,
+  params: dict[str, str],
+  other: str,
+) -> None:
+  site = await site_of(db_session, caller)
+
+  response = await get_stats(auth_client, caller, site.id, endpoint, {**params, "compare": other})
+
+  assert response.status_code == 422, response.text
+  body = error(response)
+  assert body["code"] == "validation_failed"
+  details = body["details"]
+  assert isinstance(details, dict)
+  assert "reason" not in details
+  assert [problem["loc"] for problem in details["errors"]] == [["query", "compare"]]
+  assert await cache_keys(redis_db) == []
+
+
+@pytest.mark.parametrize(("endpoint", "params"), COMPARED)
+async def test_compare_on_another_organizations_site_answers_404(
+  auth_client: httpx.AsyncClient,
+  caller: Caller,
+  db_session: AsyncSession,
+  ch: AsyncClient,
+  redis_db: Redis,
+  endpoint: str,
+  params: dict[str, str],
+) -> None:
+  own = await site_of(db_session, caller)
+  foreign = await make_site(db_session)
+  await db_session.commit()
+  for site in (own, foreign):
+    await insert_events(
+      ch,
+      [
+        page_view(site.id, NOW - timedelta(days=1, hours=2)),
+        page_view(site.id, NOW - timedelta(hours=1)),
+      ],
+    )
+  asked = {**params, "compare": "previous_period"}
+  control = await get_stats(auth_client, caller, own.id, endpoint, asked)
+  assert control.status_code == 200, control.text
+  assert control.json() == compared_body(endpoint, compare=True)
+  stored = await cache_keys(redis_db)
+
+  response = await get_stats(auth_client, caller, foreign.id, endpoint, asked)
+
+  assert response.status_code == 404, response.text
+  assert error(response)["code"] == "not_found"
+  assert await cache_keys(redis_db) == stored
+
+
+@pytest.mark.parametrize(("endpoint", "params"), COMPARED)
+@pytest.mark.parametrize("compared_first", [True, False], ids=["compared_first", "plain_first"])
+async def test_compare_and_a_plain_answer_never_share_a_cache_entry(
+  auth_client: httpx.AsyncClient,
+  caller: Caller,
+  db_session: AsyncSession,
+  ch: AsyncClient,
+  redis_db: Redis,
+  endpoint: str,
+  params: dict[str, str],
+  compared_first: bool,
+) -> None:
+  site = await site_of(db_session, caller)
+  await insert_events(
+    ch,
+    [
+      page_view(site.id, NOW - timedelta(days=1, hours=2)),
+      page_view(site.id, NOW - timedelta(hours=1)),
+    ],
+  )
+  order = [True, False] if compared_first else [False, True]
+
+  for compare in order:
+    asked = {**params, "compare": "previous_period"} if compare else params
+    response = await get_stats(auth_client, caller, site.id, endpoint, asked)
+    assert response.status_code == 200, response.text
+    assert response.json() == compared_body(endpoint, compare=compare)
+
+  keys = await cache_keys(redis_db)
+  assert len(keys) == 2, keys
+  # Each repeat is served from its own entry, and neither adds one
+  for compare in order:
+    asked = {**params, "compare": "previous_period"} if compare else params
+    repeat = await get_stats(auth_client, caller, site.id, endpoint, asked)
+    assert repeat.json() == compared_body(endpoint, compare=compare)
+  assert await cache_keys(redis_db) == keys

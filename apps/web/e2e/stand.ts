@@ -156,6 +156,18 @@ export async function standUp(page: Page, prefix: string): Promise<Stand> {
   return { siteId: site.id, domain: site.domain };
 }
 
+/** One more site for the logged-in user, as `POST /api/v1/sites` makes it: no seed, no events. */
+export async function addSite(page: Page, prefix: string): Promise<Stand> {
+  const domain = `${prefix}-${randomUUID().slice(0, 8)}.example`;
+  const created = await page.request.post('/api/v1/sites', {
+    data: { domain },
+    headers: { Origin: ORIGIN },
+  });
+  expect(created.status()).toBe(201);
+  const site = (await created.json()) as { id: number; domain: string };
+  return { siteId: site.id, domain: site.domain };
+}
+
 export interface Aggregate {
   results: Record<string, { value: number }>;
 }

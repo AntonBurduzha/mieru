@@ -2,10 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 
-import type { Site } from '@/entities/site';
+import { type Site, VERIFY_TIMEOUT_MS, verifyQuery } from '@/entities/site';
 import { Button } from '@/shared/ui/button';
-
-import { VERIFY_TIMEOUT_MS, verifyQuery } from '../api/verify';
 
 const WAITING = 'Waiting for the first event…';
 const INSTALLED = 'Installed: Mieru received the first event';

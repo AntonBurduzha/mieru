@@ -55,8 +55,8 @@ Fields, every value a string: `sid`, `start` and `last` (event times in ms), `so
 The api holds `state.clickhouse`, a `ClickHouse(settings, reader=True)`; `mieru.api.deps` has `get_clickhouse` and `ClickHouseDep`. A refused parameter is `ValidationFailed` with `details={"reason": ...}`.
 
 - `mieru.stats.events.has_events(ch, site_id)`: the install check.
-- `mieru.stats.periods` (pure): `Period`, `Interval`, `DateRange(first, last)`, `resolve_period(period, today, *, date_from, date_to)`, `utc_bounds(dates, timezone)`, `choose_interval(dates, interval)`, `buckets(dates, timezone, interval)`.
-- `mieru.stats.metrics`: `Metric`, `METRICS`, `EVENT_METRICS`, `SESSION_METRICS`, `AGGREGATE_DEFAULT`, `TIMESERIES_DEFAULT`, `parse_metrics(raw, *, default)`.
+- `mieru.stats.periods` (pure): `Period`, `Interval`, `Compare` (`previous_period`), `EPOCH`, `DateRange(first, last)`, `resolve_period(period, today, *, date_from, date_to)`, `utc_bounds(dates, timezone)`, `compared_until(dates, today)`, `previous_range(dates, today)` (`None` before 1970), `previous_bounds(dates, timezone, now)` (the aggregate's previous UTC bounds, cut at now's time of day), `choose_interval(dates, interval)`, `buckets(dates, timezone, interval)`.
+- `mieru.stats.metrics`: `Metric`, `METRICS`, `EVENT_METRICS`, `SESSION_METRICS`, `AGGREGATE_DEFAULT`, `TIMESERIES_DEFAULT`, `DIFFERENCE_METRICS`, `parse_metrics(raw, *, default)`, `change(metric, current, previous, previous_visits)`.
 - `mieru.stats.breakdowns` (pure): `BreakdownProperty`, the one property list; `BREAKDOWN_PROPERTIES = get_args(BreakdownProperty)`; `VISIT_PAGES`, `BREAKDOWN_METRICS`, `order_metric(by)`, `parse_breakdown_metrics(raw, by)`.
 - `mieru.stats.filters`: `FILTER_PROPERTIES` (the same tuple as `BREAKDOWN_PROPERTIES`), `Filter(property, value)`, `parse_filters(raw)`.
 - `mieru.stats.query_builder` (pure):
@@ -65,12 +65,12 @@ The api holds `state.clickhouse`, a `ClickHouse(settings, reader=True)`; `mieru.
   - `events_query(scope, *, interval=None)`, `sessions_query(scope, *, interval=None)`.
   - `events_breakdown_query(scope, *, by, limit, offset)`, `sessions_breakdown_query(scope, *, by, limit=None, offset=None, keys=None)`.
   - `realtime_query(site_id, *, since)`.
-- `mieru.stats.queries`, each building one `Scope` per call: `aggregate(ch, site_id, *, timezone, dates, metrics, filters)`, `timeseries(..., interval, ...)`, `breakdown(..., by, metrics, filters, limit, page)`, `current_visitors(ch, site_id, *, now)`.
+- `mieru.stats.queries`, each building one `Scope` per call: `aggregate(ch, site_id, *, timezone, dates, metrics, filters)`, `compared_aggregate(..., dates, previous, ...)` (`previous` the UTC bounds; each metric's `(value, change)`), `timeseries(..., interval, ...)`, `breakdown(..., by, metrics, filters, limit, page)`, `current_visitors(ch, site_id, *, now)`.
 - `mieru.stats.cache`: `stats_key(kind, site_id, parts)`, `range_ttl(end, now)`, `REALTIME_TTL_S`, `cached(redis, key, ttl_s, model, compute, *, kind)`. `kind` is a `StatsKind` (`aggregate`, `timeseries`, `breakdown`, `realtime`), the same string its key was built with.
-- `mieru.services.stats`: `get_aggregate`, `get_timeseries`, `get_breakdown`, each `(session, redis, ch, user_id, site_id, stats_range, ...)` (a breakdown's `property` is the parameter `by`); `get_realtime(session, redis, ch, user_id, site_id)`; `readable_site`.
+- `mieru.services.stats`: `get_aggregate`, `get_timeseries`, `get_breakdown`, each `(session, redis, ch, user_id, site_id, stats_range, ...)` (a breakdown's `property` is the parameter `by`; the aggregate and the timeseries take `compare`); `get_realtime(session, redis, ch, user_id, site_id)`; `range_entry(kind, site, dates, *, metrics, filters, ..., compare=None)`; `readable_site`; `site_today(timezone)`.
 - `mieru.schemas.stats`:
   - `StatsRange(period, date_from, date_to, metrics, filters)`: the query model of the aggregate, timeseries and breakdown routes (`Annotated[StatsRange, Query()]`, aliases `from` and `to`).
-  - `MetricValue`, `AggregateOut`, `TimeseriesPoint`, `TimeseriesOut`, `BreakdownRow`, `BreakdownOut`, `RealtimeOut`. `TimeseriesPoint` and `BreakdownRow` share the metric fields of `MetricFields`.
+  - `MetricValue`, `AggregateOut`, `TimeseriesPoint`, `TimeseriesOut`, `BreakdownRow`, `BreakdownOut`, `RealtimeOut`. `TimeseriesPoint` and `BreakdownRow` share the metric fields of `MetricFields`. `MetricValue.change` is `int | None`; `TimeseriesOut.comparison` is `list[TimeseriesPoint] | None`, `None` without `compare`.
 
 ### Ingest
 
@@ -155,7 +155,7 @@ Spans: `"<METHOD> <route>"` (just `"<METHOD>"` for an unmatched path), `writer.b
 
 Names reserved so later work fits. Don't build them in MVP tasks.
 
-- Stats API: metric `conversion_rate`; properties `goal`, `prop:<key>`; filter `goal==<goal_id>`; `compare=previous_period`; `GET .../stats/export` (CSV); the same stats under `/api/v1/share/{slug}/stats/...`.
+- Stats API: metric `conversion_rate`; properties `goal`, `prop:<key>`; filter `goal==<goal_id>`; `GET .../stats/export` (CSV); the same stats under `/api/v1/share/{slug}/stats/...`.
 - Endpoints: `GET /api/v1/sites/{site_id}/shared-links`, `DELETE /api/v1/shared-links/{id}`, `PATCH /api/v1/alerts/{id}`, `DELETE /api/v1/me` (deletes the account and all its data), `GET/POST /api/v1/api-keys`, `DELETE /api/v1/api-keys/{id}`, `POST /api/v1/client-errors` (frontend errors, rate limited).
 - Error codes: `plan_limit_reached`, `invalid_signature`.
 - Services: `services/plans.py`.

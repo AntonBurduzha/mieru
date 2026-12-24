@@ -4,9 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { formatCompact, formatNumber } from '@/shared/lib/format';
 import {
+  cardsLoaded,
   choosePreset,
   findCard,
   lastCells,
+  lastQuery,
   renderDashboard,
   searchOf,
   showTable,
@@ -141,5 +143,145 @@ describe('the stat cards', () => {
       expect(screen.getByText('Stats are busy. Retrying…')).toBeInTheDocument();
       expect(screen.queryByText('845')).not.toBeInTheDocument();
     });
+  });
+});
+
+type Tone = 'up' | 'down' | 'muted';
+
+// The colour a change is drawn in, by the token's class on it or on the element holding it
+function toneOf(element: HTMLElement): Tone | null {
+  if (element.closest('.text-up')) return 'up';
+  if (element.closest('.text-down')) return 'down';
+  if (element.closest('.text-muted-foreground')) return 'muted';
+  return null;
+}
+
+function arrowIn(card: HTMLElement): Element | null {
+  return card.querySelector('svg[aria-hidden="true"]');
+}
+
+describe('the stat cards, compared with the previous period', () => {
+  it('ask the API to compare with the previous period', async () => {
+    const { aggregates } = renderDashboard('/sites/1', { totals: TOTALS });
+
+    await cardsLoaded();
+
+    expect(lastQuery(aggregates).get('compare')).toBe('previous_period');
+  });
+
+  it('show a rise in visitors as its percent with an arrow, in the good colour', async () => {
+    renderDashboard('/sites/1', { totals: TOTALS, changes: { visitors: 12 } });
+
+    const card = await findCard('visitors');
+    const change = await within(card).findByText('12%');
+
+    expect(toneOf(change)).toBe('up');
+    expect(arrowIn(card)).not.toBeNull();
+  });
+
+  it('show a fall in pageviews as its percent without a minus, in the bad colour', async () => {
+    renderDashboard('/sites/1', { totals: TOTALS, changes: { pageviews: -7 } });
+
+    const card = await findCard('pageviews');
+    const change = await within(card).findByText('7%');
+
+    expect(toneOf(change)).toBe('down');
+    expect(card).not.toHaveTextContent('-');
+    expect(arrowIn(card)).not.toBeNull();
+  });
+
+  it('show a fall in bounce rate in points, in the good colour', async () => {
+    renderDashboard('/sites/1', { totals: TOTALS, changes: { bounce_rate: -3 } });
+
+    const card = await findCard('bounce_rate');
+    const change = await within(card).findByText('3 pts');
+
+    expect(toneOf(change)).toBe('up');
+    expect(arrowIn(card)).not.toBeNull();
+  });
+
+  it('show a rise in bounce rate in points, in the bad colour', async () => {
+    renderDashboard('/sites/1', { totals: TOTALS, changes: { bounce_rate: 5 } });
+
+    const change = await within(await findCard('bounce_rate')).findByText('5 pts');
+
+    expect(toneOf(change)).toBe('down');
+  });
+
+  it('show a rise in visit duration in seconds, in the good colour', async () => {
+    renderDashboard('/sites/1', { totals: TOTALS, changes: { visit_duration: 8 } });
+
+    const rise = await within(await findCard('visit_duration')).findByText('8s');
+    expect(toneOf(rise)).toBe('up');
+  });
+
+  it('show a fall in visit duration as the absolute duration, in the bad colour', async () => {
+    renderDashboard('/sites/1', { totals: TOTALS, changes: { visit_duration: -75 } });
+
+    const fall = await within(await findCard('visit_duration')).findByText('1m 15s');
+
+    expect(toneOf(fall)).toBe('down');
+  });
+
+  it('show no change as 0% muted, with no arrow', async () => {
+    renderDashboard('/sites/1', { totals: TOTALS, changes: { visits: 0 } });
+
+    const card = await findCard('visits');
+    const change = await within(card).findByText('0%');
+
+    expect(toneOf(change)).toBe('muted');
+    expect(arrowIn(card)).toBeNull();
+  });
+
+  it('show nothing when there is no change to compare, a null', async () => {
+    renderDashboard('/sites/1', { totals: TOTALS, changes: { visitors: 12 } });
+    await within(await findCard('visitors')).findByText('12%');
+
+    const card = await findCard('visits');
+
+    expect(card).toHaveTextContent(/^Visits\s*912$/);
+    expect(arrowIn(card)).toBeNull();
+    expect(card).not.toHaveAccessibleName(/previous period/);
+  });
+
+  it('end their accessible name with the change', async () => {
+    renderDashboard('/sites/1', {
+      totals: TOTALS,
+      changes: { visitors: 12, pageviews: -7, bounce_rate: -3, visit_duration: 8, visits: 0 },
+    });
+    await within(await findCard('visitors')).findByText('12%');
+
+    expect(await findCard('visitors')).toHaveAccessibleName(
+      'Unique visitors 845, up 12% on the previous period',
+    );
+    expect(await findCard('pageviews')).toHaveAccessibleName(/, down 7% on the previous period$/);
+    expect(await findCard('bounce_rate')).toHaveAccessibleName(
+      /, down 3 (pts|points) on the previous period$/,
+    );
+    expect(await findCard('visit_duration')).toHaveAccessibleName(
+      /, up (8s|8 seconds) on the previous period$/,
+    );
+  });
+
+  it('say nothing of a previous period in the name of an unchanged card', async () => {
+    renderDashboard('/sites/1', { totals: TOTALS, changes: { visits: 0, visitors: 12 } });
+    await within(await findCard('visitors')).findByText('12%');
+
+    expect(await findCard('visits')).not.toHaveAccessibleName(/\b(up|down)\b/);
+  });
+
+  it('keep clicking a card for the chart metric', async () => {
+    const { router, user } = renderDashboard('/sites/1', {
+      totals: TOTALS,
+      changes: { pageviews: -7 },
+    });
+    await within(await findCard('pageviews')).findByText('7%');
+
+    await user.click(await findCard('pageviews'));
+
+    await waitFor(() => {
+      expect(searchOf(router).get('metric')).toBe('pageviews');
+    });
+    expect(searchOf(router).has('compare')).toBe(false);
   });
 });

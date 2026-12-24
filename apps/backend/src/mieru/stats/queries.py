@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 
@@ -14,6 +15,7 @@ from mieru.stats.metrics import (
   SESSION_METRICS,
   Metric,
   bounce_rate,
+  change,
   visit_duration,
 )
 from mieru.stats.periods import DateRange, Interval, buckets, day_label, hour_label, utc_bounds
@@ -42,14 +44,31 @@ async def aggregate(
   filters: Sequence[Filter],
 ) -> dict[Metric, int]:
   """Each metric over the whole range, in the order asked."""
-  event_rows, session_rows = await run(
-    ch, site_id, timezone=timezone, dates=dates, metrics=metrics, filters=filters
-  )
-  # A query without GROUP BY answers one row, zeros included
-  values = metric_values(
-    event_rows[0] if event_rows else NOTHING, session_rows[0] if session_rows else NOTHING
-  )
+  values = await totals(ch, make_scope(site_id, timezone, dates, filters), metrics)
   return {metric: values[metric] for metric in metrics}
+
+
+async def compared_aggregate(
+  ch: ClickHouse,
+  site_id: int,
+  *,
+  timezone: str,
+  dates: DateRange,
+  previous: tuple[datetime, datetime],
+  metrics: Sequence[Metric],
+  filters: Sequence[Filter],
+) -> dict[Metric, tuple[int, int | None]]:
+  """Each metric over the range and its change since the previous UTC bounds, in the order asked."""
+  scope = make_scope(site_id, timezone, dates, filters)
+  start, end = previous
+  # The previous period's pair of queries is in flight with the current pair
+  current, before = await asyncio.gather(
+    totals(ch, scope, metrics), totals(ch, replace(scope, start=start, end=end), metrics)
+  )
+  return {
+    metric: (current[metric], change(metric, current[metric], before[metric], before["visits"]))
+    for metric in metrics
+  }
 
 
 async def timeseries(
@@ -63,9 +82,8 @@ async def timeseries(
   filters: Sequence[Filter],
 ) -> list[TimeseriesPoint]:
   """One point per bucket of the range, oldest first, zeros where nothing happened."""
-  event_rows, session_rows = await run(
-    ch, site_id, timezone=timezone, dates=dates, metrics=metrics, filters=filters, interval=interval
-  )
+  scope = make_scope(site_id, timezone, dates, filters)
+  event_rows, session_rows = await run(ch, scope, metrics, interval=interval)
   # ClickHouse returns only the buckets that have rows; the labels find them again
   by_events = {label(row[0], timezone): row[1:] for row in event_rows}
   by_sessions = {label(row[0], timezone): row[1:] for row in session_rows}
@@ -129,18 +147,19 @@ def label(key: int | date, timezone: str) -> str:
   return day_label(key) if isinstance(key, date) else hour_label(key, timezone)
 
 
+async def totals(ch: ClickHouse, scope: Scope, metrics: Sequence[Metric]) -> dict[Metric, int]:
+  """Every metric over the scope; those from a query no metric asked needs stay 0."""
+  event_rows, session_rows = await run(ch, scope, metrics)
+  # A query without GROUP BY answers one row, zeros included
+  return metric_values(
+    event_rows[0] if event_rows else NOTHING, session_rows[0] if session_rows else NOTHING
+  )
+
+
 async def run(
-  ch: ClickHouse,
-  site_id: int,
-  *,
-  timezone: str,
-  dates: DateRange,
-  metrics: Sequence[Metric],
-  filters: Sequence[Filter],
-  interval: Interval | None = None,
+  ch: ClickHouse, scope: Scope, metrics: Sequence[Metric], *, interval: Interval | None = None
 ) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
   """The rows of the events query and of the sessions query, run at the same time."""
-  scope = make_scope(site_id, timezone, dates, filters)
   # Both requests are in flight together: the slower one sets the wait, not their sum
   return await asyncio.gather(
     fetch(ch, events_query(scope, interval=interval), needed=needs(metrics, EVENT_METRICS)),

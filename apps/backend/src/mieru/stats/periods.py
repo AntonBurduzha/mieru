@@ -11,7 +11,10 @@ from mieru.core.errors import ValidationFailed
 
 Period = Literal["today", "yesterday", "7d", "30d", "month", "12mo", "custom"]
 Interval = Literal["hour", "day"]
+Compare = Literal["previous_period"]
 
+# The first day ClickHouse's DateTime holds: no previous period starts before it
+EPOCH = date(1970, 1, 1)
 # A custom range: one year at most, a leap year's included
 MAX_DAYS = 366
 # Hourly buckets for a range of up to two days: at most 50 points on the chart
@@ -85,6 +88,45 @@ def utc_bounds(dates: DateRange, timezone: str) -> tuple[datetime, datetime]:
   start = datetime.combine(dates.first, time(), zone)
   end = datetime.combine(dates.last + timedelta(days=1), time(), zone)
   return start.astimezone(UTC), end.astimezone(UTC)
+
+
+def compared_until(dates: DateRange, today: date) -> DateRange:
+  """The part of the range a comparison measures: the days up to today, the future left out."""
+  return DateRange(dates.first, min(dates.last, today))
+
+
+def previous_range(dates: DateRange, today: date) -> DateRange | None:
+  """As many days as compared_until holds, just before the range.
+
+  None when they would start before 1970, or when the range starts after today and so has
+  no day to compare yet.
+  """
+  compared = compared_until(dates, today)
+  if compared.days < 1:
+    return None
+  first = compared.first - timedelta(days=compared.days)
+  if first < EPOCH:
+    return None
+  return DateRange(first, compared.first - timedelta(days=1))
+
+
+def previous_bounds(
+  dates: DateRange, timezone: str, now: datetime
+) -> tuple[datetime, datetime] | None:
+  """The previous range as UTC instants, for the aggregate.
+
+  When the range runs through today, its last day stops at the time of day it is now, so a
+  running day is measured against the same hours of the day before, not a whole day.
+  """
+  zone = ZoneInfo(timezone)
+  local_now = now.astimezone(zone)
+  previous = previous_range(dates, local_now.date())
+  if previous is None:
+    return None
+  start, end = utc_bounds(previous, timezone)
+  if dates.last >= local_now.date():
+    end = datetime.combine(previous.last, local_now.time(), zone).astimezone(UTC)
+  return start, end
 
 
 def choose_interval(dates: DateRange, interval: Interval | None) -> Interval:

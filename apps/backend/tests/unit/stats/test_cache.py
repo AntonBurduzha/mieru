@@ -5,12 +5,17 @@ text, the metrics as a list, the filters as [property, value] pairs.
 """
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 
 import pytest
+import time_machine
 
+from mieru.models import Site
+from mieru.services.stats import range_entry
 from mieru.stats import cache
 from mieru.stats.cache import REALTIME_TTL_S, range_ttl, stats_key
+from mieru.stats.periods import DateRange
 
 KEY = re.compile(r"cache:stats:[0-9a-f]{64}")
 SITE_ID = 42
@@ -129,3 +134,59 @@ def test_a_range_that_ended_less_than_2_hours_ago_is_kept_30_seconds(end: dateti
 
 def test_realtime_is_kept_10_seconds() -> None:
   assert REALTIME_TTL_S == 10
+
+
+# T38: a compared answer and a plain one never share a key
+
+KYIV_SITE = Site(id=SITE_ID, timezone="Europe/Kyiv")
+WEEK = DateRange(date(2026, 11, 14), date(2026, 11, 20))
+PREVIOUS: Literal["previous_period"] = "previous_period"
+
+
+def entry(
+  dates: DateRange,
+  *,
+  compare: Literal["previous_period"] | None,
+  kind: str = "aggregate",
+  at: datetime = NOW,
+) -> tuple[str, int]:
+  """range_entry for the site, with time held at `at` (NOW is 2026-11-20 12:00 UTC)."""
+  with time_machine.travel(at, tick=False):
+    return range_entry(kind, KYIV_SITE, dates, metrics=["visitors"], filters=[], compare=compare)
+
+
+@pytest.mark.parametrize("kind", ["aggregate", "timeseries"])
+def test_compare_gives_a_key_apart_from_the_plain_one(kind: str) -> None:
+  plain_key, _ = entry(WEEK, compare=None, kind=kind)
+  compared_key, _ = entry(WEEK, compare=PREVIOUS, kind=kind)
+
+  assert KEY.fullmatch(plain_key)
+  assert KEY.fullmatch(compared_key)
+  assert compared_key != plain_key
+
+
+def test_compare_gives_the_same_key_to_the_same_comparison() -> None:
+  assert entry(WEEK, compare=PREVIOUS)[0] == entry(WEEK, compare=PREVIOUS)[0]
+
+
+def test_compare_keys_follow_the_previous_bounds() -> None:
+  # The month is the same range on the 20th and the 25th, but it is compared with the 20
+  # days before it, then with the 25
+  month = DateRange(date(2026, 11, 1), date(2026, 11, 30))
+
+  on_the_20th = entry(month, compare=PREVIOUS)[0]
+  on_the_25th = entry(month, compare=PREVIOUS, at=NOW + timedelta(days=5))[0]
+
+  assert on_the_20th != on_the_25th
+
+
+@pytest.mark.parametrize(
+  ("dates", "ttl_s"),
+  [
+    pytest.param(WEEK, 30, id="a_range_with_today"),
+    pytest.param(DateRange(date(2026, 10, 1), date(2026, 10, 7)), 86_400, id="a_past_range"),
+  ],
+)
+def test_compare_keeps_the_ttl_of_the_current_range(dates: DateRange, ttl_s: int) -> None:
+  assert entry(dates, compare=None)[1] == ttl_s
+  assert entry(dates, compare=PREVIOUS)[1] == ttl_s

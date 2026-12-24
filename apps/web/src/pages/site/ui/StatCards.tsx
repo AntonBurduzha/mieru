@@ -1,9 +1,10 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 
+import { Change } from '@/entities/site';
 import { cn } from '@/shared/lib/cn';
 import { Skeleton } from '@/shared/ui/skeleton';
 
-import type { Totals } from '../api/queries';
+import type { Aggregate } from '../api/queries';
 import { formatMetric, METRIC_LABELS } from '../lib/labels';
 import { type Metric, METRICS } from '../model/search';
 import { useStatsProblem } from '../model/useStatsProblem';
@@ -14,7 +15,7 @@ export function StatCards({
   metric,
   onSelect,
 }: {
-  aggregate: UseQueryResult<Totals>;
+  aggregate: UseQueryResult<Aggregate>;
   metric: Metric;
   onSelect: (metric: Metric) => void;
 }) {
@@ -24,7 +25,8 @@ export function StatCards({
       <StatsProblem query={aggregate} problem={problem} what="the numbers" className="min-h-27.5" />
     );
   }
-  const totals = aggregate.data;
+  const totals = aggregate.data?.totals;
+  const changes = aggregate.data?.changes;
   return (
     // The cards' right and bottom hairlines: the panel's own border hides the outer ones
     <ul
@@ -33,7 +35,7 @@ export function StatCards({
     >
       {METRICS.map((m) => (
         <li key={m} className={cn(m === 'visitors' && 'max-sm:col-span-2')}>
-          {/* As tall as a card with its change line, which comes with the comparison */}
+          {/* As tall as a card whose change has dropped under its value */}
           <button
             type="button"
             aria-pressed={m === metric}
@@ -51,11 +53,23 @@ export function StatCards({
             {totals === undefined ? (
               <Skeleton className="mt-2 h-[31px] w-16" />
             ) : (
-              <span
-                className="mt-2 text-[28px] leading-[1.1] font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums"
-                title={formatMetric(m, totals[m])}
-              >
-                {formatMetric(m, totals[m], { compact: true })}
+              <span className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 whitespace-nowrap">
+                <span className="text-[28px] leading-[1.1] font-semibold tracking-[-0.02em] tabular-nums">
+                  <span title={formatMetric(m, totals[m])}>
+                    {formatMetric(m, totals[m], { compact: true })}
+                  </span>
+                  {/* The name's comma, unseen: in the number's own box, since a browser joins
+                      the flex items' text with a space, which would land before it */}
+                  {changes?.[m] != null && <span className="text-[0px]">,</span>}
+                </span>
+                {/* The space, like the label's, is for a name built without layout; flex
+                    renders none */}
+                {changes?.[m] != null && (
+                  <>
+                    {' '}
+                    <Change metric={m} change={changes[m]} />
+                  </>
+                )}
               </span>
             )}
           </button>

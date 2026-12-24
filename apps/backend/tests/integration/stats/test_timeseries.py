@@ -6,15 +6,36 @@ twice).
 """
 
 from collections import Counter
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
 from tests.factories import insert_events, make_event, page_view
+from tests.integration.api.conftest import (
+  DEFAULT_IP,
+  PASSWORD,
+  Account,
+  Caller,
+  auth_settings_for,
+  build_auth_app,
+  get_stats,
+  logged_in,
+  register_and_verify,
+  site_of,
+)
+from tests.integration.conftest import serve
 from tests.integration.stats.conftest import KYIV, entry_of, exit_of, expected_metrics, visits_of
 
 from mieru.core.clickhouse import ClickHouse
+from mieru.core.config import Settings
+from mieru.models import Site
 from mieru.schemas.stats import TimeseriesPoint
 from mieru.stats.filters import Filter
 from mieru.stats.metrics import Metric
@@ -345,3 +366,163 @@ async def test_timeseries_with_an_entry_page_filter_places_each_visit_and_its_ev
     | counted.get(hour, {"visits": 0, "pageviews": 0})
     for hour in range(24)
   ]
+
+
+# T38: the previous period's buckets, through the API (the one place the comparison is
+# specified). Time is frozen at NOW, 2026-11-20 12:00 UTC
+
+
+@dataclass(frozen=True)
+class Api:
+  client: httpx.AsyncClient
+  caller: Caller
+
+
+@pytest.fixture
+async def api(
+  settings: Settings, tmp_path: Path, db_session: AsyncSession, redis_db: Redis
+) -> AsyncIterator[Api]:
+  """The api app on the test's session and a logged-in owner, as tests/integration/api has."""
+  auth_settings = auth_settings_for(settings, tmp_path)
+  async with serve(build_auth_app(auth_settings, db_session)) as client:
+    client.headers["X-Real-IP"] = DEFAULT_IP
+
+    async def register(*, email: str | None = None, password: str = PASSWORD) -> Account:
+      return await register_and_verify(client, auth_settings, email=email, password=password)
+
+    yield Api(client, await logged_in(client, register, db_session))
+
+
+async def trend(
+  api: Api, site: Site, params: dict[str, str], *, compare: bool = True
+) -> dict[str, list[dict[str, object]]]:
+  """The timeseries answer, asked with compare=previous_period unless told not to."""
+  asked = {**params, "compare": "previous_period"} if compare else params
+  response = await get_stats(api.client, api.caller, site.id, "timeseries", asked)
+  assert response.status_code == 200, response.text
+  body: dict[str, list[dict[str, object]]] = response.json()
+  return body
+
+
+def utc(month: int, day: int, hour: int = 10) -> datetime:
+  return datetime(2026, month, day, hour, tzinfo=UTC)
+
+
+async def test_compare_carries_the_previous_7_days_with_their_own_dates_zeros_included(
+  api: Api, db_session: AsyncSession, ch: AsyncClient
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await insert_events(
+    ch,
+    [
+      # The previous 7 days, Nov 7 to 13: two visitors on the 9th, one on the 13th, even
+      # after 12:00, since the buckets are whole days
+      page_view(site.id, utc(11, 9), visitor_id=1),
+      page_view(site.id, utc(11, 9, 15), visitor_id=2),
+      page_view(site.id, utc(11, 13, 20), visitor_id=3),
+      # The 7 days to now: one visitor on the 15th and one on the 20th
+      page_view(site.id, utc(11, 15), visitor_id=4),
+      page_view(site.id, utc(11, 20, 11), visitor_id=5),
+      # Before both
+      page_view(site.id, utc(11, 6), visitor_id=6),
+    ],
+  )
+
+  body = await trend(api, site, {"period": "7d", "metrics": "visitors,pageviews"})
+
+  assert set(body) == {"results", "comparison"}
+  current = {"2026-11-15": (1, 1), "2026-11-20": (1, 1)}
+  assert body["results"] == [
+    {"date": day, "visitors": current.get(day, (0, 0))[0], "pageviews": current.get(day, (0, 0))[1]}
+    for day in [f"2026-11-{n}" for n in range(14, 21)]
+  ]
+  previous = {"2026-11-09": (2, 2), "2026-11-13": (1, 1)}
+  assert body["comparison"] == [
+    {
+      "date": day,
+      "visitors": previous.get(day, (0, 0))[0],
+      "pageviews": previous.get(day, (0, 0))[1],
+    }
+    for day in [f"2026-11-{n:02d}" for n in range(7, 14)]
+  ]
+
+
+async def test_compare_is_absent_without_compare(
+  api: Api, db_session: AsyncSession, ch: AsyncClient
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await insert_events(ch, [page_view(site.id, utc(11, 9)), page_view(site.id, utc(11, 20, 11))])
+
+  body = await trend(api, site, {"period": "7d"}, compare=False)
+
+  assert set(body) == {"results"}
+  assert len(body["results"]) == 7
+
+
+async def test_compare_month_mid_way_has_fewer_buckets_than_the_results(
+  api: Api, db_session: AsyncSession, ch: AsyncClient
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await insert_events(
+    ch,
+    [
+      page_view(site.id, utc(10, 12)),
+      page_view(site.id, utc(10, 31)),
+      page_view(site.id, utc(11, 2)),
+    ],
+  )
+
+  body = await trend(api, site, {"period": "month"})
+
+  # Nov 1 to 30 on the chart; compared with Oct 12 to 31, the 20 days before the month's
+  # first 20 (today is the 20th)
+  assert [point["date"] for point in body["results"]] == [f"2026-11-{n:02d}" for n in range(1, 31)]
+  comparison = body["comparison"]
+  assert [point["date"] for point in comparison] == [f"2026-10-{n}" for n in range(12, 32)]
+  assert {point["date"]: point["visitors"] for point in comparison if point["visitors"]} == {
+    "2026-10-12": 1,
+    "2026-10-31": 1,
+  }
+
+
+async def test_compare_today_pairs_hour_by_hour_with_the_whole_of_yesterday(
+  api: Api, db_session: AsyncSession, ch: AsyncClient
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await insert_events(
+    ch,
+    [
+      # Yesterday at 10:30 and at 18:30, after the time it is now
+      page_view(site.id, datetime(2026, 11, 19, 10, 30, tzinfo=UTC), visitor_id=1),
+      page_view(site.id, datetime(2026, 11, 19, 18, 30, tzinfo=UTC), visitor_id=2),
+      page_view(site.id, datetime(2026, 11, 20, 9, 30, tzinfo=UTC), visitor_id=3),
+    ],
+  )
+
+  body = await trend(api, site, {"period": "today"})
+
+  assert len(body["results"]) == 24
+  assert body["results"][0]["date"] == "2026-11-20T00:00:00+00:00"
+  comparison = body["comparison"]
+  assert [point["date"] for point in comparison] == [
+    f"2026-11-19T{hour:02d}:00:00+00:00" for hour in range(24)
+  ]
+  assert [point["visitors"] for point in comparison] == [
+    1 if hour in (10, 18) else 0 for hour in range(24)
+  ]
+
+
+async def test_compare_a_day_after_a_clock_change_has_its_25_hours_paired_by_index(
+  api: Api, db_session: AsyncSession
+) -> None:
+  # Kyiv's clocks went back on 2026-10-25: that day has 25 hours, 03:00 twice
+  site = await site_of(db_session, api.caller, timezone=KYIV)
+
+  body = await trend(
+    api, site, {"period": "custom", "from": "2026-10-26", "to": "2026-10-26", "interval": "hour"}
+  )
+
+  assert len(body["results"]) == 24
+  assert [point["date"] for point in body["comparison"]] == FALL_BACK_HOURS
+  assert len(body["comparison"]) == 25
+  assert all(point["visitors"] == 0 for point in body["comparison"])

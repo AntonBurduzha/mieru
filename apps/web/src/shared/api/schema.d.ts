@@ -544,6 +544,8 @@ export interface components {
     TimeseriesOut: {
       /** Results */
       results: components['schemas']['TimeseriesPoint'][];
+      /** Comparison */
+      comparison?: components['schemas']['TimeseriesPoint'][] | null;
     };
     /**
      * TimeseriesPoint
@@ -1054,6 +1056,7 @@ export interface operations {
         to?: string | null;
         metrics?: string | null;
         filters?: string | null;
+        compare?: 'previous_period' | null;
       };
       header?: never;
       path: {
@@ -1094,6 +1097,7 @@ export interface operations {
         metrics?: string | null;
         filters?: string | null;
         interval?: ('hour' | 'day') | null;
+        compare?: 'previous_period' | null;
       };
       header?: never;
       path: {

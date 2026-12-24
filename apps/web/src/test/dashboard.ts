@@ -10,6 +10,8 @@ import {
   breakdownHandler,
   type BreakdownItem,
   type BreakdownProperty,
+  type Changes,
+  type Comparison,
   type DashboardMetric,
   makeMe,
   makePoint,
@@ -94,6 +96,8 @@ export function renderDashboard(
     realtime = REALTIME_VISITORS,
     breakdown = (property) => BREAKDOWN_ROWS[property],
     installed = true,
+    changes = {},
+    comparison = [],
   }: {
     sites?: Site[];
     totals?: StatsAnswer<Totals>;
@@ -101,6 +105,10 @@ export function renderDashboard(
     realtime?: StatsAnswer<number>;
     breakdown?: BreakdownAnswer;
     installed?: VerifyAnswer;
+    /** The cards' changes the aggregate answers with `compare=previous_period`. */
+    changes?: Changes;
+    /** The previous period's buckets the timeseries answers with `compare=previous_period`. */
+    comparison?: Comparison;
   } = {},
 ) {
   const aggregates: StatsRequest[] = [];
@@ -111,8 +119,8 @@ export function renderDashboard(
   server.use(
     meHandler(makeMe()),
     ...sitesHandlers(sites),
-    aggregateHandler(totals, aggregates),
-    timeseriesHandler(points, timeseries),
+    aggregateHandler(totals, aggregates, changes),
+    timeseriesHandler(points, timeseries, comparison),
     realtimeHandler(realtime, realtimes),
     breakdownHandler(breakdown, breakdowns),
     verifyHandler(installed, verifies),
@@ -169,6 +177,33 @@ export function cellTexts(row: HTMLElement): string[] {
 
 export function lastCells(table: HTMLElement): string[] {
   return bodyRows(table).map((row) => cellTexts(row).at(-1) ?? '');
+}
+
+/** The text of the column headed `name`, one cell per data row. */
+export function columnCells(table: HTMLElement, name: string): string[] {
+  const headers = within(table)
+    .getAllByRole('columnheader')
+    .map((header) => header.textContent.trim());
+  const index = headers.indexOf(name);
+  if (index === -1) throw new Error(`the table has no "${name}" column`);
+  return bodyRows(table).map((row) => cellTexts(row)[index] ?? '');
+}
+
+/** `count` day buckets from `first`, each with the visitors, visits and pageviews `value(i)` gives. */
+export function dayPoints(
+  first: string,
+  count: number,
+  value: (index: number) => number = (index) => index + 1,
+): TimeseriesPoint[] {
+  return Array.from({ length: count }, (_, index) => {
+    const date = new Date(Date.parse(`${first}T00:00:00Z`) + index * 86_400_000);
+    const n = value(index);
+    return makePoint(date.toISOString().slice(0, 10), {
+      visitors: n,
+      visits: n + 1,
+      pageviews: n + 2,
+    });
+  });
 }
 
 export async function showTable(user: UserEvent): Promise<HTMLElement> {

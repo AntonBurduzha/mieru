@@ -7,9 +7,23 @@ import { type FilterParam, type Metric, METRICS, type StatsParams } from '../mod
 
 export type Totals = Record<Metric, number>;
 export type TimeseriesPoint = components['schemas']['TimeseriesPoint'];
+/** Each metric's change on the previous period: percent, points or seconds; `null` for none. */
+export type Changes = Record<Metric, number | null>;
 
-// Both ask for all five metrics, so a card click needs no request
+export interface Aggregate {
+  totals: Totals;
+  changes: Changes;
+}
+
+export interface Timeseries {
+  points: TimeseriesPoint[];
+  /** The previous period's buckets, paired with `points` by index; empty with none. */
+  comparison: TimeseriesPoint[];
+}
+
+// Both ask for all five metrics, so a card click needs no request, and for the previous period
 const ALL_METRICS = METRICS.join(',');
+const COMPARE = 'previous_period';
 const POLL_MS = 60_000;
 // After its retries, `stats_unavailable` asks again on its own, so "Retrying…" stays true
 const BUSY_RETRY_MS = 10_000;
@@ -47,21 +61,21 @@ function statsDefaults(params: StatsParams, timezone: string | undefined) {
 export function aggregateQuery(siteId: number, params: StatsParams, timezone?: string) {
   return queryOptions({
     queryKey: ['stats', siteId, 'aggregate', params],
-    queryFn: async ({ signal }): Promise<Totals> => {
+    queryFn: async ({ signal }): Promise<Aggregate> => {
       const body = await data(
         api.GET('/api/v1/sites/{site_id}/stats/aggregate', {
-          params: { path: { site_id: siteId }, query: { ...params, metrics: ALL_METRICS } },
+          params: {
+            path: { site_id: siteId },
+            query: { ...params, metrics: ALL_METRICS, compare: COMPARE },
+          },
           signal,
         }),
       );
       const value = (metric: Metric) => body.results[metric]?.value ?? 0;
-      return {
-        visitors: value('visitors'),
-        visits: value('visits'),
-        pageviews: value('pageviews'),
-        bounce_rate: value('bounce_rate'),
-        visit_duration: value('visit_duration'),
-      };
+      const change = (metric: Metric) => body.results[metric]?.change ?? null;
+      const byMetric = <T>(read: (metric: Metric) => T) =>
+        Object.fromEntries(METRICS.map((metric) => [metric, read(metric)])) as Record<Metric, T>;
+      return { totals: byMetric(value), changes: byMetric(change) };
     },
     ...statsDefaults(params, timezone),
   });
@@ -154,17 +168,33 @@ export function breakdownPagesQuery(siteId: number, params: StatsParams, propert
   });
 }
 
+const MENU_VALUES = 100;
+
+// The Add filter menu's values for one property: asked only while its submenu is open
+export function filterValuesQuery(siteId: number, params: StatsParams, property: FilterParam) {
+  return queryOptions({
+    queryKey: ['stats', siteId, 'breakdown', params, property, 'values'],
+    queryFn: async ({ signal }): Promise<BreakdownItem[]> =>
+      (await fetchBreakdown(siteId, params, property, { limit: MENU_VALUES }, signal)).rows,
+    // Never polls, since the menu stays open for seconds; it only retries while busy
+    ...statsDefaults(params, undefined),
+  });
+}
+
 export function timeseriesQuery(siteId: number, params: StatsParams, timezone?: string) {
   return queryOptions({
     queryKey: ['stats', siteId, 'timeseries', params],
-    queryFn: async ({ signal }): Promise<TimeseriesPoint[]> => {
+    queryFn: async ({ signal }): Promise<Timeseries> => {
       const body = await data(
         api.GET('/api/v1/sites/{site_id}/stats/timeseries', {
-          params: { path: { site_id: siteId }, query: { ...params, metrics: ALL_METRICS } },
+          params: {
+            path: { site_id: siteId },
+            query: { ...params, metrics: ALL_METRICS, compare: COMPARE },
+          },
           signal,
         }),
       );
-      return body.results;
+      return { points: body.results, comparison: body.comparison ?? [] };
     },
     ...statsDefaults(params, timezone),
   });

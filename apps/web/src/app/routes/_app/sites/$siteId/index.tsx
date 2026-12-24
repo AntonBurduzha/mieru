@@ -1,6 +1,6 @@
 import { createFileRoute, notFound, stripSearchParams } from '@tanstack/react-router';
 
-import { siteQuery } from '@/entities/site';
+import { siteQuery, verifyQuery } from '@/entities/site';
 import {
   aggregateQuery,
   breakdownQuery,
@@ -11,7 +11,6 @@ import {
   SitePage,
   statsParams,
   timeseriesQuery,
-  verifyQuery,
 } from '@/pages/site';
 import { isApiError } from '@/shared/api';
 import { NotFound } from '@/shared/ui/NotFound';

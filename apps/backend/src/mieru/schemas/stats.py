@@ -24,8 +24,9 @@ class StatsRange(BaseModel):
 
 class MetricValue(BaseModel):
   value: int
-  # null until the comparison with the previous period (after the MVP)
-  change: float | None = None
+  # Since the previous period: percent for counts, points for bounce_rate, seconds for
+  # visit_duration. null unless compare is asked, or when there is nothing to compare with
+  change: int | None = None
 
 
 class AggregateOut(BaseModel):
@@ -66,6 +67,8 @@ class TimeseriesPoint(MetricFields, BucketField):
 
 class TimeseriesOut(BaseModel):
   results: list[TimeseriesPoint]
+  # Only with compare: the previous period's buckets, paired with results by index
+  comparison: list[TimeseriesPoint] | None = None
 
 
 class BreakdownRow(MetricFields, PropertyFields):

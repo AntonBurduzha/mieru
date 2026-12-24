@@ -77,9 +77,7 @@ function tableRows(page: Page): Promise<string[][]> {
 /** The table holds the timeseries' points of `metric`, oldest first. */
 async function expectTable(page: Page, series: Timeseries, metric: string): Promise<void> {
   const values = series.results.map((point) => String(point[metric] ?? 0));
-  await expect
-    .poll(async () => (await tableRows(page)).map((cells) => cells.at(-1)))
-    .toEqual(values);
+  await expect.poll(async () => (await tableRows(page)).map((cells) => cells[1])).toEqual(values);
 }
 
 /** Opens the date picker, whose button shows the current period, and picks `preset`. */
@@ -164,6 +162,110 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(card(page, 'pageviews')).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Show as table' }).click();
     await expectTable(page, today, 'pageviews');
+    await checkPage(page, theme);
+  });
+}
+
+/** The aggregate with `compare=previous_period`: each metric's change, or null with no previous. */
+interface ComparedAggregate extends Aggregate {
+  results: Record<string, { value: number; change: number | null }>;
+}
+
+/** The timeseries with `compare=previous_period`: the previous range's buckets, by index. */
+interface ComparedTimeseries extends Timeseries {
+  comparison?: Timeseries['results'];
+}
+
+/** The text a card shows for `change`: the percent, the points or the duration, never signed. */
+function changeText(metric: keyof typeof CARDS, change: number): string | RegExp {
+  const size = Math.abs(change);
+  if (metric === 'bounce_rate') return `${String(size)} pts`;
+  if (metric === 'visit_duration') return durationPattern(size);
+  return `${String(size)}%`;
+}
+
+/**
+ * The cards show the API's change against the previous period: its size beside the value, the
+ * direction in the accessible name, and nothing for a null. Last 7 days: the seed's 20 days
+ * leave 30 days without a previous period.
+ */
+async function expectChanges(page: Page, aggregate: ComparedAggregate): Promise<void> {
+  for (const metric of Object.keys(CARDS) as (keyof typeof CARDS)[]) {
+    const change = aggregate.results[metric]?.change;
+    if (change === null || change === undefined) {
+      await expect(card(page, metric)).not.toHaveAccessibleName(/previous period/);
+    } else if (change === 0) {
+      await expect(card(page, metric)).not.toHaveAccessibleName(/\b(up|down)\b/);
+    } else {
+      const direction = change > 0 ? 'up' : 'down';
+      await expect(card(page, metric)).toHaveAccessibleName(
+        new RegExp(`, ${direction} .* on the previous period$`),
+      );
+      // The value runs straight into the comma, as a sentence reads
+      await expect(card(page, metric)).toHaveAccessibleName(/\S, (up|down) /);
+      await expect(
+        card(page, metric).getByText(changeText(metric, change), { exact: true }),
+      ).toBeVisible();
+    }
+  }
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`dashboard: the cards' change, the chart's previous period and its table (${theme} theme)`, async ({
+    page,
+  }) => {
+    await useTheme(page, theme);
+    const { siteId } = await standUp(page, 'compare');
+
+    await page.goto(`/sites/${String(siteId)}?period=7d`);
+    const compared = await stats<ComparedAggregate>(page, siteId, 'aggregate', {
+      period: '7d',
+      compare: 'previous_period',
+    });
+    // The seed spreads traffic over 20 days: the week before has some, so a change is not null
+    expect(compared.results.visitors?.change).not.toBeNull();
+    await expectCards(page, compared);
+    await expectChanges(page, compared);
+
+    // The heading, the legend and the dashed line, from the API's comparison
+    const series = await stats<ComparedTimeseries>(page, siteId, 'timeseries', {
+      period: '7d',
+      metrics: 'visitors',
+      compare: 'previous_period',
+    });
+    const previous = series.comparison ?? [];
+    expect(previous.length).toBeGreaterThan(0);
+    await expect(page.getByRole('heading', { level: 2, name: /per day/ })).toContainText(
+      `compared with the previous ${String(previous.length)} days`,
+    );
+    await expect(page.getByText('This period', { exact: true })).toBeVisible();
+    await expect(page.getByText('Previous period', { exact: true })).toBeVisible();
+    const chart = page.getByRole('group', { name: /Unique visitors chart/ });
+    await expect(chart.locator('svg path').first()).toBeVisible();
+    await expect
+      .poll(() =>
+        chart
+          .locator('svg path')
+          .evaluateAll(
+            (paths) =>
+              paths.filter((path) => getComputedStyle(path).strokeDasharray !== 'none').length,
+          ),
+      )
+      .toBeGreaterThan(0);
+
+    // The keyboard reads the last point: its tooltip adds the previous period's value
+    await chart.focus();
+    await page.keyboard.press('End');
+    await expect(chart).toContainText(`prev ${String(previous.at(-1)?.visitors ?? 0)}`);
+    await checkPage(page, theme);
+
+    // The table's "Previous" column holds the comparison's values, by index
+    await page.getByRole('button', { name: 'Show as table' }).click();
+    await expect(page.getByRole('columnheader', { name: 'Previous' })).toBeVisible();
+    await expect(page.getByText('Previous period', { exact: true })).toHaveCount(0);
+    await expect
+      .poll(async () => (await tableRows(page)).map((cells) => cells.at(-1)))
+      .toEqual(series.results.map((_, index) => String(previous[index]?.visitors ?? '')));
     await checkPage(page, theme);
   });
 }
@@ -410,4 +512,69 @@ test('filter: a source row, then a country row, filter the dashboard; a reload k
   );
   await expect(removeCountry).toHaveCount(0);
   await expectCards(page, all);
+});
+
+test('filter: "+ Add filter" lists the properties, loads the source values and filters by one', async ({
+  page,
+}) => {
+  const { siteId } = await standUp(page, 'addfilter');
+  const all = await stats<Aggregate>(page, siteId, 'aggregate', { period: '30d' });
+  const { results } = await stats<Breakdown>(page, siteId, 'breakdown', {
+    period: '30d',
+    property: 'source',
+    limit: '100',
+  });
+  // "Direct" is shown under another name in places: pick a named source
+  const source = results.map((row) => String(row.source)).find((value) => value !== 'Direct');
+  if (source === undefined) throw new Error('the seed gave the site no named source');
+  const filtered = await stats<Aggregate>(page, siteId, 'aggregate', {
+    period: '30d',
+    filters: `source==${source}`,
+  });
+  expect(valueOf(filtered, 'pageviews')).not.toBe(valueOf(all, 'pageviews'));
+
+  await page.goto(`/sites/${String(siteId)}`);
+  await expectCards(page, all);
+
+  // The menu lists every property; opening one loads its values, and nothing reaches the URL
+  const addFilter = page.getByRole('button', { name: 'Add filter', exact: true });
+  await addFilter.click();
+  const properties = page.getByRole('menu').getByRole('menuitem');
+  await expect(properties).toHaveCount(11);
+  await page.getByRole('menuitem', { name: 'Source', exact: true }).click();
+  const values = page.getByRole('menu', { name: 'Source', exact: true });
+  await expect(values.getByRole('menuitem', { name: source, exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.has('source')).toBe(false);
+
+  // Picking a value filters the whole dashboard, and the property leaves the menu
+  await values.getByRole('menuitem', { name: source, exact: true }).click();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === `/sites/${String(siteId)}` && url.searchParams.get('source') === source,
+  );
+  await expect(
+    page.getByRole('button', { name: `Remove filter: Source is ${source}` }),
+  ).toBeVisible();
+  await expectCards(page, filtered);
+  await addFilter.click();
+  await expect(properties).toHaveCount(10);
+  await expect(page.getByRole('menuitem', { name: 'Source', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expectNoAxeViolations(page);
+});
+
+test('filter: at 320 px the Add filter submenu stays on the screen', async ({ page }) => {
+  const { siteId } = await standUp(page, 'addfilter-narrow');
+
+  await page.goto(`/sites/${String(siteId)}`);
+  await expectNoSidewaysScroll(page, 320);
+  await page.getByRole('button', { name: 'Add filter', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Source', exact: true }).click();
+  const values = page.getByRole('menu', { name: 'Source', exact: true });
+  const items = values.getByRole('menuitem');
+  await expect(items.first()).toBeVisible();
+
+  // The fixed menu can't be scrolled to: each value must fit inside the 320 px screen
+  await expectInside(values, 320);
+  for (const item of await items.all()) await expectInside(item, 320);
 });

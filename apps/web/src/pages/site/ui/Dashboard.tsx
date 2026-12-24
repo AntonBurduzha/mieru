@@ -46,7 +46,12 @@ export function Dashboard({ site }: { site: Site }) {
         <span>Times in {site.timezone}</span>
       </ShellSlot>
       <FilterBar
+        siteId={site.id}
+        params={params}
         search={search}
+        onAdd={(property, value) => {
+          void navigate({ search: (prev) => withFilter(prev, property, value) });
+        }}
         onRemove={(property) => {
           void navigate({ search: (prev) => withoutFilter(prev, property) });
         }}
@@ -66,11 +71,7 @@ export function Dashboard({ site }: { site: Site }) {
             void navigate({ search: (prev) => ({ ...prev, metric }) });
           }}
         />
-        <VisitorsChart
-          timeseries={timeseries}
-          metric={search.metric}
-          periodPhrase={periodPhrase(search)}
-        />
+        <VisitorsChart timeseries={timeseries} metric={search.metric} view={search} />
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,520px),1fr))] gap-4">
         {PANELS.map((panel) => (
