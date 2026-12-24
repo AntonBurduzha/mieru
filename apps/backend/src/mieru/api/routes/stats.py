@@ -7,7 +7,7 @@ from mieru.api.routes.sites import SiteId
 from mieru.schemas.stats import AggregateOut, BreakdownOut, RealtimeOut, StatsRange, TimeseriesOut
 from mieru.services import stats
 from mieru.stats.breakdowns import BreakdownProperty
-from mieru.stats.periods import Interval
+from mieru.stats.periods import Compare, Interval
 
 router = APIRouter(prefix="/api/v1", tags=["stats"])
 
@@ -28,14 +28,15 @@ async def aggregate(
   redis: RedisClient,
   clickhouse: ClickHouseDep,
   stats_range: Range,
+  compare: Compare | None = None,
 ) -> AggregateOut:
   """Headline numbers for a period: each metric asked for, in that order."""
   return await stats.get_aggregate(
-    session, redis, clickhouse, current.user_id, site_id, stats_range
+    session, redis, clickhouse, current.user_id, site_id, stats_range, compare=compare
   )
 
 
-# exclude_none: a point carries only the metrics asked for
+# exclude_none: a point carries only the metrics asked for, comparison only with compare
 @router.get("/sites/{site_id}/stats/timeseries", response_model_exclude_none=True)
 async def timeseries(
   site_id: SiteId,
@@ -45,10 +46,18 @@ async def timeseries(
   clickhouse: ClickHouseDep,
   stats_range: Range,
   interval: Interval | None = None,
+  compare: Compare | None = None,
 ) -> TimeseriesOut:
   """The trend for a period, one point per hour or day, zeros included."""
   return await stats.get_timeseries(
-    session, redis, clickhouse, current.user_id, site_id, stats_range, interval=interval
+    session,
+    redis,
+    clickhouse,
+    current.user_id,
+    site_id,
+    stats_range,
+    interval=interval,
+    compare=compare,
   )
 
 

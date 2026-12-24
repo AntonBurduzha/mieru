@@ -7,9 +7,12 @@ import {
   bodyRows,
   cellTexts,
   choosePreset,
+  columnCells,
   DAY_POINTS,
+  dayPoints,
   findCard,
   lastCells,
+  lastQuery,
   renderDashboard,
   showTable,
 } from '@/test/dashboard';
@@ -162,6 +165,180 @@ describe('the visitors chart', () => {
 
       expect(screen.getByText('Stats are busy. Retrying…')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Show as table' })).not.toBeInTheDocument();
+    });
+  });
+});
+
+// The previous period of DAY_POINTS (Nov 14-16): the same days a month before
+const PREVIOUS = [
+  makePoint('2026-10-15', { visitors: 20, visits: 22, pageviews: 50 }),
+  makePoint('2026-10-16', { visitors: 9, visits: 10, pageviews: 25 }),
+  makePoint('2026-10-17', { visitors: 330, visits: 340, pageviews: 900 }),
+];
+
+function chartHeading(): HTMLElement {
+  return screen.getByRole('heading', { level: 2, name: /per (day|hour)/ });
+}
+
+async function chartLoaded(): Promise<void> {
+  await screen.findByRole('button', { name: 'Show as table' });
+}
+
+describe('the visitors chart, compared with the previous period', () => {
+  it('asks the API to compare with the previous period', async () => {
+    const { timeseries } = renderDashboard('/sites/1', { comparison: PREVIOUS });
+
+    await chartLoaded();
+
+    expect(lastQuery(timeseries).get('compare')).toBe('previous_period');
+  });
+
+  it('names the previous days in its heading, as many as the comparison has', async () => {
+    renderDashboard('/sites/1', { comparison: dayPoints('2026-10-01', 30) });
+
+    await chartLoaded();
+
+    expect(chartHeading()).toHaveTextContent(/per day\s*·\s*compared with the previous 30 days$/);
+  });
+
+  it('names the days of a shorter comparison, a month not yet over', async () => {
+    renderDashboard('/sites/1?period=month', { comparison: dayPoints('2026-10-01', 5) });
+
+    await chartLoaded();
+
+    expect(chartHeading()).toHaveTextContent(/compared with the previous 5 days$/);
+  });
+
+  it('says "yesterday" for today', async () => {
+    renderDashboard('/sites/1?period=today', {
+      points: HOUR_POINTS,
+      comparison: [
+        makePoint('2026-11-15T00:00:00+03:00', { visitors: 1 }),
+        makePoint('2026-11-15T01:00:00+03:00', { visitors: 2 }),
+      ],
+    });
+
+    await chartLoaded();
+
+    expect(chartHeading()).toHaveTextContent(/per hour\s*·\s*compared with yesterday$/);
+  });
+
+  it('says "the day before" for yesterday', async () => {
+    renderDashboard('/sites/1?period=yesterday', {
+      points: HOUR_POINTS,
+      comparison: [makePoint('2026-11-14T00:00:00+03:00', { visitors: 1 })],
+    });
+
+    await chartLoaded();
+
+    expect(chartHeading()).toHaveTextContent(/compared with the day before$/);
+  });
+
+  it('says "the day before" for a custom range of one day', async () => {
+    renderDashboard('/sites/1?period=custom&from=2026-11-10&to=2026-11-10', {
+      points: HOUR_POINTS,
+      comparison: [makePoint('2026-11-09T00:00:00+03:00', { visitors: 1 })],
+    });
+
+    await chartLoaded();
+
+    expect(chartHeading()).toHaveTextContent(/compared with the day before$/);
+  });
+
+  it('shows a legend of the period and the previous one, in chart mode only', async () => {
+    const { user } = renderDashboard('/sites/1', { comparison: PREVIOUS });
+
+    expect(await screen.findByText('This period')).toBeInTheDocument();
+    expect(screen.getByText('Previous period')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Show as table' }));
+    await screen.findByRole('table');
+
+    expect(screen.queryByText('This period')).not.toBeInTheDocument();
+    expect(screen.queryByText('Previous period')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Show as chart' }));
+
+    expect(await screen.findByText('Previous period')).toBeInTheDocument();
+  });
+
+  it('adds a "Previous" column to the table, one value per bucket', async () => {
+    const { user } = renderDashboard('/sites/1', { comparison: PREVIOUS });
+
+    const table = await showTable(user);
+
+    await waitFor(() => {
+      expect(columnCells(table, 'Previous')).toEqual(['20', '9', '330']);
+    });
+    expect(columnCells(table, 'Unique visitors')).toEqual(['12', '7', '30']);
+    expect(within(table).getByRole('columnheader', { name: 'Previous' })).toBeInTheDocument();
+  });
+
+  it('follows the chart metric in the "Previous" column', async () => {
+    const { user } = renderDashboard('/sites/1?metric=pageviews', { comparison: PREVIOUS });
+
+    const table = await showTable(user);
+
+    await waitFor(() => {
+      expect(columnCells(table, 'Previous')).toEqual(['50', '25', '900']);
+    });
+  });
+
+  it('leaves the "Previous" cell blank past the comparison\'s end', async () => {
+    const { user } = renderDashboard('/sites/1', { comparison: PREVIOUS.slice(0, 2) });
+
+    const table = await showTable(user);
+
+    await waitFor(() => {
+      expect(columnCells(table, 'Previous')).toEqual(['20', '9', '']);
+    });
+    expect(bodyRows(table)).toHaveLength(DAY_POINTS.length);
+  });
+
+  it('adds the previous value to the tooltip and the live region, for the point read', async () => {
+    const { user } = renderDashboard('/sites/1', { comparison: PREVIOUS });
+    await chartLoaded();
+    const chart = screen.getByRole('group', { name: /Unique visitors chart/ });
+
+    // The keyboard reads the last point, then the one before it
+    await user.click(chart);
+
+    expect(screen.getByText(/prev 330\b/)).toBeInTheDocument();
+    expect(screen.getByText(/previous 330\b/)).toBeInTheDocument();
+
+    await user.keyboard('{ArrowLeft}');
+
+    expect(screen.getByText(/prev 9\b/)).toBeInTheDocument();
+    expect(screen.getByText(/previous 9\b/)).toBeInTheDocument();
+    expect(screen.queryByText(/prev 330\b/)).not.toBeInTheDocument();
+  });
+
+  describe('with no comparison, a previous period of none', () => {
+    it('has no suffix in its heading, no legend and no "Previous" column', async () => {
+      const { user } = renderDashboard('/sites/1');
+
+      await chartLoaded();
+
+      expect(chartHeading()).not.toHaveTextContent(/compared/);
+      expect(screen.queryByText('This period')).not.toBeInTheDocument();
+      expect(screen.queryByText('Previous period')).not.toBeInTheDocument();
+
+      const table = await showTable(user);
+
+      expect(
+        within(table).queryByRole('columnheader', { name: 'Previous' }),
+      ).not.toBeInTheDocument();
+      expect(within(table).getAllByRole('columnheader')).toHaveLength(2);
+    });
+
+    it('has no previous value in its tooltip', async () => {
+      const { user } = renderDashboard('/sites/1');
+      await chartLoaded();
+
+      await user.click(screen.getByRole('group', { name: /Unique visitors chart/ }));
+
+      expect(screen.getByText(/Unique visitors: 30$/)).toBeInTheDocument();
+      expect(screen.queryByText(/prev/)).not.toBeInTheDocument();
     });
   });
 });

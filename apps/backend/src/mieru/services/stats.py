@@ -1,6 +1,8 @@
 """Stats for a site the user can read: the membership check, the cache, then ClickHouse."""
 
+import asyncio
 from collections.abc import Sequence
+from datetime import date
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -17,6 +19,7 @@ from mieru.schemas.stats import (
   RealtimeOut,
   StatsRange,
   TimeseriesOut,
+  TimeseriesPoint,
 )
 from mieru.services.sites import site_for
 from mieru.stats import queries
@@ -25,10 +28,13 @@ from mieru.stats.cache import REALTIME_TTL_S, cached, range_ttl, stats_key
 from mieru.stats.filters import Filter, parse_filters
 from mieru.stats.metrics import AGGREGATE_DEFAULT, TIMESERIES_DEFAULT, Metric, parse_metrics
 from mieru.stats.periods import (
+  Compare,
   DateRange,
   Interval,
   choose_interval,
   invalid,
+  previous_bounds,
+  previous_range,
   resolve_period,
   utc_bounds,
 )
@@ -41,20 +47,41 @@ async def get_aggregate(
   user_id: UUID,
   site_id: int,
   stats_range: StatsRange,
+  *,
+  compare: Compare | None = None,
 ) -> AggregateOut:
-  """The site's headline numbers for a period, in the site's timezone."""
+  """The site's headline numbers for a period, in the site's timezone.
+
+  With compare, each metric's change against the previous period; else every change is null.
+  """
   site = await readable_site(session, user_id, site_id)
   dates = resolve_dates(stats_range, site.timezone)
   asked = parse_metrics(stats_range.metrics, default=AGGREGATE_DEFAULT)
   parsed = parse_filters(stats_range.filters)
 
   async def compute() -> AggregateOut:
-    values = await queries.aggregate(
-      ch, site.id, timezone=site.timezone, dates=dates, metrics=asked, filters=parsed
+    previous = previous_bounds(dates, site.timezone, clock.now()) if compare else None
+    if previous is None:
+      values = await queries.aggregate(
+        ch, site.id, timezone=site.timezone, dates=dates, metrics=asked, filters=parsed
+      )
+      return AggregateOut(results={metric: MetricValue(value=v) for metric, v in values.items()})
+    pairs = await queries.compared_aggregate(
+      ch,
+      site.id,
+      timezone=site.timezone,
+      dates=dates,
+      previous=previous,
+      metrics=asked,
+      filters=parsed,
     )
-    return AggregateOut(results={metric: MetricValue(value=v) for metric, v in values.items()})
+    return AggregateOut(
+      results={
+        metric: MetricValue(value=value, change=delta) for metric, (value, delta) in pairs.items()
+      }
+    )
 
-  key, ttl_s = range_entry("aggregate", site, dates, metrics=asked, filters=parsed)
+  key, ttl_s = range_entry("aggregate", site, dates, metrics=asked, filters=parsed, compare=compare)
   return await cached(redis, key, ttl_s, AggregateOut, compute, kind="aggregate")
 
 
@@ -67,28 +94,41 @@ async def get_timeseries(
   stats_range: StatsRange,
   *,
   interval: Interval | None,
+  compare: Compare | None = None,
 ) -> TimeseriesOut:
-  """The site's trend for a period, by hour or by day, in the site's timezone."""
+  """The site's trend for a period, by hour or by day, in the site's timezone.
+
+  With compare, the previous period's buckets too, whole days at the same interval.
+  """
   site = await readable_site(session, user_id, site_id)
   dates = resolve_dates(stats_range, site.timezone)
   chosen = choose_interval(dates, interval)
   asked = parse_metrics(stats_range.metrics, default=TIMESERIES_DEFAULT)
   parsed = parse_filters(stats_range.filters)
 
-  async def compute() -> TimeseriesOut:
-    points = await queries.timeseries(
+  async def points(over: DateRange) -> list[TimeseriesPoint]:
+    return await queries.timeseries(
       ch,
       site.id,
       timezone=site.timezone,
-      dates=dates,
+      dates=over,
       interval=chosen,
       metrics=asked,
       filters=parsed,
     )
-    return TimeseriesOut(results=points)
+
+  async def compute() -> TimeseriesOut:
+    if compare is None:
+      return TimeseriesOut(results=await points(dates))
+    previous = previous_range(dates, site_today(site.timezone))
+    if previous is None:
+      return TimeseriesOut(results=await points(dates), comparison=[])
+    # The previous period's pair of queries is in flight with the current pair
+    results, comparison = await asyncio.gather(points(dates), points(previous))
+    return TimeseriesOut(results=results, comparison=comparison)
 
   key, ttl_s = range_entry(
-    "timeseries", site, dates, metrics=asked, filters=parsed, interval=chosen
+    "timeseries", site, dates, metrics=asked, filters=parsed, interval=chosen, compare=compare
   )
   return await cached(redis, key, ttl_s, TimeseriesOut, compute, kind="timeseries")
 
@@ -157,14 +197,16 @@ def range_entry(
   by: BreakdownProperty | None = None,
   limit: int | None = None,
   page: int | None = None,
+  compare: Compare | None = None,
 ) -> tuple[str, int]:
   """The cache key of a query over a range, and how long its answer is kept.
 
   The key holds the resolved UTC bounds, not the period's name, so "today" gets a new key
-  at the site's midnight, and a change of the site's timezone gets new keys too.
+  at the site's midnight, and a change of the site's timezone gets new keys too. A compared
+  query's key holds the previous range's bounds as well; a plain one's is as it was.
   """
   start, end = utc_bounds(dates, site.timezone)
-  parts = {
+  parts: dict[str, object] = {
     "timezone": site.timezone,
     "start": start.isoformat(),
     "end": end.isoformat(),
@@ -175,6 +217,11 @@ def range_entry(
     "limit": limit,
     "page": page,
   }
+  if compare is not None:
+    previous = previous_range(dates, site_today(site.timezone))
+    bounds = utc_bounds(previous, site.timezone) if previous else None
+    parts["compare"] = compare
+    parts["previous"] = [moment.isoformat() for moment in bounds] if bounds else None
   return stats_key(kind, site.id, parts), range_ttl(end, clock.now())
 
 
@@ -188,7 +235,14 @@ async def readable_site(session: AsyncSession, user_id: UUID, site_id: int) -> S
 
 def resolve_dates(stats_range: StatsRange, timezone: str) -> DateRange:
   """The dates of the range asked; the periods count from today where the site is."""
-  today = clock.now().astimezone(ZoneInfo(timezone)).date()
   return resolve_period(
-    stats_range.period, today, date_from=stats_range.date_from, date_to=stats_range.date_to
+    stats_range.period,
+    site_today(timezone),
+    date_from=stats_range.date_from,
+    date_to=stats_range.date_to,
   )
+
+
+def site_today(timezone: str) -> date:
+  """Today's date where the site is."""
+  return clock.now().astimezone(ZoneInfo(timezone)).date()

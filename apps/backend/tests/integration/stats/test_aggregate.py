@@ -4,11 +4,31 @@ The seeded answers come from expected_metrics() in this folder's conftest, which
 rows in plain Python. The built cases are small enough to count by hand.
 """
 
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
+import httpx
 import pytest
 from clickhouse_connect.driver.asyncclient import AsyncClient
-from tests.factories import insert_events, make_event
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
+from tests.factories import insert_events, make_event, page_view
+from tests.integration.api.conftest import (
+  DEFAULT_IP,
+  NOW,
+  PASSWORD,
+  Account,
+  Caller,
+  auth_settings_for,
+  build_auth_app,
+  get_stats,
+  logged_in,
+  register_and_verify,
+  site_of,
+)
+from tests.integration.conftest import serve
 from tests.integration.stats.conftest import (
   KYIV,
   KYIV_DAYS,
@@ -26,6 +46,8 @@ from tests.integration.stats.conftest import (
 )
 
 from mieru.core.clickhouse import ClickHouse
+from mieru.core.config import Settings
+from mieru.models import Site
 from mieru.stats.filters import Filter
 from mieru.stats.metrics import Metric
 from mieru.stats.periods import DateRange
@@ -416,3 +438,266 @@ async def test_aggregate_with_entry_and_exit_page_filters_counts_the_first_and_l
     "visit_duration": 45,
   }
   assert checkout == {"visits": 0, "events": 0}
+
+
+# T38: the change against the previous period, through the API (the one place the comparison
+# is specified). Time is frozen at NOW, 2026-11-20 12:00 UTC, and the site is in UTC
+
+
+@dataclass(frozen=True)
+class Api:
+  client: httpx.AsyncClient
+  caller: Caller
+
+
+@pytest.fixture
+async def api(
+  settings: Settings, tmp_path: Path, db_session: AsyncSession, redis_db: Redis
+) -> AsyncIterator[Api]:
+  """The api app on the test's session and a logged-in owner, as tests/integration/api has."""
+  auth_settings = auth_settings_for(settings, tmp_path)
+  async with serve(build_auth_app(auth_settings, db_session)) as client:
+    client.headers["X-Real-IP"] = DEFAULT_IP
+
+    async def register(*, email: str | None = None, password: str = PASSWORD) -> Account:
+      return await register_and_verify(client, auth_settings, email=email, password=password)
+
+    yield Api(client, await logged_in(client, register, db_session))
+
+
+async def compared(
+  api: Api, site: Site, params: dict[str, str], *, at: datetime = NOW
+) -> dict[str, dict[str, int | None]]:
+  """The aggregate's results, asked with compare=previous_period."""
+  response = await get_stats(
+    api.client, api.caller, site.id, "aggregate", {**params, "compare": "previous_period"}, at=at
+  )
+  assert response.status_code == 200, response.text
+  assert set(response.json()) == {"results"}
+  results: dict[str, dict[str, int | None]] = response.json()["results"]
+  return results
+
+
+def at_utc(day: int, hour: int, minute: int = 0) -> datetime:
+  return datetime(2026, 11, day, hour, minute, tzinfo=UTC)
+
+
+async def seed_two_weeks(ch: AsyncClient, site: Site) -> None:
+  """Traffic in the 7 days to NOW (Nov 14-20) and in the 7 days before them (Nov 7-13).
+
+  Current: 5 visitors, 5 visits, 7 page views, 8 events, 60 % bounces (3 of 5), 42 s.
+  Previous, up to Nov 13 12:00: 3 visitors, 4 visits, 5 page views, 6 events, 75 % bounces
+  (3 of 4), 15 s. Visitor 1003 has two visits. Two more visits are outside: one on Nov 13 after
+  12:00, past the time of day the comparison stops at, and one on Nov 6.
+  """
+  id_ = site.id
+  await insert_events(
+    ch,
+    [
+      *visit(
+        id_, 1, at_utc(9, 10), [(0, "pageview", "/"), (30, "signup", "/"), (60, "pageview", "/a")]
+      ),
+      *visit(id_, 2, at_utc(10, 10), [(0, "pageview", "/")]),
+      *visit(id_, 3, at_utc(11, 10), [(0, "pageview", "/")]),
+      make_event(
+        id_, timestamp=at_utc(12, 10), session_id=6, session_start=at_utc(12, 10), visitor_id=1003
+      ),
+      *visit(id_, 4, at_utc(13, 13), [(0, "pageview", "/")]),
+      *visit(id_, 5, at_utc(6, 10), [(0, "pageview", "/")]),
+      *visit(id_, 11, at_utc(15, 10), [(0, "pageview", "/"), (120, "pageview", "/a")]),
+      *visit(
+        id_,
+        12,
+        at_utc(16, 10),
+        [(0, "pageview", "/"), (60, "pageview", "/a"), (90, "signup", "/a")],
+      ),
+      *visit(id_, 13, at_utc(17, 10), [(0, "pageview", "/")]),
+      *visit(id_, 14, at_utc(18, 10), [(0, "pageview", "/")]),
+      *visit(id_, 15, at_utc(19, 10), [(0, "pageview", "/")]),
+    ],
+  )
+
+
+def headline(change: bool) -> dict[str, dict[str, int | None]]:
+  """The six metrics of seed_two_weeks' 7 days, with their change or with null."""
+  numbers = {
+    "visitors": (5, 67),
+    "visits": (5, 25),
+    "pageviews": (7, 40),
+    "events": (8, 33),
+    "bounce_rate": (60, -15),
+    "visit_duration": (42, 27),
+  }
+  return {
+    metric: {"value": value, "change": delta if change else None}
+    for metric, (value, delta) in numbers.items()
+  }
+
+
+SIX = "visitors,visits,pageviews,events,bounce_rate,visit_duration"
+
+
+async def test_compare_fills_the_change_of_each_metric_against_the_previous_7_days(
+  api: Api, db_session: AsyncSession, ch: AsyncClient
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await seed_two_weeks(ch, site)
+
+  results = await compared(api, site, {"period": "7d", "metrics": SIX})
+
+  assert results == headline(change=True)
+  assert list(results) == SIX.split(",")
+
+
+@pytest.mark.parametrize(
+  ("metrics", "expected"),
+  [
+    pytest.param("visitors,pageviews", {"visitors": 67, "pageviews": 40}, id="event_metrics_only"),
+    pytest.param("visit_duration", {"visit_duration": 27}, id="a_session_metric_alone"),
+    pytest.param("bounce_rate,visits", {"bounce_rate": -15, "visits": 25}, id="session_metrics"),
+  ],
+)
+async def test_compare_changes_do_not_depend_on_which_other_metrics_are_asked(
+  api: Api, db_session: AsyncSession, ch: AsyncClient, metrics: str, expected: dict[str, int]
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await seed_two_weeks(ch, site)
+
+  results = await compared(api, site, {"period": "7d", "metrics": metrics})
+
+  assert {metric: result["change"] for metric, result in results.items()} == expected
+
+
+async def test_compare_leaves_every_change_null_without_it(
+  api: Api, db_session: AsyncSession, ch: AsyncClient
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await seed_two_weeks(ch, site)
+
+  response = await get_stats(
+    api.client, api.caller, site.id, "aggregate", {"period": "7d", "metrics": SIX}
+  )
+
+  assert response.status_code == 200, response.text
+  assert response.json() == {"results": headline(change=False)}
+
+
+async def test_compare_today_against_yesterday_up_to_the_same_time_of_day(
+  api: Api, db_session: AsyncSession, ch: AsyncClient
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await insert_events(
+    ch,
+    [
+      # Today up to 14:37: four visitors
+      *(
+        page_view(site.id, at_utc(20, hour, minute))
+        for hour, minute in [(3, 0), (9, 0), (11, 0), (14, 30)]
+      ),
+      # Yesterday up to 14:37: three; the two after it are left out
+      *(page_view(site.id, at_utc(19, hour)) for hour in (2, 11, 14)),
+      *(page_view(site.id, at_utc(19, hour)) for hour in (15, 23)),
+      # The day before yesterday is no part of it
+      page_view(site.id, at_utc(18, 10)),
+    ],
+  )
+
+  results = await compared(
+    api, site, {"period": "today", "metrics": "visitors,pageviews"}, at=at_utc(20, 14, 37)
+  )
+
+  # A whole yesterday would be 5, and -20 %
+  assert results == {
+    "visitors": {"value": 4, "change": 33},
+    "pageviews": {"value": 4, "change": 33},
+  }
+
+
+async def test_compare_has_no_change_when_the_previous_period_had_nothing(
+  api: Api, db_session: AsyncSession, ch: AsyncClient
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await insert_events(
+    ch,
+    [
+      *visit(site.id, 11, at_utc(15, 10), [(0, "pageview", "/"), (120, "pageview", "/a")]),
+      *visit(site.id, 12, at_utc(16, 10), [(0, "pageview", "/")]),
+    ],
+  )
+
+  results = await compared(api, site, {"period": "7d", "metrics": SIX})
+
+  assert {metric: result["change"] for metric, result in results.items()} == dict.fromkeys(
+    SIX.split(","), None
+  )
+  assert results["visitors"]["value"] == 2
+  assert results["visits"]["value"] == 2
+
+
+async def test_compare_has_no_bounce_rate_or_duration_change_without_previous_visits(
+  api: Api, db_session: AsyncSession, ch: AsyncClient
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await insert_events(
+    ch,
+    [
+      # The week to now: one visit
+      *visit(site.id, 1, at_utc(19, 9), [(0, "pageview", "/")]),
+      # The week before: an event of a visit that started on Nov 1, so no visit started in it
+      make_event(
+        site.id, timestamp=at_utc(12, 9), session_id=2, session_start=at_utc(1, 9), visitor_id=7
+      ),
+    ],
+  )
+
+  results = await compared(
+    api, site, {"period": "7d", "metrics": "visitors,bounce_rate,visit_duration"}
+  )
+
+  # The previous week has a visitor, but no visit that started in it
+  assert results["visitors"] == {"value": 1, "change": 0}
+  assert results["bounce_rate"]["change"] is None
+  assert results["visit_duration"]["change"] is None
+
+
+async def test_compare_reaches_back_to_the_first_day_of_1970(
+  api: Api, db_session: AsyncSession, ch: AsyncClient
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await insert_events(
+    ch,
+    [
+      page_view(site.id, datetime(1970, 1, 1, 10, tzinfo=UTC)),
+      page_view(site.id, datetime(1970, 1, 2, 10, tzinfo=UTC)),
+      page_view(site.id, datetime(1970, 1, 2, 11, tzinfo=UTC)),
+    ],
+  )
+
+  results = await compared(
+    api, site, {"period": "custom", "from": "1970-01-02", "to": "1970-01-02", "metrics": "visitors"}
+  )
+
+  assert results == {"visitors": {"value": 2, "change": 100}}
+
+
+async def test_compare_has_no_change_for_a_range_starting_at_1970_01_01(
+  api: Api, db_session: AsyncSession, ch: AsyncClient
+) -> None:
+  site = await site_of(db_session, api.caller)
+  await insert_events(ch, [page_view(site.id, datetime(1970, 1, 1, 10, tzinfo=UTC))])
+
+  results = await compared(
+    api,
+    site,
+    {
+      "period": "custom",
+      "from": "1970-01-01",
+      "to": "1970-01-07",
+      "metrics": "visitors,bounce_rate",
+    },
+  )
+
+  assert results == {
+    "visitors": {"value": 1, "change": None},
+    "bounce_rate": {"value": 100, "change": None},
+  }

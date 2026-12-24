@@ -40,7 +40,7 @@ export const FILTER_LABELS: Record<FilterParam, string> = {
   os: 'OS',
 };
 
-type PeriodView = Pick<DashboardSearch, 'period' | 'from' | 'to'>;
+export type PeriodView = Pick<DashboardSearch, 'period' | 'from' | 'to'>;
 
 export function displayValue(property: FilterParam, value: string): string {
   return property === 'country' ? countryName(value) : value;
@@ -75,6 +75,15 @@ export function periodPhrase({ period, from, to }: PeriodView): string {
     default:
       return `in the ${PERIOD_LABELS[period].toLowerCase()}`;
   }
+}
+
+// What the chart's previous period is called: `days` is how many days the comparison holds
+export function comparisonPhrase({ period, from, to }: PeriodView, days: number): string {
+  if (period === 'today') return 'yesterday';
+  if (period === 'yesterday' || (period === 'custom' && from !== undefined && from === to)) {
+    return 'the day before';
+  }
+  return days === 1 ? 'the day before' : `the previous ${String(days)} days`;
 }
 
 // `compact` writes counts as 1.2K, for an axis tick or a card's big number

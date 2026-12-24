@@ -18,11 +18,14 @@ const TICK_LABEL = { className: 'fill-muted-foreground font-mono text-[11px]' };
 
 export function AreaChart({
   points,
+  previous,
   label,
   formatTick,
   formatValue,
 }: {
   points: ChartPoint[];
+  /** The previous period's values, paired with `points` by index, drawn dashed under them. */
+  previous?: number[];
   label: string;
   formatTick: (value: number) => string;
   formatValue: (value: number) => string;
@@ -35,7 +38,7 @@ export function AreaChart({
   const innerHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
   const last = points.length - 1;
   const xScale = scaleLinear<number>({ domain: [0, Math.max(last, 1)], range: [0, innerWidth] });
-  const yMax = Math.max(1, ...points.map((p) => p.value));
+  const yMax = Math.max(1, ...points.map((p) => p.value), ...(previous ?? []));
   // Niced to the four ticks, so the top gridline is the top label's
   const yScale = scaleLinear<number>({ domain: [0, yMax], range: [innerHeight, 0], nice: 4 });
   const tickCount = Math.max(2, Math.min(points.length, Math.floor(innerWidth / 200)));
@@ -50,6 +53,7 @@ export function AreaChart({
   const x = (_: ChartPoint, i: number) => xScale(i);
   const y = (p: ChartPoint) => yScale(p.value);
   const shown = active === null ? undefined : points[active];
+  const shownBefore = active === null ? undefined : previous?.[active];
 
   function onPointerMove(event: PointerEvent<SVGRectElement>) {
     const box = event.currentTarget.getBoundingClientRect();
@@ -111,6 +115,18 @@ export function AreaChart({
               curve={curveLinear}
               className="fill-chart-1/12 dark:fill-chart-1/7"
             />
+            {previous !== undefined && (
+              <LinePath
+                data={previous}
+                x={(_, i) => xScale(i)}
+                y={(value) => yScale(value)}
+                curve={curveLinear}
+                className="fill-none stroke-chart-2"
+                strokeOpacity={0.7}
+                strokeWidth={1.25}
+                strokeDasharray="4 4"
+              />
+            )}
             <LinePath
               data={points}
               x={x}
@@ -183,13 +199,20 @@ export function AreaChart({
         >
           <div className="opacity-70">{shown.bucket}</div>
           <div className="tabular-nums">
-            {label}: {formatValue(shown.value)}
+            <span>
+              {label}: {formatValue(shown.value)}
+            </span>
+            {shownBefore !== undefined && (
+              <span className="font-mono opacity-70"> · prev {formatValue(shownBefore)}</span>
+            )}
           </div>
         </div>
       )}
       <span className="sr-only" aria-live="polite">
         {fromKeyboard && shown !== undefined
-          ? `${shown.bucket}: ${formatValue(shown.value)} ${label.toLowerCase()}`
+          ? `${shown.bucket}: ${formatValue(shown.value)} ${label.toLowerCase()}${
+              shownBefore === undefined ? '' : `, previous ${formatValue(shownBefore)}`
+            }`
           : ''}
       </span>
     </div>

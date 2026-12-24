@@ -117,7 +117,7 @@ Feedback goes into GitHub issues with the `feedback` label, each answered within
 
 ## After the MVP
 
-None of this is built. The order is in [roadmap.md](roadmap.md), "After the MVP"; each item gets task ids when it's next.
+None of this is built, except D8's comparison (T38). The order is in [roadmap.md](roadmap.md), "After the MVP"; each item gets task ids when it's next.
 
 ### Stories
 
@@ -125,7 +125,7 @@ None of this is built. The order is in [roadmap.md](roadmap.md), "After the MVP"
 |---|---|---|
 | D5 | I measure what matters | I mark an event name or a page path as a goal and see conversions and the conversion rate |
 | D7 | I can share publicly | A secret link shows a read-only dashboard without login; revoking it breaks the link |
-| D8 | I can compare, export and automate | Comparison with the previous period on the top numbers; CSV export of any breakdown; a read-only Stats API with API keys |
+| D8 | I can compare, export and automate | Comparison with the previous period on the top numbers (built in T38: the API's `compare=previous_period`); CSV export of any breakdown; a read-only Stats API with API keys |
 | D9 | I can ask my AI assistant | I connect Claude, ChatGPT or Cursor to Mieru, ask about a site's traffic and get the dashboard's numbers; the assistant can only read, and revoking its access stops it at once |
 | A3 | I know my limits | Settings show events used this month against the plan's quota, and sites used against the site limit |
 | A4 | I can upgrade and cancel | Stripe Checkout (test mode) upgrades the plan within a minute of payment; the customer portal cancels it |

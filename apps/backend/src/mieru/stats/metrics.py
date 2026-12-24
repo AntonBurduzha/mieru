@@ -20,6 +20,8 @@ AGGREGATE_DEFAULT: Final[tuple[Metric, ...]] = (
   "visit_duration",
 )
 TIMESERIES_DEFAULT: Final[tuple[Metric, ...]] = ("visitors",)
+# Compared as a difference, in points or seconds; the other metrics as a percent
+DIFFERENCE_METRICS: Final = frozenset[Metric]({"bounce_rate", "visit_duration"})
 
 # A name from the query string to its Metric: a lookup instead of a cast
 _BY_NAME: Final[dict[str, Metric]] = {metric: metric for metric in METRICS}
@@ -48,3 +50,14 @@ def bounce_rate(visits: int, bounces: int) -> int:
 def visit_duration(visits: int, total_s: int) -> int:
   """The mean visit length in whole seconds; 0 without visits."""
   return round(total_s / visits) if visits else 0
+
+
+def change(metric: Metric, current: int, previous: int, previous_visits: int) -> int | None:
+  """How the metric moved since the previous period.
+
+  A count in whole percent of the previous one, None when that was 0. Bounce rate in points
+  and visit duration in seconds, None when the previous period had no visits.
+  """
+  if metric in DIFFERENCE_METRICS:
+    return current - previous if previous_visits else None
+  return round((current - previous) / previous * 100) if previous else None

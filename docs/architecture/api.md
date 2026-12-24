@@ -89,8 +89,8 @@ Under `/api/v1`. Any member of the site's organization may read; how they read C
 
 | Request | Response |
 |---|---|
-| `GET /sites/{site_id}/stats/aggregate?period&from&to&metrics&filters` | `200 {"results": {"visitors": {"value": 120, "change": null}, ...}}`, the metrics in the order asked. Default metrics `visitors,visits,pageviews,bounce_rate,visit_duration` |
-| `GET /sites/{site_id}/stats/timeseries?period&from&to&metrics&filters&interval` | `200 {"results": [{"date": "2026-11-01", "visitors": 10}, ...]}`, one point per bucket, oldest first, zeros included, each carrying only the metrics asked. Default metric `visitors`; `interval` defaults to `hour` up to 2 days and `day` beyond |
+| `GET /sites/{site_id}/stats/aggregate?period&from&to&metrics&filters&compare` | `200 {"results": {"visitors": {"value": 120, "change": 12}, ...}}`, the metrics in the order asked; `change` is `null` without `compare`. Default metrics `visitors,visits,pageviews,bounce_rate,visit_duration` |
+| `GET /sites/{site_id}/stats/timeseries?period&from&to&metrics&filters&interval&compare` | `200 {"results": [{"date": "2026-11-01", "visitors": 10}, ...]}`, one point per bucket, oldest first, zeros included, each carrying only the metrics asked; with `compare`, also `"comparison": [{"date": "2026-10-02", "visitors": 8}, ...]`, absent without it. Default metric `visitors`; `interval` defaults to `hour` up to 2 days and `day` beyond |
 | `GET /sites/{site_id}/stats/breakdown?property&period&from&to&metrics&filters&limit&page` | `200 {"results": [{"source": "Google", "visitors": 30}, ...], "next_page": 2}`: one page of the property's values in the order of [read-path.md](read-path.md), "Breakdowns". Each row carries its property and only the metrics asked; `next_page` only when more rows follow; a page past the end is `{"results": []}`. Default metric: the one that orders the rows |
 | `GET /sites/{site_id}/stats/realtime` | `200 {"visitors": 7}`: unique visitors with an event in the last 5 minutes. No parameters, no filters |
 
@@ -101,13 +101,16 @@ Under `/api/v1`. Any member of the site's organization may read; how they read C
 | `property` (breakdown, required) | `source`, `utm_source`, `utm_medium`, `utm_campaign`, `page`, `entry_page`, `exit_page`, `country`, `device`, `browser`, `os`; the metrics each takes are in [read-path.md](read-path.md), "Breakdowns" |
 | `filters` | `property==value` pairs joined by `;`, for example `source==Google;country==DE`: equality only, each property once, a value of at most 2,000 characters, empty parts ignored. Properties: the eleven of `property` |
 | `interval` (timeseries) | `hour`, `day` |
+| `compare` (aggregate, timeseries) | `previous_period`, or absent for no comparison |
 | `limit`, `page` (breakdown) | `limit` 1-100 (default 10), `page` 1-1000 (default 1) |
 
 - **`503 stats_unavailable`** when ClickHouse is busy or unreachable ([read-path.md](read-path.md), "Limits and errors"). Logged as `stats_unavailable` with the ClickHouse error `code`, or none when no answer came.
 - **`422 validation_failed`** with `details.reason`: `unknown_metric`, `malformed_filter`, `unknown_filter`, `duplicate_filter`, `filter_too_long`, `dates_required` (`custom` without both dates), `dates_without_custom`, `from_after_to`, `range_too_long` (over 366 days), `interval_too_fine` (`hour` over more than 2 days), `property_required` (a breakdown without `property`), `unsupported_metric` (a metric the property can't be broken down by).
-- **FastAPI's own `422`** for an unknown `period`, `interval` or `property`, a `limit` or `page` out of range, or a date that isn't `YYYY-MM-DD` or falls outside 1970-01-01 to 2105-12-31 (what ClickHouse's `DateTime` holds).
+- **FastAPI's own `422`** for an unknown `period`, `interval`, `property` or `compare`, a `limit` or `page` out of range, or a date that isn't `YYYY-MM-DD` or falls outside 1970-01-01 to 2105-12-31 (what ClickHouse's `DateTime` holds).
 - **Cached** in Redis, after the membership check ("The cache" in read-path.md).
-- **`change`** is always `null` until the comparison with the previous period *(after MVP)*.
+- **The comparison** (`compare=previous_period`) measures the range up to today against as many days just before it: `30d` against the 30 days before, `today` against yesterday, `month` on the 23rd against the 23 days before the 1st, a past custom range against the same length before it. A range that would reach back before 1970-01-01 has none. How the previous period is cut and counted is in [read-path.md](read-path.md), "Aggregate and timeseries".
+- **`change`**: for `visitors`, `visits`, `pageviews`, `events`, the whole percent of the previous count (`12` is up 12 %), `null` when that was 0; for `bounce_rate` the difference in points and for `visit_duration` in seconds, `null` when the previous period had no visits. Every `change` is `null` without `compare` or without a previous period.
+- **`comparison`**: the previous period's buckets at the same interval, whole days, oldest first, zeros included, each with its own `date` and the metrics asked. It pairs with `results` by index and is shorter when the range runs past today; `[]` without a previous period.
 
 ## MCP *(after MVP)*
 

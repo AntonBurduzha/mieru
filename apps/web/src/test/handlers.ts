@@ -129,6 +129,57 @@ export function visitorsHandler(counts: Record<number, number>) {
 type TimeseriesOut = Schemas['TimeseriesOut'];
 export type TimeseriesPoint = Schemas['TimeseriesPoint'];
 
+/** What `/sites` shows of one site: its 30 days' visitors, the change, and the daily trend. */
+export interface SiteStats {
+  visitors: number;
+  /** The change against the previous 30 days; `null` (the default) is none. */
+  change?: number | null;
+  /** One value per day, oldest first; 30 rising days by default. */
+  trend?: number[];
+}
+
+const SITE_TREND_DAYS = 30;
+
+/**
+ * The two requests a row of `/sites` makes, like the API: the aggregate of `period=30d&metrics=visitors&compare=previous_period`
+ * and the timeseries of `period=30d&metrics=visitors`; any other parameters answer 422. A site
+ * missing from `stats` answers 503 to both, so its row fails.
+ */
+export function siteStatsHandlers(stats: Record<number, SiteStats>, requests: StatsRequest[] = []) {
+  const asks = (query: URLSearchParams) =>
+    query.get('period') === '30d' && query.get('metrics') === 'visitors';
+  return [
+    statsRoute('aggregate', requests, (query) => {
+      if (!asks(query) || query.get('compare') !== 'previous_period') {
+        return errorResponse(422, 'validation_failed', 'Unexpected stats parameters');
+      }
+      const siteId = Number(requests.at(-1)?.siteId);
+      const site = stats[siteId];
+      if (!site) return errorResponse(503, 'stats_unavailable', 'Stats are busy');
+      const body: AggregateOut = {
+        results: { visitors: { value: site.visitors, change: site.change ?? null } },
+      };
+      return HttpResponse.json(body);
+    }),
+    statsRoute('timeseries', requests, (query) => {
+      if (!asks(query) || query.has('compare')) {
+        return errorResponse(422, 'validation_failed', 'Unexpected stats parameters');
+      }
+      const siteId = Number(requests.at(-1)?.siteId);
+      const site = stats[siteId];
+      if (!site) return errorResponse(503, 'stats_unavailable', 'Stats are busy');
+      const values = site.trend ?? Array.from({ length: SITE_TREND_DAYS }, (_, index) => index + 1);
+      const first = Date.parse('2026-11-24T00:00:00Z');
+      const results: TimeseriesPoint[] = values.map((visitors, index) => ({
+        date: new Date(first + index * 86_400_000).toISOString().slice(0, 10),
+        visitors,
+      }));
+      const body: TimeseriesOut = { results };
+      return HttpResponse.json(body);
+    }),
+  ];
+}
+
 const DASHBOARD_METRICS = [
   'visitors',
   'visits',
@@ -193,32 +244,63 @@ function asksForAllFive(query: URLSearchParams): boolean {
   return JSON.stringify(asked) === JSON.stringify([...DASHBOARD_METRICS].sort());
 }
 
-export function aggregateHandler(answer: StatsAnswer<Totals>, requests: StatsRequest[] = []) {
+// Like the API: only `compare=previous_period` is accepted, and only it brings changes and a comparison
+function asksForComparison(query: URLSearchParams): boolean | HttpResponse<ErrorBody> {
+  const compare = query.get('compare');
+  if (compare === null) return false;
+  if (compare === 'previous_period') return true;
+  return errorResponse(422, 'validation_failed', 'Unexpected compare');
+}
+
+/** The change of each card against the previous period: a number, or `null` for none. */
+export type Changes = Partial<Record<DashboardMetric, number | null>>;
+
+export function aggregateHandler(
+  answer: StatsAnswer<Totals>,
+  requests: StatsRequest[] = [],
+  changes: Changes = {},
+) {
   return statsRoute('aggregate', requests, (query) => {
     if (!asksForAllFive(query)) {
       return errorResponse(422, 'validation_failed', 'Unexpected stats metrics');
     }
+    const compare = asksForComparison(query);
+    if (compare instanceof HttpResponse) return compare;
     const totals = typeof answer === 'function' ? answer(query) : answer;
     if (totals instanceof HttpResponse) return totals;
     const results = Object.fromEntries(
-      DASHBOARD_METRICS.map((metric) => [metric, { value: totals[metric], change: null }]),
+      DASHBOARD_METRICS.map((metric) => [
+        metric,
+        { value: totals[metric], change: compare ? (changes[metric] ?? null) : null },
+      ]),
     );
     const body: AggregateOut = { results };
     return HttpResponse.json(body);
   });
 }
 
+/** The previous period's buckets, paired with the results by index; none is an empty list. */
+export type Comparison = TimeseriesPoint[] | ((query: URLSearchParams) => TimeseriesPoint[]);
+
 export function timeseriesHandler(
   answer: StatsAnswer<TimeseriesPoint[]>,
   requests: StatsRequest[] = [],
+  comparison: Comparison = [],
 ) {
   return statsRoute('timeseries', requests, (query) => {
     if (!asksForAllFive(query)) {
       return errorResponse(422, 'validation_failed', 'Unexpected stats metrics');
     }
+    const compare = asksForComparison(query);
+    if (compare instanceof HttpResponse) return compare;
     const points = typeof answer === 'function' ? answer(query) : answer;
     if (points instanceof HttpResponse) return points;
-    const body: TimeseriesOut = { results: points };
+    const body: TimeseriesOut = compare
+      ? {
+          results: points,
+          comparison: typeof comparison === 'function' ? comparison(query) : comparison,
+        }
+      : { results: points };
     return HttpResponse.json(body);
   });
 }
