@@ -6,9 +6,9 @@ import { Change, type Site, sitesQuery, verifyQuery } from '@/entities/site';
 import { formatCompact, formatNumber } from '@/shared/lib/format';
 import { Button } from '@/shared/ui/button';
 import { ShellSlot } from '@/shared/ui/ShellSlot';
+import { Sparkline } from '@/shared/ui/Sparkline';
 
 import { type SiteSummary, siteSummaryQuery, siteTrendQuery } from '../api/queries';
-import { Sparkline } from './Sparkline';
 
 export function SitesList() {
   const { data: sites } = useSuspenseQuery(sitesQuery);
@@ -118,7 +118,12 @@ function SiteRow({ site }: { site: Site }) {
       </td>
       <td className="px-2 max-sm:hidden">
         {!waiting && trend.data && (
-          <Sparkline values={trend.data} down={change !== null && change < 0} />
+          <Sparkline
+            values={trend.data}
+            width={88}
+            height={24}
+            className={change !== null && change < 0 ? 'stroke-chart-2' : 'stroke-chart-1'}
+          />
         )}
       </td>
       {summary.isError ? (

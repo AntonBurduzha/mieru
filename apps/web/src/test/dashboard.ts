@@ -24,6 +24,7 @@ import {
   type StatsAnswer,
   type StatsRequest,
   timeseriesHandler,
+  type TimeseriesAnswer,
   type TimeseriesPoint,
   type Totals,
   type VerifyAnswer,
@@ -35,9 +36,27 @@ import { server } from './server';
 const ALPHA = makeSite({ id: 1, domain: 'alpha.example' });
 
 export const DAY_POINTS: TimeseriesPoint[] = [
-  makePoint('2026-11-14', { visitors: 12, visits: 15, pageviews: 40, bounce_rate: 33 }),
-  makePoint('2026-11-15', { visitors: 7, visits: 9, pageviews: 21, bounce_rate: 50 }),
-  makePoint('2026-11-16', { visitors: 30, visits: 31, pageviews: 88, bounce_rate: 25 }),
+  makePoint('2026-11-14', {
+    visitors: 12,
+    visits: 15,
+    pageviews: 40,
+    bounce_rate: 33,
+    visit_duration: 95,
+  }),
+  makePoint('2026-11-15', {
+    visitors: 7,
+    visits: 9,
+    pageviews: 21,
+    bounce_rate: 50,
+    visit_duration: 40,
+  }),
+  makePoint('2026-11-16', {
+    visitors: 30,
+    visits: 31,
+    pageviews: 88,
+    bounce_rate: 25,
+    visit_duration: 130,
+  }),
 ];
 
 const REALTIME_VISITORS = 7;
@@ -101,7 +120,7 @@ export function renderDashboard(
   }: {
     sites?: Site[];
     totals?: StatsAnswer<Totals>;
-    points?: StatsAnswer<TimeseriesPoint[]>;
+    points?: TimeseriesAnswer;
     realtime?: StatsAnswer<number>;
     breakdown?: BreakdownAnswer;
     installed?: VerifyAnswer;
