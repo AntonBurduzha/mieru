@@ -3,23 +3,29 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { Change } from '@/entities/site';
 import { cn } from '@/shared/lib/cn';
 import { Skeleton } from '@/shared/ui/skeleton';
+import { Sparkline } from '@/shared/ui/Sparkline';
 
-import type { Aggregate } from '../api/queries';
+import type { Aggregate, Timeseries } from '../api/queries';
 import { formatMetric, METRIC_LABELS } from '../lib/labels';
+import { cardTrend } from '../lib/trend';
 import { type Metric, METRICS } from '../model/search';
 import { useStatsProblem } from '../model/useStatsProblem';
 import { StatsProblem } from './StatsProblem';
 
 export function StatCards({
   aggregate,
+  timeseries,
   metric,
   onSelect,
 }: {
   aggregate: UseQueryResult<Aggregate>;
+  timeseries: UseQueryResult<Timeseries>;
   metric: Metric;
   onSelect: (metric: Metric) => void;
 }) {
   const problem = useStatsProblem(aggregate);
+  // The chart reports loading and failures; the cards go without lines
+  const points = useStatsProblem(timeseries) === null ? timeseries.data?.points : undefined;
   if (problem !== null) {
     return (
       <StatsProblem query={aggregate} problem={problem} what="the numbers" className="min-h-27.5" />
@@ -43,7 +49,7 @@ export function StatCards({
               onSelect(m);
             }}
             className={cn(
-              'flex h-full min-h-27.5 w-full flex-col items-start border-r border-b px-4.5 pt-4 pb-3.5 text-left hover:bg-accent focus-visible:-outline-offset-2',
+              '@container relative flex h-full min-h-27.5 w-full flex-col items-start border-r border-b px-4.5 pt-4 pb-3.5 text-left hover:bg-accent focus-visible:-outline-offset-2',
               m === metric && 'shadow-[inset_0_-2px_0_var(--primary)]',
             )}
           >
@@ -70,6 +76,18 @@ export function StatCards({
                     <Change metric={m} change={changes[m]} />
                   </>
                 )}
+              </span>
+            )}
+            {/* In the corner, at the change's height; hidden on a card too narrow to keep it
+                clear of the number and the change (the query reads the content box) */}
+            {points !== undefined && (
+              <span className="absolute right-4.5 bottom-3.5 hidden @min-[124px]:block">
+                <Sparkline
+                  values={cardTrend(points, m)}
+                  width={48}
+                  height={18}
+                  className={m === metric ? 'stroke-primary' : 'stroke-muted-foreground'}
+                />
               </span>
             )}
           </button>

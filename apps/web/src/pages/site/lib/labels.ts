@@ -42,8 +42,18 @@ export const FILTER_LABELS: Record<FilterParam, string> = {
 
 export type PeriodView = Pick<DashboardSearch, 'period' | 'from' | 'to'>;
 
+const DEVICE_NAMES: Partial<Record<string, string>> = {
+  desktop: 'Desktop',
+  mobile: 'Mobile',
+  tablet: 'Tablet',
+};
+
 export function displayValue(property: FilterParam, value: string): string {
-  return property === 'country' ? countryName(value) : value;
+  if (property === 'country') return countryName(value);
+  if (property === 'device' && Object.hasOwn(DEVICE_NAMES, value)) {
+    return DEVICE_NAMES[value] ?? value;
+  }
+  return value;
 }
 
 export function filterLabel(property: FilterParam, value: string): string {

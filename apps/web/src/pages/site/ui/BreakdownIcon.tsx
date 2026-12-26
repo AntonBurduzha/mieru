@@ -1,4 +1,12 @@
-import { AppWindowIcon, GlobeIcon, MonitorIcon, SquareArrowUpRightIcon } from 'lucide-react';
+import {
+  AppWindowIcon,
+  GlobeIcon,
+  type LucideIcon,
+  MonitorIcon,
+  SmartphoneIcon,
+  SquareArrowUpRightIcon,
+  TabletIcon,
+} from 'lucide-react';
 
 import { cn } from '@/shared/lib/cn';
 
@@ -27,18 +35,23 @@ const ICONS: Partial<Record<FilterParam, (value: string) => IconKey>> = {
   os: osIcon,
 };
 
-// Decorative beside the row's name: sources, browsers and OS get a mark or a glyph, countries a
-// flag; pages and UTM values none
+const DEVICES: Partial<Record<string, LucideIcon>> = { mobile: SmartphoneIcon, tablet: TabletIcon };
+
+const GLYPH_CLASS = 'size-4 shrink-0 text-muted-foreground';
+
 export function BreakdownIcon({ property, value }: { property: FilterParam; value: string }) {
   if (property === 'country') return <Flag code={value} />;
+  if (property === 'device') {
+    const lower = value.toLowerCase();
+    const Device = (Object.hasOwn(DEVICES, lower) ? DEVICES[lower] : undefined) ?? MonitorIcon;
+    return <Device className={GLYPH_CLASS} strokeWidth={1.5} aria-hidden />;
+  }
   const iconOf = ICONS[property];
   if (iconOf === undefined) return null;
   const key = iconOf(value);
   if (isGlyph(key)) {
     const Glyph = GLYPHS[key];
-    return (
-      <Glyph className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden />
-    );
+    return <Glyph className={GLYPH_CLASS} strokeWidth={1.5} aria-hidden />;
   }
   return <Brand brand={key} />;
 }

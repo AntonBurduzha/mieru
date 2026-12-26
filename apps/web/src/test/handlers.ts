@@ -282,18 +282,31 @@ export function aggregateHandler(
 /** The previous period's buckets, paired with the results by index; none is an empty list. */
 export type Comparison = TimeseriesPoint[] | ((query: URLSearchParams) => TimeseriesPoint[]);
 
+// One release answers every request, those already waiting and those after it
+export function heldAnswer() {
+  let release: (points: TimeseriesPoint[]) => void = () => undefined;
+  const held = new Promise<TimeseriesPoint[]>((resolve) => {
+    release = resolve;
+  });
+  return { answer: () => held, release };
+}
+
+export type TimeseriesAnswer =
+  | StatsAnswer<TimeseriesPoint[]>
+  | ((query: URLSearchParams) => Promise<TimeseriesPoint[] | HttpResponse<ErrorBody>>);
+
 export function timeseriesHandler(
-  answer: StatsAnswer<TimeseriesPoint[]>,
+  answer: TimeseriesAnswer,
   requests: StatsRequest[] = [],
   comparison: Comparison = [],
 ) {
-  return statsRoute('timeseries', requests, (query) => {
+  return statsRoute('timeseries', requests, async (query) => {
     if (!asksForAllFive(query)) {
       return errorResponse(422, 'validation_failed', 'Unexpected stats metrics');
     }
     const compare = asksForComparison(query);
     if (compare instanceof HttpResponse) return compare;
-    const points = typeof answer === 'function' ? answer(query) : answer;
+    const points = typeof answer === 'function' ? await answer(query) : answer;
     if (points instanceof HttpResponse) return points;
     const body: TimeseriesOut = compare
       ? {

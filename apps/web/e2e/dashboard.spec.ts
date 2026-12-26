@@ -90,6 +90,28 @@ async function choosePreset(page: Page, current: RegExp, preset: string): Promis
     .click();
 }
 
+async function expectTrends(page: Page, buckets: number): Promise<void> {
+  for (const metric of Object.keys(CARDS) as (keyof typeof CARDS)[]) {
+    await expect(
+      card(page, metric).locator('svg[aria-hidden="true"] polyline').first(),
+    ).toBeVisible();
+  }
+  const lines = card(page, 'visitors').locator('polyline');
+  await expect(lines.first()).toHaveClass(/\bstroke-primary\b/);
+  await expect
+    .poll(async () =>
+      (
+        await lines.evaluateAll((all) =>
+          all.map((line) => (line.getAttribute('points') ?? '').trim().split(/\s+/).length),
+        )
+      ).reduce((sum, count) => sum + count, 0),
+    )
+    .toBe(buckets);
+  await expect(card(page, 'visits').locator('polyline').first()).toHaveClass(
+    /\bstroke-muted-foreground\b/,
+  );
+}
+
 for (const theme of ['light', 'dark'] as const) {
   test(`dashboard: a seeded site's numbers, periods, chart metric and reload (${theme} theme)`, async ({
     page,
@@ -129,6 +151,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(week.results.length).toBeGreaterThanOrEqual(7);
     await expectTable(page, week, 'visitors');
     await expectCards(page, await stats(page, siteId, 'aggregate', { period: '7d' }));
+    await expectTrends(page, week.results.length);
     await checkPage(page, theme);
 
     // Today: the API's hour buckets, each labelled with its local hour
@@ -292,6 +315,19 @@ const FIRST_TABS = [
  * row a button "Add filter: <label> is <value>", described by its visitors (each under 1,000,
  * so the compact count is exact).
  */
+const DEVICE_NAMES: Record<string, string> = {
+  desktop: 'Desktop',
+  mobile: 'Mobile',
+  tablet: 'Tablet',
+};
+
+// The API's value as its row names it: a direct visit reads "Direct / None", a device capitalised
+function shownAs(property: string, value: string): string {
+  if (property === 'source' && value === 'Direct') return 'Direct / None';
+  if (property === 'device') return DEVICE_NAMES[value] ?? value;
+  return value;
+}
+
 async function expectPanelRows(
   page: Page,
   siteId: number,
@@ -306,10 +342,9 @@ async function expectPanelRows(
   const rows = panel(page, name).getByRole('button', { name: /^Add filter: / });
   await expect(rows).toHaveCount(results.length);
   for (const [index, row] of results.entries()) {
-    // A direct visit's row reads "Direct / None"; the API's value stays `Direct`
-    const shown = String(row[property]);
+    const value = String(row[property]);
     await expect(rows.nth(index)).toHaveAccessibleName(
-      `Add filter: ${label} is ${property === 'source' && shown === 'Direct' ? 'Direct / None' : shown}`,
+      `Add filter: ${label} is ${shownAs(property, value)}`,
     );
     await expect(rows.nth(index)).toHaveAccessibleDescription(holding(Number(row.visitors)));
   }
@@ -560,6 +595,8 @@ test('filter: "+ Add filter" lists the properties, loads the source values and f
   await expect(properties).toHaveCount(10);
   await expect(page.getByRole('menuitem', { name: 'Source', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
+  // The menu's exit animation ends, and Radix lifts its aria-hidden from the page, before axe runs
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await expectNoAxeViolations(page);
 });
 

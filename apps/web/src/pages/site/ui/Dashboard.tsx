@@ -66,6 +66,7 @@ export function Dashboard({ site }: { site: Site }) {
       >
         <StatCards
           aggregate={aggregate}
+          timeseries={timeseries}
           metric={search.metric}
           onSelect={(metric) => {
             void navigate({ search: (prev) => ({ ...prev, metric }) });
