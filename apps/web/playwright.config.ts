@@ -44,7 +44,8 @@ const preview = {
 
 // The journeys run against the real api (Postgres and Redis from `docker compose up -d`)
 // and the built app on :3000, whose proxy sends /api to :8000 as Caddy does in production.
-// Under `pnpm lighthouse` the api must already run: lhci measures after Playwright's servers exit
+// Under `pnpm lighthouse` the api must already run: lhci measures after Playwright's servers exit.
+// The stub and the worker start there too: the setup's sign-up reads its verify link from the stub
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -67,5 +68,5 @@ export default defineConfig({
         ]
       : []),
   ],
-  webServer: LIGHTHOUSE ? [preview] : [resendStub, api, worker, preview],
+  webServer: LIGHTHOUSE ? [resendStub, worker, preview] : [resendStub, api, worker, preview],
 });

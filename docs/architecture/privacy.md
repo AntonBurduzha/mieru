@@ -55,7 +55,7 @@ The gap is measured on event time; the Redis record expires 2 hours after its la
 | Visitor id (daily hash) | Yes | About 1 s (in the stream), up to 2 h after the visit's last event (session key) | Yes | Never |
 | Country | Yes | Yes | Yes | Never |
 
-**A dashboard user's IP** feeds the login and registration limiters, so one client can't try a password on many emails. `mieru.api.deps.client_key` reduces it to the first 16 hex characters of its SHA-256; only that goes into the keys, which expire within the hour. An unsalted IPv4 hash can be brute-forced, so this hides the IP rather than securing it: accepted for an hour-long key of a dashboard user, never for a visitor.
+**A dashboard user's IP** feeds the login, registration and password reset limiters (`rl:login`, `rl:register`, `rl:reset`, `rl:reset-confirm`), so one client can't try a password on many emails, flood inboxes with links or guess reset links. `mieru.api.deps.client_key` reduces it to the first 16 hex characters of its SHA-256; only that goes into the keys, which expire within the hour. An unsalted IPv4 hash can be brute-forced, so this hides the IP rather than securing it: accepted for an hour-long key of a dashboard user, never for a visitor.
 
 ## Known limits, accepted
 

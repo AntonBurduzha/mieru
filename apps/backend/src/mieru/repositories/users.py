@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mieru.models import User
@@ -52,6 +52,24 @@ async def verify_user(
     update(User)
     .where(User.id == user_id, User.email_verified_at.is_(None))
     .values(email_verified_at=at, password_hash=password_hash)
+    .returning(User.id)
+  )
+  return (await session.execute(statement)).scalar_one_or_none() is not None
+
+
+async def reset_user_password(
+  session: AsyncSession, user_id: UUID, *, old_hash: str, new_hash: str, at: datetime
+) -> bool:
+  """Set a new password, and verify the email if it wasn't, only if the password is still
+  old_hash; return whether it did.
+
+  As in verify_user, the condition is in the UPDATE: of two links opened at once, or a link
+  asked for before another password change, only the first counts.
+  """
+  statement = (
+    update(User)
+    .where(User.id == user_id, User.password_hash == old_hash)
+    .values(password_hash=new_hash, email_verified_at=func.coalesce(User.email_verified_at, at))
     .returning(User.id)
   )
   return (await session.execute(statement)).scalar_one_or_none() is not None

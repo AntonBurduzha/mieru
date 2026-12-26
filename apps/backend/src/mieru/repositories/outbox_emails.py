@@ -9,9 +9,10 @@ from mieru.models import OutboxEmail
 
 
 async def insert_outbox_email(
-  session: AsyncSession, user_id: UUID, email: Email, now: datetime
+  session: AsyncSession, user_id: UUID, email: Email, now: datetime, *, expires_at: datetime
 ) -> OutboxEmail:
-  """Queue an email for the user, due now, and flush; the caller commits."""
+  """Queue an email for the user, due now and sent only before expires_at, and flush; the
+  caller commits."""
   row = OutboxEmail(
     user_id=user_id,
     to_email=email.to,
@@ -20,6 +21,7 @@ async def insert_outbox_email(
     html=email.html,
     next_attempt_at=now,
     created_at=now,
+    expires_at=expires_at,
   )
   session.add(row)
   await session.flush()

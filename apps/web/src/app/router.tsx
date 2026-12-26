@@ -30,7 +30,13 @@ declare module '@tanstack/react-router' {
 }
 
 // Pages that need no session: a 401 there is no reason to go anywhere
-const PUBLIC_PATHS = new Set(['/login', '/register', '/verify-email']);
+const PUBLIC_PATHS = new Set([
+  '/login',
+  '/register',
+  '/verify-email',
+  '/forgot-password',
+  '/reset-password',
+]);
 
 // The session ended elsewhere (another tab's logout, expiry): nothing of it stays cached
 export function sessionExpired(router: AppRouter): void {

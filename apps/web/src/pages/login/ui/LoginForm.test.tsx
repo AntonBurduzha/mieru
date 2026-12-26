@@ -122,6 +122,63 @@ describe('the login form', () => {
     expect(screen.queryByText(/verified/i)).not.toBeInTheDocument();
   });
 
+  it('says the password is changed when it comes from the reset page', async () => {
+    server.use(...sessionHandlers().handlers);
+
+    renderApp('/login?reset=1');
+
+    expect(
+      await screen.findByText('Your password is changed. Sign in with the new one.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/verified/i)).not.toBeInTheDocument();
+  });
+
+  it('says nothing about a reset on a plain visit', async () => {
+    server.use(...sessionHandlers().handlers);
+
+    renderApp('/login');
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByText(/password is changed/i)).not.toBeInTheDocument();
+  });
+
+  it('shows only the verified notice after verifying', async () => {
+    server.use(...sessionHandlers().handlers);
+
+    renderApp('/login?verified=1');
+
+    expect(await screen.findByText(/verified/i)).toBeInTheDocument();
+    expect(screen.queryByText(/password is changed/i)).not.toBeInTheDocument();
+  });
+
+  it('opens /forgot-password from "Forgot password?"', async () => {
+    server.use(...sessionHandlers().handlers);
+
+    const { router, user } = renderApp('/login');
+    await user.click(await screen.findByRole('link', { name: 'Forgot password?' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/forgot-password');
+    });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Reset your password' }),
+    ).toBeInTheDocument();
+  });
+
+  // The link sits under the button, so a keyboard user reaches "Sign in" first
+  it('puts "Forgot password?" after "Sign in" in the Tab order', async () => {
+    server.use(...sessionHandlers().handlers);
+
+    const { user } = renderApp('/login');
+    const forgot = await screen.findByRole('link', { name: 'Forgot password?' });
+    const signIn = screen.getByRole('button', { name: 'Sign in' });
+    await user.click(screen.getByLabelText('Password'));
+    await user.tab();
+
+    expect(signIn).toHaveFocus();
+    expect(signIn.compareDocumentPosition(forgot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   // Its colour is close to the sentence's, so the underline is what marks it as a link (WCAG 1.4.1)
   it('underlines the "Create one" link inside its sentence', async () => {
     server.use(...sessionHandlers().handlers);

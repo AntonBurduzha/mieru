@@ -5,25 +5,18 @@ import { useForm } from 'react-hook-form';
 import * as z from 'zod/mini';
 
 import { showApiError } from '@/shared/lib/formErrors';
+import { newPasswordSchema, PASSWORD_REASONS } from '@/shared/lib/newPassword';
 import { Button } from '@/shared/ui/button';
 import { FormField, FormRootError } from '@/shared/ui/FormField';
 
 import { useRegister } from '../api/useRegister';
 
-// The API checks the rest; the length is checked here too, so the most usual mistake shows
-// before a request
 const schema = z.object({
   email: z.string().check(z.trim(), z.minLength(1, 'Enter your email')),
-  password: z
-    .string()
-    .check(
-      z.minLength(10, 'Password must have at least 10 characters'),
-      z.maxLength(1024, 'Password must have at most 1,024 characters'),
-    ),
+  password: newPasswordSchema,
 });
 type Values = z.infer<typeof schema>;
 const FIELDS = ['email', 'password'] as const;
-const PASSWORD_REASONS = { too_short: 'password', too_common: 'password' } as const;
 
 export function RegisterForm() {
   const register = useRegister();

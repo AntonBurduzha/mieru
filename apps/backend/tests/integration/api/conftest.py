@@ -40,6 +40,8 @@ REGISTER = "/api/v1/auth/register"
 VERIFY = "/api/v1/auth/verify-email"
 LOGIN = "/api/v1/auth/login"
 LOGOUT = "/api/v1/auth/logout"
+FORGOT = "/api/v1/auth/forgot-password"
+RESET = "/api/v1/auth/reset-password"
 ME = "/api/v1/me"
 SITES = "/api/v1/sites"
 
@@ -158,6 +160,12 @@ async def deliver_and_read(settings: Settings) -> list[Email]:
 def link_tokens(message: Email, settings: Settings) -> list[str]:
   """The tokens of every verification link in the email."""
   pattern = re.escape(settings.app_origin) + r"/verify-email\?token=([A-Za-z0-9_-]+)"
+  return re.findall(pattern, message.text)
+
+
+def reset_link_tokens(message: Email, settings: Settings) -> list[str]:
+  """The tokens of every password reset link in the email."""
+  pattern = re.escape(settings.app_origin) + r"/reset-password\?token=([A-Za-z0-9_-]+)"
   return re.findall(pattern, message.text)
 
 

@@ -41,6 +41,7 @@ from mieru.repositories.users import (
   get_user,
   get_user_by_email,
   insert_user,
+  reset_user_password,
   set_password_hash,
   verify_user,
 )
@@ -51,11 +52,16 @@ log = structlog.get_logger(__name__)
 MIN_PASSWORD_LENGTH = 10
 VERIFY_EMAIL = "verify_email"
 VERIFY_LINK_TTL = timedelta(hours=24)
+RESET_PASSWORD = "reset_password"  # noqa: S105 (a link purpose, not a password)
+RESET_LINK_TTL = timedelta(hours=1)
+LINK_PAGES = {VERIFY_EMAIL: "verify-email", RESET_PASSWORD: "reset-password"}
 SESSION_CACHE_S = 60
 LOGIN_PER_IP_PER_MINUTE = 5
 LOGIN_PER_EMAIL_PER_HOUR = 10
 REGISTER_PER_IP_PER_HOUR = 5
 REGISTER_PER_EMAIL_PER_HOUR = 3
+RESET_PER_IP_PER_HOUR = 5
+RESET_PER_EMAIL_PER_HOUR = 3
 INVALID_LOGIN = "Invalid email or password"
 TOO_MANY = "Too many attempts, try again later"
 INVALID_LINK = "This link is invalid or has expired"
@@ -98,12 +104,16 @@ def normalize_email(email: str) -> str:
   return email.strip().lower()
 
 
+def _limit_key(name: str, part: str, now: datetime, window_s: int) -> str:
+  """The counter rl:<name>:<part>:<window> of the window now falls in."""
+  return f"rl:{name}:{part}:{int(now.timestamp()) // window_s}"
+
+
 async def _limited(
   redis: Redis, name: str, part: str, now: datetime, *, limit: int, window_s: int
 ) -> bool:
   """Count one attempt under rl:<name>:<part>:<window>; whether that window is now over limit."""
-  key = f"rl:{name}:{part}:{int(now.timestamp()) // window_s}"
-  return await hit(redis, key, window_s=window_s) > limit
+  return await hit(redis, _limit_key(name, part, now, window_s), window_s=window_s) > limit
 
 
 def check_password(password: str) -> None:
@@ -127,15 +137,20 @@ async def _forget_sessions(redis: Redis, token_hashes: list[str]) -> None:
 
 
 async def _new_link(
-  session: AsyncSession, user_id: UUID, password_hash: str, app_base_url: str
+  session: AsyncSession,
+  user_id: UUID,
+  purpose: str,
+  password_hash: str,
+  expires_at: datetime,
+  app_base_url: str,
 ) -> str:
-  """Store a new verification link that sets this password, and return it; the caller commits."""
+  """Store a new link of the purpose, carrying this password hash, and return it; the caller
+  commits."""
   token = new_token()
-  expires_at = clock.now() + VERIFY_LINK_TTL
   await insert_email_token(
-    session, user_id, hash_token(token), VERIFY_EMAIL, expires_at, password_hash=password_hash
+    session, user_id, hash_token(token), purpose, expires_at, password_hash=password_hash
   )
-  return f"{app_base_url}/verify-email?token={token}"
+  return f"{app_base_url}/{LINK_PAGES[purpose]}?token={token}"
 
 
 def _link_email(email: str, link: str) -> Email:
@@ -194,15 +209,25 @@ async def register(
         raise
     else:
       log.info("user_registered", user_id=str(user.id), organization_id=str(organization.id))
-      link = await _new_link(session, user.id, password_hash, app_base_url)
-      await insert_outbox_email(session, user.id, _link_email(email, link), now)
+      expires_at = now + VERIFY_LINK_TTL
+      link = await _new_link(
+        session, user.id, VERIFY_EMAIL, password_hash, expires_at, app_base_url
+      )
+      await insert_outbox_email(
+        session, user.id, _link_email(email, link), now, expires_at=expires_at
+      )
       await session.commit()
       return
   if existing.email_verified_at is None:
     # The first link may be lost, or someone else registered the address first. The account
     # stays as it is: only a link, opened from the inbox, sets the password it was sent with
-    link = await _new_link(session, existing.id, password_hash, app_base_url)
-    await insert_outbox_email(session, existing.id, _link_email(email, link), now)
+    expires_at = now + VERIFY_LINK_TTL
+    link = await _new_link(
+      session, existing.id, VERIFY_EMAIL, password_hash, expires_at, app_base_url
+    )
+    await insert_outbox_email(
+      session, existing.id, _link_email(email, link), now, expires_at=expires_at
+    )
     await session.commit()
     return
   already = render_email(
@@ -211,7 +236,8 @@ async def register(
     subject="You already have a Mieru account",
     login_url=f"{app_base_url}/login",
   )
-  await insert_outbox_email(session, existing.id, already, now)
+  # No link in it, but as stale after a day as a verify email
+  await insert_outbox_email(session, existing.id, already, now, expires_at=now + VERIFY_LINK_TTL)
   await session.commit()
 
 
@@ -239,10 +265,89 @@ async def resend_verification(
     raise RateLimited(TOO_MANY)
   if user.email_verified_at is not None:
     raise Conflict(ALREADY_VERIFIED)
-  link = await _new_link(session, user.id, user.password_hash, app_base_url)
-  await insert_outbox_email(session, user.id, _link_email(user.email, link), now)
+  expires_at = now + VERIFY_LINK_TTL
+  link = await _new_link(
+    session, user.id, VERIFY_EMAIL, user.password_hash, expires_at, app_base_url
+  )
+  await insert_outbox_email(
+    session, user.id, _link_email(user.email, link), now, expires_at=expires_at
+  )
   await session.commit()
   log.info("verification_resent", user_id=str(user.id))
+
+
+async def request_password_reset(
+  session: AsyncSession, redis: Redis, *, email: str, client_key: str, app_base_url: str
+) -> None:
+  """Queue a one-hour reset link for the address's account; the same answer if it has none.
+
+  Past 3 requests an hour for one address, known or not, nothing is done, so nobody can flood
+  an inbox; only the per-IP limit answers 429.
+  """
+  now = clock.now()
+  if await _limited(redis, "reset", client_key, now, limit=RESET_PER_IP_PER_HOUR, window_s=3600):
+    log.info("reset_rate_limited", scope="ip")
+    raise RateLimited(TOO_MANY)
+  email = normalize_email(email)
+  # Counted before the lookup, so a known and an unknown address are limited alike
+  if await _limited(
+    redis, "reset-email", short_hash(email), now, limit=RESET_PER_EMAIL_PER_HOUR, window_s=3600
+  ):
+    log.info("reset_rate_limited", scope="email")
+    return
+  user = await get_user_by_email(session, email)
+  if user is None:
+    log.info("password_reset_ignored", reason="unknown_email")
+    return
+  expires_at = now + RESET_LINK_TTL
+  link = await _new_link(
+    session, user.id, RESET_PASSWORD, user.password_hash, expires_at, app_base_url
+  )
+  message = render_email(
+    "reset_password", to=user.email, subject="Reset your Mieru password", link=link
+  )
+  await insert_outbox_email(session, user.id, message, now, expires_at=expires_at)
+  await session.commit()
+  log.info("password_reset_requested", user_id=str(user.id))
+
+
+async def reset_password(
+  session: AsyncSession, redis: Redis, *, token: str, password: str, client_key: str
+) -> None:
+  """Use a reset link once: set the new password, verify the email, end every login.
+
+  A refused password is answered before the limit and the link, so it uses up neither. No
+  session is opened: the user logs in.
+  """
+  now = clock.now()
+  check_password(password)
+  if await _limited(
+    redis, "reset-confirm", client_key, now, limit=RESET_PER_IP_PER_HOUR, window_s=3600
+  ):
+    log.info("reset_rate_limited", scope="confirm")
+    raise RateLimited(TOO_MANY)
+  email_token = await get_usable_email_token(session, hash_token(token), RESET_PASSWORD, now)
+  if email_token is None:
+    raise InvalidToken(INVALID_LINK)
+  user = await get_user(session, email_token.user_id)
+  if user is None:
+    raise InvalidToken(INVALID_LINK)
+  new_hash = await _argon2(hash_password, password)
+  # The user row first, then the links, as verify_email does, so the two can't deadlock
+  if not await reset_user_password(
+    session, user.id, old_hash=email_token.password_hash, new_hash=new_hash, at=now
+  ):
+    raise InvalidToken(INVALID_LINK)
+  email_token.used_at = now
+  # Flushed first, so the delete below keeps this link as used history
+  await session.flush()
+  await delete_unused_email_tokens(session, user.id, RESET_PASSWORD)
+  ended = await delete_user_auth_sessions(session, user.id)
+  await session.commit()
+  await _forget_sessions(redis, ended)
+  # Wrong guesses before the reset would otherwise refuse the new password until the hour ends
+  await redis.delete(_limit_key("login-email", short_hash(user.email), now, 3600))
+  log.info("password_reset", user_id=str(user.id))
 
 
 async def verify_email(session: AsyncSession, redis: Redis, token: str) -> None:

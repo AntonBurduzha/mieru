@@ -116,12 +116,12 @@ mieru/
     │   │   │   ├── fonts/    # Geist and Geist Mono, variable Latin woff2, and their OFL.txt
     │   │   │   ├── icons/    # favicon-32.png, apple-touch-icon.png: the favicon's PNG fallbacks, linked from index.html
     │   │   │   └── layout/   # AppShell, AccountMenu, AuthLayout, Footer, Logo, SitesMenu, Toaster, ErrorState
-    │   │   ├── pages/        # login, register, verify-email, sites, new-site, settings, site (the dashboard and the install guide)
+    │   │   ├── pages/        # login, register, verify-email, forgot-password, reset-password, sites, new-site, settings, site (the dashboard and the install guide)
     │   │   ├── features/     # logout, resend-verification, theme
     │   │   ├── entities/     # session (meQuery), site (sitesQuery, siteQuery)
-    │   │   ├── shared/       # ui/ (shadcn, owned by the repo; FormField, NotFound, ShellSlot), api/ (schema.d.ts, generated; client, errors, result), lib/ (format, cn, queryClient, Faro ...)
+    │   │   ├── shared/       # ui/ (shadcn, owned by the repo; FormField, NotFound, ShellSlot), api/ (schema.d.ts, generated; client, errors, result), lib/ (format, cn, newPassword, queryClient, Faro ...)
     │   │   └── test/         # outside the layers: setup, MSW server and handlers, renderApp (render.tsx), renderDashboard (dashboard.ts), faro, media, text, time
-    │   └── e2e/              # Playwright journeys (auth, onboarding, dashboard, focus .spec.ts), lighthouse.setup.ts, stand.ts (a seeded user and site), resend-stub.ts (Resend's POST /emails in memory, the emails on GET /), outbox.ts (the verify link from the stub)
+    │   └── e2e/              # Playwright journeys (auth, password-reset, onboarding, dashboard, focus .spec.ts), lighthouse.setup.ts, stand.ts (a seeded user and site), resend-stub.ts (Resend's POST /emails in memory, the emails on GET /), outbox.ts (the verify and reset links from the stub)
     └── tracker/              # the tracking script, plain JavaScript
         ├── package.json      # pnpm; scripts build, test, dev; devDependencies terser and Playwright
         ├── src/p.js

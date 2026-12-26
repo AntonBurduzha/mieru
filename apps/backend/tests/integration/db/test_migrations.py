@@ -1,6 +1,7 @@
 import asyncio
-from collections.abc import AsyncIterator, Callable
-from datetime import date
+from collections.abc import AsyncIterator, Callable, Mapping
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 import pytest
 from alembic import command
@@ -57,6 +58,7 @@ TABLES = {
     "provider_id",
     "last_error",
     "created_at",
+    "expires_at",
   },
 }
 
@@ -256,7 +258,7 @@ async def test_the_database_refuses_a_bad_role_and_a_bad_purpose(db_session: Asy
       db_session,
       "INSERT INTO email_tokens"
       " (id, user_id, token_hash, purpose, password_hash, expires_at, created_at)"
-      " VALUES (gen_random_uuid(), :user_id, 'some-hash', 'reset_password', 'x', now(), now())",
+      " VALUES (gen_random_uuid(), :user_id, 'some-hash', 'change_email', 'x', now(), now())",
       {"user_id": user_id},
     )
 
@@ -316,7 +318,7 @@ async def test_0003_downgrades_to_0002_and_upgrades_again(
   scratch_url: str, alembic_config: Callable[[str], Config]
 ) -> None:
   config = alembic_config(scratch_url)
-  await asyncio.to_thread(command.upgrade, config, "head")
+  await asyncio.to_thread(command.upgrade, config, "0003")
   assert await head_of(scratch_url) == "0003"
 
   await asyncio.to_thread(command.downgrade, config, "0002")
@@ -442,3 +444,134 @@ async def test_deleting_a_user_deletes_their_outbox_emails(db_session: AsyncSess
     text("SELECT count(*) FROM outbox_emails WHERE user_id = :user_id"), user
   )
   assert left == 0
+
+
+# Migration 0004: the reset_password purpose and the outbox row's own expiry
+
+QUEUED = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+USER_INSERT = (
+  "INSERT INTO users (email, password_hash, created_at)"
+  " VALUES (:email, 'not-a-real-hash', now()) RETURNING id"
+)
+LINK_INSERT = (
+  "INSERT INTO email_tokens"
+  " (id, user_id, token_hash, purpose, password_hash, expires_at, created_at)"
+  " VALUES (gen_random_uuid(), :user_id, :token_hash, :purpose, 'x', now(), now())"
+)
+# As the api before 0004 queues a row: no expires_at
+OUTBOX_INSERT_QUEUED_AT = (
+  "INSERT INTO outbox_emails"
+  " (id, user_id, to_email, subject, body, html, status, attempts, next_attempt_at, created_at)"
+  " VALUES (gen_random_uuid(), :user_id, 'a@example.com', 'Subject', :body, :body, :status, 0,"
+  " :created_at, :created_at)"
+)
+
+
+async def run_sql(
+  url: str, statement: str, values: Mapping[str, object] | None = None
+) -> list[tuple[Any, ...]]:
+  """One statement in its own transaction on the database at url; the rows it returns."""
+  engine = create_async_engine(url, poolclass=NullPool)
+  try:
+    async with engine.begin() as connection:
+      result = await connection.execute(text(statement), dict(values or {}))
+      return [tuple(row) for row in result] if result.returns_rows else []
+  finally:
+    await engine.dispose()
+
+
+async def scratch_user(url: str, email: str) -> object:
+  [(user_id,)] = await run_sql(url, USER_INSERT, {"email": email})
+  return user_id
+
+
+TABLES_BEFORE_0004 = TABLES | {"outbox_emails": TABLES["outbox_emails"] - {"expires_at"}}
+
+
+async def test_0004_gives_the_outbox_rows_it_finds_created_at_plus_24_hours(
+  scratch_url: str, alembic_config: Callable[[str], Config]
+) -> None:
+  config = alembic_config(scratch_url)
+  await asyncio.to_thread(command.upgrade, config, "0003")
+  user_id = await scratch_user(scratch_url, "queued-before@example.com")
+  queued = {
+    "pending": QUEUED,
+    "sent": QUEUED - timedelta(days=3),
+    "failed": QUEUED - timedelta(hours=30, minutes=5),
+  }
+  for status, created_at in queued.items():
+    body = "text" if status == "pending" else None
+    values = {"user_id": user_id, "status": status, "body": body, "created_at": created_at}
+    await run_sql(scratch_url, OUTBOX_INSERT_QUEUED_AT, values)
+
+  await asyncio.to_thread(command.upgrade, config, "head")
+
+  assert await head_of(scratch_url) == "0004"
+  rows = await run_sql(scratch_url, "SELECT status, expires_at FROM outbox_emails")
+  assert {status: expires_at for status, expires_at in rows} == {
+    status: created_at + timedelta(hours=24) for status, created_at in queued.items()
+  }
+
+
+async def test_0004_keeps_an_insert_without_expires_at_working_for_the_old_api(
+  db_session: AsyncSession,
+) -> None:
+  user_id = await insert_user(db_session, "old-api-insert@example.com")
+
+  # The api of the release before rolls on beside the new schema for a moment: no expires_at
+  result = await db_session.execute(
+    text(OUTBOX_INSERT + " RETURNING created_at, expires_at"),
+    {"user_id": user_id, "status": "pending", "body": "text"},
+  )
+
+  [(created_at, expires_at)] = result.all()
+  # now() is the transaction's start in both, so the default lands exactly 24 h after
+  assert expires_at == created_at + timedelta(hours=24)
+
+
+async def test_the_database_refuses_an_outbox_row_without_an_expiry(
+  db_session: AsyncSession,
+) -> None:
+  user_id = await insert_user(db_session, "no-expiry@example.com")
+  without_expiry = (
+    "INSERT INTO outbox_emails (id, user_id, to_email, subject, body, html, status, attempts,"
+    " next_attempt_at, created_at, expires_at) VALUES (gen_random_uuid(), :user_id,"
+    " 'a@example.com', 'Subject', 'text', 'text', 'pending', 0, now(), now(), NULL)"
+  )
+
+  with pytest.raises(IntegrityError):
+    await execute_alone(db_session, without_expiry, {"user_id": user_id})
+
+
+async def test_0004_downgrades_with_a_reset_token_present_and_upgrades_again(
+  scratch_url: str, alembic_config: Callable[[str], Config]
+) -> None:
+  config = alembic_config(scratch_url)
+  await asyncio.to_thread(command.upgrade, config, "head")
+  assert await head_of(scratch_url) == "0004"
+  user_id = await scratch_user(scratch_url, "resetting@example.com")
+  for purpose in ("verify_email", "reset_password"):
+    values = {"user_id": user_id, "token_hash": f"{purpose}-hash", "purpose": purpose}
+    await run_sql(scratch_url, LINK_INSERT, values)
+  queued = {"user_id": user_id, "status": "pending", "body": "text", "created_at": QUEUED}
+  await run_sql(scratch_url, OUTBOX_INSERT_QUEUED_AT, queued)
+
+  await asyncio.to_thread(command.downgrade, config, "0003")
+
+  assert await head_of(scratch_url) == "0003"
+  assert await tables_in(scratch_url) == TABLES_BEFORE_0004
+  # The reset tokens go, so the restored CHECK holds; everything else stays
+  tokens = await run_sql(scratch_url, "SELECT purpose FROM email_tokens")
+  assert [purpose for (purpose,) in tokens] == ["verify_email"]
+  assert len(await run_sql(scratch_url, "SELECT id FROM outbox_emails")) == 1
+  again = {"user_id": user_id, "token_hash": "another-hash", "purpose": "reset_password"}
+  with pytest.raises(IntegrityError):
+    await run_sql(scratch_url, LINK_INSERT, again)
+
+  await asyncio.to_thread(command.upgrade, config, "head")
+
+  assert await head_of(scratch_url) == "0004"
+  assert await tables_in(scratch_url) == TABLES
+  await run_sql(scratch_url, LINK_INSERT, again)
+  tokens = await run_sql(scratch_url, "SELECT purpose FROM email_tokens ORDER BY purpose")
+  assert [purpose for (purpose,) in tokens] == ["reset_password", "verify_email"]

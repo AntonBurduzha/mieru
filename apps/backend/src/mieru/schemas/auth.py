@@ -6,11 +6,17 @@ from pydantic import BaseModel, EmailStr, Field, StringConstraints
 # The service checks the minimum length and the common list, to answer with a reason.
 # The maximum stops a megabyte password from tying argon2 up
 Password = Annotated[str, Field(max_length=1024)]
+# The service lowercases it
+EmailAddress = Annotated[EmailStr, StringConstraints(strip_whitespace=True)]
 
 
 class RegisterRequest(BaseModel):
-  email: Annotated[EmailStr, StringConstraints(strip_whitespace=True)]
+  email: EmailAddress
   password: Password
+
+
+class ForgotPasswordRequest(BaseModel):
+  email: EmailAddress
 
 
 class LoginRequest(BaseModel):
@@ -23,8 +29,13 @@ class VerifyEmailRequest(BaseModel):
   token: Annotated[str, Field(max_length=100)]
 
 
+class ResetPasswordRequest(BaseModel):
+  token: Annotated[str, Field(max_length=100)]
+  password: Password
+
+
 class StatusResponse(BaseModel):
-  status: Literal["check_inbox", "verified"]
+  status: Literal["check_inbox", "verified", "password_reset"]
 
 
 class OrganizationOut(BaseModel):

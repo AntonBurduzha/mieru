@@ -62,6 +62,7 @@ These stories are the functional requirements. Each id is a key in [features.jso
 |---|---|---|
 | A1 | I can sign up and come back | Sign up, verify the email by link, log in, log out; the session survives a browser restart for 30 days and ends at once on logout |
 | A2 | I can add a site and know it works | Adding a domain shows the snippet; "is it installed?" turns green after the first event arrives |
+| A7 | I can get back in when I forget my password | "Forgot password?" on the login page emails a link that works once, for an hour, and never tells whether an address has an account; the new password it sets logs me in, and every earlier session ends |
 
 ### Operations and privacy
 
@@ -75,7 +76,7 @@ These stories are the functional requirements. Each id is a key in [features.jso
 
 ## MVP scope
 
-**In:** T1-T4, I1-I4, D1-D4, D6, A1, A2, OPS1, OPS2 and SEC1. Mieru is deployed on one server, loses no events across deploys, is backed up and monitored.
+**In:** T1-T4, I1-I4, D1-D4, D6, A1, A2, A7, OPS1, OPS2 and SEC1. Mieru is deployed on one server, loses no events across deploys, is backed up and monitored.
 
 **Not in:** billing, quotas and email alerts; every account works without limits.
 

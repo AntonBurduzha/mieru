@@ -4,7 +4,7 @@
 
 ## Now
 
-**Next:** T40: password reset, then T26 (the security pass checks the CSP against the self-hosted fonts).
+**Next:** T26: the security and privacy pass (it checks the CSP against the self-hosted fonts).
 
 **Open questions:**
 
@@ -33,7 +33,7 @@
 | T38 | **Comparison and the sites table.** `compare=previous_period` on the aggregate and timeseries endpoints fills `change`; the stat cards show their change; the chart draws the previous period dashed, with a legend, the subtitle, the tooltip's previous value and a table column; `/sites` becomes a table: a letter avatar, a 30-day sparkline, visitors and change per site (one query per row through the existing endpoints), "Waiting for the first event" and an install callout for a site without events, the site count in the footer; "+ Add filter" picks a property, then a value from its breakdown | | T37 | done |
 | T39 | **Email delivery and resend.** The api puts each email into an `outbox_emails` table in the same transaction as the account and its link; the worker delivers it through Resend with the row id as the idempotency key, retrying with backoff, and keeps each row's delivery status; the prod settings and the operator guide, so sign-up works in production; "Resend the email" on the unverified banner | A1 | T37 | done |
 | T41 | **Sparklines on the stat cards.** Each of the five stat cards draws its metric's trend in its bottom-right corner, from the timeseries the dashboard already fetches with all five metrics (no new request, no api change): one point per bucket of the chart's interval, the selected card's line in the accent and the others muted; a bucket without visits draws every line at 0, as the chart does; while the timeseries loads or fails the cards show their numbers without a line | | T38 | done |
-| T40 | **Password reset.** "Forgot password?" on login: a reset link by email through `email_tokens` with a new purpose `reset_password` (a CHECK migration) and T39's outbox, request and confirm endpoints with rate limits like register's, the two forms; a reset ends every session | A7 | T39 | build |
+| T40 | **Password reset.** "Forgot password?" on login: a reset link by email through `email_tokens` with a new purpose `reset_password` (a CHECK migration) and T39's outbox, request and confirm endpoints with rate limits like register's, the two forms; a reset ends every session | A7 | T39 | done |
 | T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30, T31, T35, T37, T38, T39, T40, T41 | todo |
 
 ## After the MVP

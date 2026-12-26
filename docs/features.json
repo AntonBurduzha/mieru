@@ -184,6 +184,14 @@
     "passes": false
   },
   {
+    "id": "A7",
+    "feature": "A forgotten password is reset by an emailed link that works once, for an hour; the reset ends every session",
+    "scope": "mvp",
+    "task": "T40",
+    "check": "uv run --directory apps/backend pytest tests/integration/api/test_password_reset.py && pnpm --dir apps/web test:e2e --grep \"password reset\"",
+    "passes": true
+  },
+  {
     "id": "OPS1",
     "feature": "A deploy under steady traffic loses no events: sent and stored counts match",
     "scope": "mvp",
