@@ -6,6 +6,7 @@ import { Logo } from '@/app/layout/Logo';
 import { SitesMenu } from '@/app/layout/SitesMenu';
 import { Toaster } from '@/app/layout/Toaster';
 import { UnverifiedBanner } from '@/entities/session';
+import { ResendVerificationButton } from '@/features/resend-verification';
 import { ThemeToggle } from '@/features/theme';
 import { ShellSlotsProvider, ShellSlotTarget } from '@/shared/ui/ShellSlot';
 
@@ -30,7 +31,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </div>
         </header>
-        <UnverifiedBanner />
+        <UnverifiedBanner action={<ResendVerificationButton />} />
         <main className="mx-auto flex w-full max-w-324 flex-1 flex-col px-3 pt-4 pb-10 sm:px-6 lg:px-8">
           {children}
         </main>

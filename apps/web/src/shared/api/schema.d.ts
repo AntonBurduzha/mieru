@@ -96,9 +96,29 @@ export interface paths {
     put?: never;
     /**
      * Register
-     * @description Create an account and email a verification link; the same answer for a known email.
+     * @description Create an account and queue its verification email; the same answer for a known email.
      */
     post: operations['register_api_v1_auth_register_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/auth/resend-verification': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Resend Verification
+     * @description Queue a new verification link for the logged-in, unverified user.
+     */
+    post: operations['resend_verification_api_v1_auth_resend_verification_post'];
     delete?: never;
     options?: never;
     head?: never;
@@ -701,6 +721,37 @@ export interface operations {
         'application/json': components['schemas']['RegisterRequest'];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StatusResponse'];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  resend_verification_api_v1_auth_resend_verification_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        mieru_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       202: {

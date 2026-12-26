@@ -56,7 +56,7 @@ Ingest, the api, the writer and the worker push traces and metrics over OTLP/HTT
 
 The apps make their own spans and instruments (`mieru.core.telemetry`). No instrumentation package, and FastAPI's built-in telemetry is off: they record `url.path`, `url.query` or `client.address` and add metric names of their own ([security.md](security.md), "Traces"). Push, not a scraped `/metrics`, because the writer and the worker have no HTTP port.
 
-- **Spans.** One server span per HTTP request from `TelemetryMiddleware`, `"<METHOD> <route>"`, with only the method, the route template (none for an unmatched path) and the status; ERROR on a 5xx. `writer.batch` (`rows`, `invalid`) around each non-empty batch; `worker.<task>` around each job run after the startup one. No span records an exception or reads a `traceparent`, and the stream carries no trace to the writer (`tp` stays reserved). One trace in ten is kept (`OTEL_TRACES_SAMPLER_RATIO`).
+- **Spans.** One server span per HTTP request from `TelemetryMiddleware`, `"<METHOD> <route>"`, with only the method, the route template (none for an unmatched path) and the status; ERROR on a 5xx. `writer.batch` (`rows`, `invalid`) around each non-empty batch; `worker.<task>` around each job run after the startup one: `worker.rotate_salts` every hour, `worker.deliver_emails` at each 2-second poll of the outbox. No span records an exception or reads a `traceparent`, and the stream carries no trace to the writer (`tp` stays reserved). One trace in ten is kept (`OTEL_TRACES_SAMPLER_RATIO`).
 - **Resource.** `service.name`, `service.instance.id` (the host name, set per service in `compose.prod.yaml`, so the two ingest replicas write separate series), `service.version`, `deployment.environment`. Built with `Resource(...)`, so no `OTEL_*` variable changes it.
 - **Providers.** `setup_telemetry` installs them once per process; exit paths only flush.
 - **Logs.** Every line written inside a span, uvicorn's too, carries its `trace_id` and `span_id`, as does `unhandled_error`. Most of these ids name an unsampled trace.
@@ -80,7 +80,8 @@ Signals land in Loki, one line each, labelled `app_id` and `kind` (`measurement`
 | Batch size, insert duration, failures (`mieru.writer.batch_size`, `.insert.duration`, `.insert.failures`: every failed cycle, a Redis outage too) | `writer` | Failures in two 60-s sends in a row |
 | Stats duration by kind, on a cache miss (`mieru.stats.query.duration`) | `api` | One kind's p95 > 1 s for 10 min |
 | Cache hits and misses (`mieru.stats.cache`) | `api` | Informational |
-| Job failures by task (`mieru.worker.job.failures`) | `worker` | Any in the last hour |
+| Job failures by task (`mieru.worker.job.failures`: `rotate_salts`, `deliver_emails`) | `worker` | Any in the last hour |
+| Email deliveries by result (`mieru.worker.emails`: `sent`, `retry`, `failed`) | `worker` | Informational; an alert on failed or stuck emails is an open question |
 
 The stats duration times a whole answer, since that is what the user waits for and one answer can run several queries. ClickHouse's own metrics aren't sent; the disk rule covers its disk.
 

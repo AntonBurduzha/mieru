@@ -100,7 +100,7 @@ flowchart LR
 | **`ingest service`** | `POST /api/event` and the script file. Validate, gate, hash, append to the stream |
 | **`api service`** | Auth, sites, stats queries; after MVP also goals, billing, alert rules |
 | **`writer service`** | Read stream batches, assign sessions, insert into ClickHouse, acknowledge |
-| **`worker`** | Scheduled jobs. MVP: salt rotation, at startup and every full UTC hour. After MVP: usage metering, alert checks, reports, emails |
+| **`worker`** | Scheduled jobs and email delivery. MVP: salt rotation, at startup and every full UTC hour; the emails the api queues in the Postgres outbox, every 2 seconds. After MVP: usage metering, alert checks, reports |
 | **`Redis`** | Event buffer, session state, rate-limit counters, query cache; after MVP usage counters and the task queue |
 | **`Postgres`** | Source of truth for everything that is not an event |
 | **`ClickHouse`** | Events and sessions; all dashboard aggregation |

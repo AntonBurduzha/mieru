@@ -78,7 +78,7 @@ One repository, three apps, one `docs/` folder, so a change to the API and the d
 | Redis database for tests | 15 |
 | Drop reasons (header `X-Mieru-Dropped`, log and metric label) | `unknown_site`, `blocked`, `over_quota`, `no_salt`, `bot`, `spam_referrer`, `rate_limited`, `backpressure`, `redis_unavailable`: the `DropReason` literal in `mieru.ingest.pipeline` |
 | Session cookie | `mieru_session` |
-| Email outbox (every email; no real sender yet) | `EMAIL_OUTBOX_DIR`, by default `.outbox` in the working directory (`apps/backend/.outbox/` locally) |
+| Email delivery | The api queues every email in Postgres `outbox_emails`; the worker sends it through Resend when `RESEND_API_KEY` is set, and otherwise sends nothing, so the row stays pending with its link. Tests never reach Resend: pytest delivers into an in-memory mailer, and the worker subprocess and Playwright's worker post to a stub through `RESEND_BASE_URL` |
 
 **Work items**
 

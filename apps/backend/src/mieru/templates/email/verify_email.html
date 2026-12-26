@@ -1,0 +1,9 @@
+{% extends "layout.html" %}
+{% from "parts.html" import button, plain_link %}
+{% block content %}
+<h1 style="margin:0 0 12px 0;font-size:24px;font-weight:600;letter-spacing:-0.02em;line-height:1.2;">Confirm your email</h1>
+<p style="margin:0 0 8px 0;">Open this link within 24 hours to confirm your email.</p>
+{{ button(link, "Confirm your email") }}
+<p style="margin:0 0 16px 0;font-size:13px;color:#9aa1ad;">Or paste this link into your browser:<br>{{ plain_link(link) }}</p>
+<p style="margin:0;font-size:13px;color:#9aa1ad;">If you didn't just sign up for Mieru, ignore this email: opening the link gives the account to whoever signed up.</p>
+{% endblock %}

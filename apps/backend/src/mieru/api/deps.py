@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mieru.core.clickhouse import ClickHouse
 from mieru.core.config import Settings
-from mieru.core.email import Mailer
 from mieru.core.security import short_hash
 from mieru.services.auth import CurrentSession, authenticate
 
@@ -32,12 +31,6 @@ def get_clickhouse(request: Request) -> ClickHouse:
   return clickhouse
 
 
-def get_mailer(request: Request) -> Mailer:
-  """The app's mailer: the outbox for now."""
-  mailer: Mailer = request.app.state.mailer
-  return mailer
-
-
 def get_app_settings(request: Request) -> Settings:
   """The settings the app was built with."""
   settings: Settings = request.app.state.settings
@@ -54,7 +47,6 @@ def client_key(request: Request) -> str:
 DbSession = Annotated[AsyncSession, Depends(get_session)]
 RedisClient = Annotated[Redis, Depends(get_redis)]
 ClickHouseDep = Annotated[ClickHouse, Depends(get_clickhouse)]
-MailerDep = Annotated[Mailer, Depends(get_mailer)]
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
 ClientKey = Annotated[str, Depends(client_key)]
 # Only the cookie: a token in the query string or a header is never read

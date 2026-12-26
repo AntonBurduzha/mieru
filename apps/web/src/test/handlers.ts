@@ -423,6 +423,30 @@ export function registerHandler(bodies: RegisterRequest[] = []) {
   });
 }
 
+type ResendAnswer = HttpResponse<StatusResponse | ErrorBody>;
+
+export const checkInbox = () =>
+  HttpResponse.json<StatusResponse>({ status: 'check_inbox' }, { status: 202 });
+
+// The API's own message: the page says it in its own words
+export const tooManyEmails = () =>
+  errorResponse(429, 'rate_limited', 'Too many attempts, try again later');
+
+/**
+ * `POST /api/v1/auth/resend-verification`: counts each post in `posts`, then answers what
+ * `respond` gives (202 `check_inbox` by default); a promise holds the request open until it
+ * settles.
+ */
+export function resendVerificationHandler(
+  respond: () => ResendAnswer | Promise<ResendAnswer> = checkInbox,
+  posts: { count: number } = { count: 0 },
+) {
+  return http.post('/api/v1/auth/resend-verification', () => {
+    posts.count += 1;
+    return respond();
+  });
+}
+
 export function verifyEmailHandler(
   tokens: string[],
   respond: () => HttpResponse<StatusResponse | ErrorBody> = () =>

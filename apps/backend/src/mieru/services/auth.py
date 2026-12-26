@@ -11,8 +11,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mieru.core import clock
-from mieru.core.email import Email, Mailer
-from mieru.core.errors import InvalidToken, RateLimited, Unauthorized, ValidationFailed
+from mieru.core.email import Email, render_email
+from mieru.core.errors import Conflict, InvalidToken, RateLimited, Unauthorized, ValidationFailed
 from mieru.core.ratelimit import hit
 from mieru.core.security import (
   hash_password,
@@ -36,6 +36,7 @@ from mieru.repositories.email_tokens import (
 )
 from mieru.repositories.memberships import insert_membership, list_organizations
 from mieru.repositories.organizations import insert_organization
+from mieru.repositories.outbox_emails import insert_outbox_email
 from mieru.repositories.users import (
   get_user,
   get_user_by_email,
@@ -59,6 +60,7 @@ INVALID_LOGIN = "Invalid email or password"
 TOO_MANY = "Too many attempts, try again later"
 INVALID_LINK = "This link is invalid or has expired"
 NOT_LOGGED_IN = "Not logged in"
+ALREADY_VERIFIED = "Your email is already verified"
 
 # At most 4 argon2 hashes at once: 4 x 19 MiB, whatever the number of requests
 _hashing = asyncio.Semaphore(4)
@@ -136,31 +138,26 @@ async def _new_link(
   return f"{app_base_url}/verify-email?token={token}"
 
 
-async def _send_link(mailer: Mailer, email: str, link: str) -> None:
-  """Email a verification link."""
-  text = (
-    f"Open this link within 24 hours to confirm your email:\n\n{link}\n\n"
-    "If you didn't just sign up for Mieru, ignore this email: opening the link gives the "
-    "account to whoever signed up.\n"
-  )
-  await mailer.send(Email(to=email, subject="Confirm your email for Mieru", text=text))
+def _link_email(email: str, link: str) -> Email:
+  """The email that carries a verification link."""
+  return render_email("verify_email", to=email, subject="Confirm your email for Mieru", link=link)
 
 
 async def register(
   session: AsyncSession,
   redis: Redis,
-  mailer: Mailer,
   *,
   email: str,
   password: str,
   client_key: str,
   app_base_url: str,
 ) -> None:
-  """Create an account and email its link; a known email gets an email, never an error.
+  """Create an account and queue its link; a known email gets an email, never an error.
 
   The answer is the same either way, so registering can't tell whether an email has an account.
   Past 3 registrations an hour for one address, from any IP, nothing is done or sent, so
-  nobody can flood an inbox with links.
+  nobody can flood an inbox with links. Each email goes into the outbox in the commit of the
+  account and its link, so a registration is all or nothing; the worker sends it.
   """
   now = clock.now()
   if await _limited(
@@ -198,21 +195,54 @@ async def register(
     else:
       log.info("user_registered", user_id=str(user.id), organization_id=str(organization.id))
       link = await _new_link(session, user.id, password_hash, app_base_url)
+      await insert_outbox_email(session, user.id, _link_email(email, link), now)
       await session.commit()
-      await _send_link(mailer, email, link)
       return
   if existing.email_verified_at is None:
     # The first link may be lost, or someone else registered the address first. The account
     # stays as it is: only a link, opened from the inbox, sets the password it was sent with
     link = await _new_link(session, existing.id, password_hash, app_base_url)
+    await insert_outbox_email(session, existing.id, _link_email(email, link), now)
     await session.commit()
-    await _send_link(mailer, email, link)
     return
-  text = (
-    "Someone tried to sign up for Mieru with this email, but you already have an account.\n\n"
-    f"Log in at {app_base_url}/login. If it wasn't you, ignore this email.\n"
+  already = render_email(
+    "already_registered",
+    to=email,
+    subject="You already have a Mieru account",
+    login_url=f"{app_base_url}/login",
   )
-  await mailer.send(Email(to=email, subject="You already have a Mieru account", text=text))
+  await insert_outbox_email(session, existing.id, already, now)
+  await session.commit()
+
+
+async def resend_verification(
+  session: AsyncSession, redis: Redis, *, user_id: UUID, app_base_url: str
+) -> None:
+  """Queue a new verification link for the logged-in user; opening it keeps their password.
+
+  It counts under registration's per-address limit, so the two together send at most 3
+  emails an hour to one inbox. Over it the answer is a 429: the caller owns the address.
+  """
+  now = clock.now()
+  user = await get_user(session, user_id)
+  if user is None:
+    raise Unauthorized(NOT_LOGGED_IN)
+  if await _limited(
+    redis,
+    "register-email",
+    short_hash(user.email),
+    now,
+    limit=REGISTER_PER_EMAIL_PER_HOUR,
+    window_s=3600,
+  ):
+    log.info("resend_rate_limited", user_id=str(user.id))
+    raise RateLimited(TOO_MANY)
+  if user.email_verified_at is not None:
+    raise Conflict(ALREADY_VERIFIED)
+  link = await _new_link(session, user.id, user.password_hash, app_base_url)
+  await insert_outbox_email(session, user.id, _link_email(user.email, link), now)
+  await session.commit()
+  log.info("verification_resent", user_id=str(user.id))
 
 
 async def verify_email(session: AsyncSession, redis: Redis, token: str) -> None:

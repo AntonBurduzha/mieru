@@ -36,9 +36,6 @@ apps/backend/src/mieru/ingest/static/p.js
 # the full logs of scripts/check.sh
 .check/
 
-# dev email outbox
-apps/backend/.outbox/
-
 # the web app's files on the Mac rehearsal stack (README.md)
 .rehearsal/
 

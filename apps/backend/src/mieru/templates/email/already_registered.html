@@ -1,0 +1,8 @@
+{% extends "layout.html" %}
+{% from "parts.html" import button, plain_link %}
+{% block content %}
+<h1 style="margin:0 0 12px 0;font-size:24px;font-weight:600;letter-spacing:-0.02em;line-height:1.2;">You already have an account</h1>
+<p style="margin:0 0 8px 0;">Someone tried to sign up for Mieru with this email, but you already have an account.</p>
+{{ button(login_url, "Log in") }}
+<p style="margin:0;font-size:13px;color:#9aa1ad;">Or open {{ plain_link(login_url) }}. If it wasn't you, ignore this email.</p>
+{% endblock %}

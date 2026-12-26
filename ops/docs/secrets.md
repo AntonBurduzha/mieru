@@ -12,7 +12,7 @@ The scripts print names, never values. A value travels on a pipe or in a process
 
 | Project | Folder | Names | Read by |
 |---|---|---|---|
-| `mieru-prod` | `/server` | Every name of [server.env.example](../server.env.example) except the three `deploy.sh` sets (`MIERU_TAG`, `MIERU_CLICKHOUSE_CONFIG`, `MIERU_ALLOY_CONFIG`), plus `GRAFANA_CLOUD_TOKEN`. `ops/server-env.sh --names` prints them | The server's `.env`, on every deploy |
+| `mieru-prod` | `/server` | Every name of [server.env.example](../server.env.example) except the three `deploy.sh` sets (`MIERU_TAG`, `MIERU_CLICKHOUSE_CONFIG`, `MIERU_ALLOY_CONFIG`), plus `GRAFANA_CLOUD_TOKEN`. `ops/server-env.sh --names` prints them. `RESEND_API_KEY` comes from Resend ([email.md](email.md)) | The server's `.env`, on every deploy |
 | `mieru-prod` | `/deploy` | `DEPLOY_SSH_KEY` | CI's deploy |
 | `mieru-prod` | `/restore` | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (the read-only token); `R2_ENDPOINT`, `R2_BUCKET`, `BACKUP_PASSPHRASE` as references to `/server`'s | The restore drill on the Mac |
 | `mieru-grafana` | `/` | `GRAFANA_URL`, `GRAFANA_AUTH`, `GRAFANA_SM_URL`, `GRAFANA_SM_ACCESS_TOKEN`, `GRAFANA_CLOUD_ACCESS_POLICY_TOKEN`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `TF_VAR_domain`, `TF_VAR_alert_email`, `TF_VAR_stack_name` | Terraform ([monitoring.md](monitoring.md#grafana-as-code)) |

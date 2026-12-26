@@ -40,7 +40,7 @@ mieru/
 │   └── diff-check.test.sh    # diff-check.sh over throwaway git repos: moves, and the shell-test rules
 ├── ops/
 │   ├── README.md             # the operator guides' map: what runs where, which guide for which job
-│   ├── docs/                 # operator guides: new-server, deploy, backups, monitoring, secrets, sites, troubleshooting
+│   ├── docs/                 # operator guides: new-server, deploy, backups, monitoring, secrets, sites, email (Resend), troubleshooting
 │   ├── clickhouse/           # low-memory.xml, users.xml, backups.xml (the local disk `backups` at /backups)
 │   ├── caddy/Caddyfile       # both sites, TLS, routing, headers, log filters
 │   ├── alloy/                # config.alloy: host and container metrics and logs to Grafana Cloud over OTLP; rehearsal.token, a dummy for the Mac
@@ -70,26 +70,26 @@ mieru/
     │   ├── uv.lock, .python-version, README.md
     │   ├── Dockerfile        # a tracker stage (builds p.js), then the package
     │   ├── alembic.ini       # Alembic config; the URL comes from Settings
-    │   ├── migrations/       # Alembic, Postgres only: env.py, script.py.mako, versions/0001_<slug>.py ...
+    │   ├── migrations/       # Alembic, Postgres only: env.py, script.py.mako, versions/0001_<slug>.py ... (0003 outbox_emails)
     │   ├── clickhouse/       # 0000_schema_migrations.sql, 0001_events.sql ... applied by mieru.tools.ch_migrate
     │   ├── data/             # dbip-country-lite.mmdb, from ops/fetch-geoip.sh, gitignored; the image copies it
-    │   ├── .outbox/          # the dev email outbox: one .eml per email (EMAIL_OUTBOX_DIR), gitignored
     │   ├── src/mieru/
     │   │   ├── core/         # config, logging, telemetry, errors, clock, redis, clickhouse, health, security (+ common_passwords.txt), email, ratelimit, urls, lifecycle
     │   │   ├── db/           # SQLAlchemy engine and sessions
-    │   │   ├── models/       # SQLAlchemy tables: the database shape
+    │   │   ├── models/       # SQLAlchemy tables: the database shape (outbox_email: queued emails and their delivery record)
     │   │   ├── schemas/      # Pydantic models: the API shape
-    │   │   ├── repositories/ # SQL only, always scoped by org or site
-    │   │   ├── services/     # business rules: sites, salts, auth, stats
+    │   │   ├── repositories/ # SQL only, always scoped by org or site (outbox_emails: insert, claim, settle)
+    │   │   ├── services/     # business rules: sites, salts, auth, stats, emails (the outbox's claim-send-settle step)
     │   │   ├── api/          # dashboard API: app.py, deps.py, origin.py (the CSRF check), routes/
     │   │   ├── ingest/       # app, routes, pipeline, bots (+ referrer_spam.txt), visitor, geo, salts, site_cache, refresh, stream, delivery, counters, tracker; static/p.js (gitignored)
     │   │   ├── writer/       # __main__, consumer, batch, enrich, useragent, sources, sessions, inserter
     │   │   ├── stats/        # ClickHouse reads for the api: events (the install check), periods, metrics, filters, breakdowns, query_builder, queries, cache
-    │   │   ├── worker/       # __main__, rotation (the hourly salt rotation)
+    │   │   ├── worker/       # __main__, rotation (the hourly salt rotation), emails (the outbox delivery loop)
+    │   │   ├── templates/email/ # Jinja2: layout.html and parts.html (inline styles from the web app's dark tokens), <kind>.html and <kind>.txt per email; shipped in the wheel
     │   │   └── tools/        # command-line tools: create_site, ch_migrate, seed, openapi (the api's schema, for the web app's types)
     │   └── tests/            # backend-tests.md
     │       ├── conftest.py   # the run's in-memory telemetry
-    │       ├── factories.py  # make_organization, make_site, make_user, make_membership, make_event, page_view, make_entry, make_geoip_db: valid objects with overridable defaults; insert_events, count_events
+    │       ├── factories.py  # make_organization, make_site, make_user, make_membership, make_outbox_email, make_event, page_view, make_entry, make_geoip_db: valid objects with overridable defaults; insert_events, count_events
     │       ├── unit/         # no I/O, milliseconds
     │       ├── integration/  # real Postgres, Redis and ClickHouse from compose
     │       └── e2e/          # the whole pipeline: payload -> ClickHouse -> the stats API
@@ -101,7 +101,7 @@ mieru/
     │   ├── .oxlintrc.jsonc, .oxfmtrc.json  # oxlint's rules and oxfmt's options
     │   ├── steiger.config.ts # the Feature-Sliced Design checks `lint` runs
     │   ├── knip.json         # unused files and exports: `pnpm dlx knip`
-    │   ├── playwright.config.ts  # starts the api and `vite preview` on :3000
+    │   ├── playwright.config.ts  # starts e2e/resend-stub.ts on :3101, the api, the worker (a dummy key, RESEND_BASE_URL at the stub) and `vite preview` on :3000
     │   ├── lighthouserc.mjs  # Lighthouse CI for `pnpm lighthouse`
     │   ├── scripts/          # see below
     │   ├── Dockerfile        # the mieru-web image: dist/ and the install script, on busybox
@@ -117,11 +117,11 @@ mieru/
     │   │   │   ├── icons/    # favicon-32.png, apple-touch-icon.png: the favicon's PNG fallbacks, linked from index.html
     │   │   │   └── layout/   # AppShell, AccountMenu, AuthLayout, Footer, Logo, SitesMenu, Toaster, ErrorState
     │   │   ├── pages/        # login, register, verify-email, sites, new-site, settings, site (the dashboard and the install guide)
-    │   │   ├── features/     # logout, theme
+    │   │   ├── features/     # logout, resend-verification, theme
     │   │   ├── entities/     # session (meQuery), site (sitesQuery, siteQuery)
     │   │   ├── shared/       # ui/ (shadcn, owned by the repo; FormField, NotFound, ShellSlot), api/ (schema.d.ts, generated; client, errors, result), lib/ (format, cn, queryClient, Faro ...)
     │   │   └── test/         # outside the layers: setup, MSW server and handlers, renderApp (render.tsx), renderDashboard (dashboard.ts), faro, media, text, time
-    │   └── e2e/              # Playwright journeys (auth, onboarding, dashboard, focus .spec.ts), lighthouse.setup.ts, stand.ts (a seeded user and site), outbox.ts (the verify link from the dev outbox)
+    │   └── e2e/              # Playwright journeys (auth, onboarding, dashboard, focus .spec.ts), lighthouse.setup.ts, stand.ts (a seeded user and site), resend-stub.ts (Resend's POST /emails in memory, the emails on GET /), outbox.ts (the verify link from the stub)
     └── tracker/              # the tracking script, plain JavaScript
         ├── package.json      # pnpm; scripts build, test, dev; devDependencies terser and Playwright
         ├── src/p.js

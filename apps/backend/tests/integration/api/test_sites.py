@@ -7,7 +7,6 @@ caller's own site, so its 404 comes from the tenant check, not from a route that
 """
 
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -51,9 +50,9 @@ INGEST_BASE_URL = "https://collect.mieru.test"
 
 
 @pytest.fixture
-def auth_settings(settings: Settings, tmp_path: Path) -> Settings:
+def auth_settings(settings: Settings) -> Settings:
   """The auth settings with an ingest URL of their own: the snippet's URL can only come from it."""
-  return auth_settings_for(settings, tmp_path, ingest_base_url=AnyHttpUrl(INGEST_BASE_URL))
+  return auth_settings_for(settings, ingest_base_url=AnyHttpUrl(INGEST_BASE_URL))
 
 
 def snippet_for(domain: str) -> str:
@@ -633,7 +632,6 @@ async def test_verify_answers_404_to_an_outsider(
 
 async def test_verify_answers_503_stats_unavailable_when_clickhouse_is_unavailable(
   settings: Settings,
-  tmp_path: Path,
   auth_client: httpx.AsyncClient,
   caller: Caller,
   db_session: AsyncSession,
@@ -643,7 +641,6 @@ async def test_verify_answers_503_stats_unavailable_when_clickhouse_is_unavailab
   # A second api app on the same session and Redis, whose reader points at a dead port
   dead = auth_settings_for(
     settings,
-    tmp_path,
     ingest_base_url=AnyHttpUrl(INGEST_BASE_URL),
     clickhouse_reader_url=Secret(AnyHttpUrl(DEAD_READER_URL)),
   )

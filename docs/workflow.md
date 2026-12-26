@@ -60,7 +60,7 @@ pnpm --dir apps/web typecheck && pnpm --dir apps/web lint && pnpm --dir apps/web
 pnpm --dir apps/web dev            # the dashboard on http://localhost:3000, with the api on :8000
 ```
 
-Sign up in the dashboard and add a site there. Locally, emails are written as `.eml` files to `apps/backend/.outbox/`; the verification link is in there. To add one from the shell instead: `uv run python -m mieru.tools.create_site --org-name Me --domain example.com --timezone Europe/Kyiv`.
+Sign up in the dashboard and add a site there. Locally without `RESEND_API_KEY` the worker sends nothing: the verification link is in the `body` of the user's pending row in `outbox_emails`. To add one from the shell instead: `uv run python -m mieru.tools.create_site --org-name Me --domain example.com --timezone Europe/Kyiv`.
 
 **Claude Code:** run `claude` in the repo root. The settings, hooks, agents and skills load from `.claude/`. Type `/status` to see where things stand.
 

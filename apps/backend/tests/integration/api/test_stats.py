@@ -10,7 +10,6 @@ site, so its 404 comes from the tenant check, not from a route that isn't there.
 import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -538,12 +537,10 @@ async def test_stats_of_an_unknown_site_answer_404(
 
 @pytest.fixture
 async def dead_reader_client(
-  settings: Settings, tmp_path: Path, db_session: AsyncSession, auth_client: httpx.AsyncClient
+  settings: Settings, db_session: AsyncSession, auth_client: httpx.AsyncClient
 ) -> AsyncIterator[httpx.AsyncClient]:
   """A second api app on the same session and Redis, whose reader points at a dead port."""
-  dead = auth_settings_for(
-    settings, tmp_path, clickhouse_reader_url=Secret(AnyHttpUrl(DEAD_READER_URL))
-  )
+  dead = auth_settings_for(settings, clickhouse_reader_url=Secret(AnyHttpUrl(DEAD_READER_URL)))
   async with serve(build_auth_app(dead, db_session)) as client:
     yield client
 

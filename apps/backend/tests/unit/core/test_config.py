@@ -161,20 +161,19 @@ def test_no_env_file_outside_repo(tmp_path: Path) -> None:
     get_settings()
 
 
-def test_email_outbox_dir_defaults_to_dot_outbox() -> None:
-  assert required().email_outbox_dir == Path(".outbox")
+def test_resend_base_url_defaults_to_resends_api() -> None:
+  assert str(required().resend_base_url) == "https://api.resend.com/"
 
 
-def test_email_outbox_dir_comes_from_the_environment(
-  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-  monkeypatch.setenv("EMAIL_OUTBOX_DIR", str(tmp_path / "mail"))
+def test_resend_base_url_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+  # The worker subprocess test and Playwright point it at a stub of Resend's API
+  monkeypatch.setenv("RESEND_BASE_URL", "http://127.0.0.1:3101")
 
   settings = Settings(
     env="test", database_url=DATABASE_URL, redis_url=REDIS_URL, clickhouse_url=CLICKHOUSE_URL
   )
 
-  assert settings.email_outbox_dir == tmp_path / "mail"
+  assert str(settings.resend_base_url) == "http://127.0.0.1:3101/"
 
 
 # The reader's URL (T18): optional, read from CLICKHOUSE_READER_URL, never printed

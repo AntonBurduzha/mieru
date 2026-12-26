@@ -66,12 +66,13 @@ No AAAA records: over IPv6, Docker's proxy would hide every visitor's address be
 dig +short A in.<domain> @1.1.1.1    # the server's IPv4
 ```
 
-## 5. Backups bucket and Grafana Cloud
+## 5. Backups bucket, Grafana Cloud and Resend
 
 The store needs their keys before the first deploy:
 
 1. The R2 bucket and its tokens: [backups.md, "Set up the R2 bucket"](backups.md#set-up-the-r2-bucket).
 2. The Grafana Cloud stack and Alloy's three values: [monitoring.md, "Set up Grafana Cloud"](monitoring.md#set-up-grafana-cloud).
+3. The Resend domain and `RESEND_API_KEY`, for the sign-up emails: [email.md](email.md). A new domain needs its DNS records verified there; a key for a domain already verified can be reused.
 
 Paste each value into the store's `/server` folder as you get it.
 
@@ -146,6 +147,7 @@ curl -s https://in.<domain>/version                        # the same sha
 1. Run each backup once and read its last line: [backups.md, "Check the backups"](backups.md#check-the-backups).
 2. Apply the Grafana config (alerts, checks, dashboards): [monitoring.md, "Grafana as code"](monitoring.md#grafana-as-code).
 3. Test that an alert reaches your email: [monitoring.md, "Test the alert path"](monitoring.md#test-the-alert-path).
-4. If the server is new but the domain isn't, check the old server is off and delete it in Hetzner.
+4. Sign up with your own address and check the email arrives: [email.md, "Check it"](email.md#check-it).
+5. If the server is new but the domain isn't, check the old server is off and delete it in Hetzner.
 
 From here every merge to `main` deploys itself ([deploy.md](deploy.md)).

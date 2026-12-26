@@ -23,7 +23,7 @@ The sites that exist:
 docker compose -f compose.prod.yaml exec postgres psql -U mieru -d mieru -c 'SELECT id, domain, timezone, status FROM sites'
 ```
 
-**Sign-up in production doesn't work yet.** It answers `500` because there is no email sender (the dev outbox can't write inside the image), but the user row is saved first, so each attempt leaves an unverified account: `SELECT id, created_at, email_verified_at FROM users`.
+**Sign-up in production** sends its link through Resend ([email.md](email.md)). An email Resend didn't take waits in `outbox_emails` and is retried for about two hours: `SELECT status, attempts, last_error, created_at FROM outbox_emails ORDER BY created_at DESC LIMIT 10`.
 
 ## Install the script
 

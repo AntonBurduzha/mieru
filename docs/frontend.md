@@ -128,7 +128,7 @@ sequenceDiagram
 - **Redirect target.** Used only if it starts with `/` and not `//`, so the login page can't become an open redirect.
 - **Session ends elsewhere** (logout in another tab, expiry). The API client's middleware sees a 401 on any request except `/api/v1/auth/*` (a wrong password is the login form's to show), and calls the `sessionExpired` handler `main.tsx` registers: it clears the query cache and goes to `/login` with the current page as the redirect.
 - **Logout:** `POST /auth/logout`, then `queryClient.clear()`, then `/login`.
-- **Unverified users** can use the app but can't add sites: `/sites/new` reads `email_verified` from `meQuery` and shows "Verify your email to add a site" instead of the form (the API would answer 403). A banner says to verify by the emailed link. A "resend the email" button needs an endpoint the API doesn't have yet.
+- **Unverified users** can use the app but can't add sites: `/sites/new` reads `email_verified` from `meQuery` and shows "Verify your email to add a site" instead of the form (the API would answer 403). A banner says to verify by the emailed link; `UnverifiedBanner` takes an `action`, and `AppShell` passes `features/resend-verification`'s `ResendVerificationButton`. It posts `/auth/resend-verification` once (disabled while pending), then shows "Sent. Check your inbox." in its place; a `429` (the address's 3 emails an hour, registrations included) shows "Too many emails, try again later", and other failures the usual message, with the button kept.
 - **Verifying.** `/verify-email?token=` posts the token only when "Confirm" is clicked, never on load. Mail scanners and link previews open every link in an email, so a post on load would verify the account, and set the password of the registration that sent the link, without its owner. Verifying ends every session, so the page goes on to `/login?verified=1`.
 - **Sign-up** always ends on "Check your inbox", whether or not the email already had an account, so emails can't be enumerated.
 
@@ -201,7 +201,7 @@ Feature-Sliced Design 2.1, pages first: code stays in its page until a second pa
 |---|---|
 | `app/` | `main.tsx`, `router.tsx`, `styles.css`, the generated `routeTree.gen.ts`, `routes/` (every route file), `fonts/` (Geist), `icons/` (the favicon's PNG fallbacks) and `layout/` (`AppShell`, `AccountMenu`, `AuthLayout`, `Footer`, `Logo`, `SitesMenu`, `Toaster`, `ErrorState`) |
 | `pages/` | One slice per page: `login` (`LoginForm`, `safeRedirect`, `useLogin`), `register`, `verify-email`, `sites` (`SitesList`, `Sparkline`, `siteSummaryQuery`, `siteTrendQuery`), `new-site` (`AddSiteForm`, `useCreateSite`), `settings`, and `site`: the dashboard, the install guide (`InstallCheck`) and `SitePage`, which picks one of them |
-| `features/` | `logout` (`useLogout`, for the account menu and the settings page) and `theme` (`ThemeToggle`, `useTheme`) |
+| `features/` | `logout` (`useLogout`, for the account menu and the settings page), `resend-verification` (`ResendVerificationButton`, for the unverified banner) and `theme` (`ThemeToggle`, `useTheme`) |
 | `entities/` | `session` (`meQuery`, `UnverifiedBanner`) and `site` (`Site`, `sitesQuery`, `siteQuery`, `verifyQuery` and `VERIFY_TIMEOUT_MS` for the guide and `/sites`, and `Change`, the change against the previous period that the stat cards and the sites table share) |
 | `shared/` | `ui` (the shadcn components, `FormField`, `NotFound`, `ShellSlot`), `api` (the client, `ApiError`, `data`, the generated `schema.d.ts`) and `lib` (`cn`, `format`, `formErrors`, `queryClient`, `useDocumentTitle`, `useFocusHeadingOnNavigation`, Faro) |
 | `test/` | The Vitest helpers, outside the layers |
@@ -374,7 +374,7 @@ The rules for tests written by agents ([conventions.md](conventions.md), "Tests 
 
 | Journey | What it does |
 |---|---|
-| `auth` | Register, verify through the dev email outbox, log in, log out |
+| `auth` | Register, verify through the link the worker posts to the Resend stub, log in, log out |
 | `onboarding` | Add a site through the form, see the snippet, copy it, seed one event, watch "Installed" turn green within 15 s, open the dashboard |
 | `dashboard` | The cards, the realtime badge, the 7-day and today's buckets in the table, the Pageviews card, a reload |
 | `dashboard comparison` | On Last 7 days: each card's change against the API's `compare=previous_period`, the heading's days, the legend, the dashed line, the tooltip's "prev", the table's "Previous" column, axe in both themes |

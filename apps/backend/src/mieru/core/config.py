@@ -42,9 +42,8 @@ class Settings(BaseSettings):
   ingest_fallback_queue: int = Field(default=10_000, ge=0)
 
   resend_api_key: SecretStr | None = None
+  resend_base_url: AnyHttpUrl = AnyHttpUrl("https://api.resend.com")
   email_from: str = "Mieru <hello@mieru.example>"
-  # Relative to the working directory: apps/backend/.outbox for the local commands
-  email_outbox_dir: Path = Path(".outbox")
 
   # A base URL: the exporters post to <base>/v1/traces and /v1/metrics. Unset, nothing is sent
   otel_exporter_otlp_endpoint: AnyHttpUrl | None = None

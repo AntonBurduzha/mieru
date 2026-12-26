@@ -1706,6 +1706,8 @@ dependencies = [
     { name = "asyncpg" },
     { name = "clickhouse-connect", extra = ["async"] },
     { name = "fastapi", extra = ["standard"] },
+    { name = "httpx" },
+    { name = "jinja2" },
     { name = "maxminddb" },
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
@@ -1719,7 +1721,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "hypothesis" },
     { name = "mmdb-writer" },
     { name = "mypy" },
@@ -1737,6 +1738,8 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "clickhouse-connect", extras = ["async"], specifier = ">=1.11.0" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.162.0" },
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "jinja2", specifier = ">=3.1.6" },
     { name = "maxminddb", specifier = ">=3.3.0" },
     { name = "opentelemetry-api", specifier = ">=1.45.2" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.45.1" },
@@ -1750,7 +1753,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.28.1" },
     { name = "hypothesis", specifier = ">=6.170.15" },
     { name = "mmdb-writer", specifier = ">=0.2.7" },
     { name = "mypy", specifier = ">=2.4.0" },

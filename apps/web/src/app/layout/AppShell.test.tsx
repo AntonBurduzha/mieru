@@ -154,6 +154,29 @@ describe('the All sites menu in the header', () => {
   });
 });
 
+describe('the unverified banner under the header', () => {
+  it("carries the button that resends an unverified user's email", async () => {
+    server.use(meHandler(makeMe({ email_verified: false })), ...sitesHandlers([]));
+
+    renderApp('/sites');
+
+    const text = await screen.findByText(/verify your email/i);
+    const banner = text.closest('[role="status"]');
+    if (!(banner instanceof HTMLElement)) throw new Error('the banner text is not inside a status');
+    expect(within(banner).getByRole('button', { name: 'Resend the email' })).toBeInTheDocument();
+  });
+
+  it('is not there for a verified user, nor is the button', async () => {
+    server.use(meHandler(makeMe({ email_verified: true })), ...sitesHandlers([]));
+
+    renderApp('/sites');
+
+    await screen.findByText('No sites yet');
+    expect(screen.queryByText(/verify your email/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resend the email' })).not.toBeInTheDocument();
+  });
+});
+
 describe('the footer of every page', () => {
   useLiveFakeTime('2031-06-15T12:00:00Z');
 
