@@ -9,7 +9,6 @@ from mieru.api.origin import OriginCheckMiddleware
 from mieru.api.routes import auth, health, sites, stats
 from mieru.core import clickhouse, redis
 from mieru.core.config import Settings, get_settings
-from mieru.core.email import OutboxMailer
 from mieru.core.errors import register_exception_handlers
 from mieru.core.logging import RequestContextMiddleware, configure_logging
 from mieru.core.telemetry import (
@@ -44,7 +43,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = make_engine(settings)
     stack.push_async_callback(app.state.engine.dispose)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
-    app.state.mailer = OutboxMailer(settings.email_outbox_dir)
     # Both results from startup, so the first hit and the first miss are increases
     start_at_zero(cache.cache_counter, {"result": "hit"}, {"result": "miss"})
     log.info("startup_complete", env=settings.env, version=settings.git_sha)

@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import count
 from pathlib import Path
@@ -12,13 +13,14 @@ from netaddr import IPSet
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mieru.core import clock
+from mieru.core.email import Email
 from mieru.ingest.stream import StreamEntry
 from mieru.models import Organization, Site
 from mieru.repositories.organizations import insert_organization
 from mieru.repositories.sites import insert_site
 
 if TYPE_CHECKING:
-  from mieru.models import Membership, User
+  from mieru.models import Membership, OutboxEmail, User
 
 # Unique names, domains and ids within a test run
 _sequence = count(1)
@@ -102,6 +104,43 @@ async def make_membership(
   session.add(membership)
   await session.flush()
   return membership
+
+
+async def make_outbox_email(
+  session: AsyncSession,
+  *,
+  user: "User | None" = None,
+  email: Email | None = None,
+  now: datetime | None = None,
+) -> "OutboxEmail":
+  """A pending outbox row, due at now (the clock's unless given), for a new unverified user
+  unless one is given; flushed, never committed."""
+  from mieru.repositories.outbox_emails import insert_outbox_email
+
+  if user is None:
+    user = await make_user(session, verified=False)
+  if email is None:
+    link = "https://app.mieru.example/verify-email?token=" + "f" * 43
+    email = Email(
+      to=user.email,
+      subject="Confirm your email for Mieru",
+      text=f"Open this link: {link}",
+      html=f'<p><a href="{link}">Confirm your email</a></p>',
+    )
+  return await insert_outbox_email(session, user.id, email, now or clock.now())
+
+
+@dataclass
+class CapturingMailer:
+  """A Mailer that keeps each email in memory, in send order, with its idempotency key."""
+
+  emails: list[Email] = field(default_factory=list)
+  keys: list[str] = field(default_factory=list)
+
+  async def send(self, email: Email, *, idempotency_key: str) -> str:
+    self.emails.append(email)
+    self.keys.append(idempotency_key)
+    return f"captured-{len(self.emails)}"
 
 
 def make_event(site_id: int, **overrides: object) -> dict[str, object]:

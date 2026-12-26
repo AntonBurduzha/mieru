@@ -11,6 +11,7 @@ How to stand up, deploy and look after the production stack. Each guide below is
 | GitHub | CI, the images in GHCR (`mieru-app`, `mieru-web`), the Deploy and Grafana workflows |
 | Infisical (EU cloud) | Every secret. CI reads it by OIDC, the Mac with the `infisical` CLI. Nobody types a secret on the server |
 | Grafana Cloud | Metrics, logs and traces from Alloy, the uptime checks, the alerts (by email), the dashboards, the web app's real-user monitoring |
+| Resend | The sign-up emails, which the `worker` sends from `hello@<domain>` |
 
 A merge to `main` builds the images and deploys them: nothing is done on the server by hand in normal work.
 
@@ -24,6 +25,7 @@ A merge to `main` builds the images and deploys them: nothing is done on the ser
 | Set up or change monitoring, alerts and dashboards; test the alert path | [monitoring.md](docs/monitoring.md) |
 | Add or change a secret, rotate the CI key, run a command with secrets on the Mac | [secrets.md](docs/secrets.md) |
 | Create a site by hand, install the script, check that events arrive, refresh the spam list | [sites.md](docs/sites.md) |
+| Set up the email domain and its key, check that sign-up emails arrive, see a stuck email | [email.md](docs/email.md) |
 | Fix something that went wrong | [troubleshooting.md](docs/troubleshooting.md) |
 
 ## How to read the commands

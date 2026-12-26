@@ -1,5 +1,9 @@
-"""Auth fixtures: the api app on the test's session, Redis 15, an email outbox in tmp_path, a
+"""Auth fixtures: the api app on the test's session, Redis 15, an in-memory email outbox, a
 logged-in caller, and the stats requests' helpers.
+
+The api only queues its emails in outbox_emails; reading the outbox first delivers the queued
+rows through the real services.emails.deliver_one into a CapturingMailer, as the worker would
+into Resend.
 
 The helpers are plain functions too, so tests outside this folder
 (tests/integration/test_tenant_isolation.py) can build the same app.
@@ -7,29 +11,30 @@ The helpers are plain functions too, so tests outside this folder
 
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from email import policy
-from email.message import EmailMessage
-from email.parser import BytesParser
 from http.cookies import Morsel, SimpleCookie
 from itertools import count
-from pathlib import Path
 from typing import Protocol
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 import httpx
 import pytest
 import time_machine
 from fastapi import FastAPI
 from redis.asyncio import Redis
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.factories import make_site
+from tests.factories import CapturingMailer, make_site
 from tests.integration.conftest import serve
 
 from mieru.api.app import create_app
+from mieru.core import clock
 from mieru.core.config import Settings
-from mieru.models import Organization, Site, User
+from mieru.core.email import Email
+from mieru.models import Organization, OutboxEmail, Site, User
+from mieru.services.emails import deliver_one
 
 REGISTER = "/api/v1/auth/register"
 VERIFY = "/api/v1/auth/verify-email"
@@ -52,6 +57,9 @@ NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 _emails = count(1)
 _hosts = count(0)
 
+# More rows than any test queues: a loop past it means delivery never ends
+_MAX_DELIVERIES = 100
+
 
 def fresh_email() -> str:
   """An address no other call in the run gave."""
@@ -63,10 +71,12 @@ def fresh_ip() -> str:
   return f"203.0.113.{next(_hosts) % 200 + 20}"
 
 
-def auth_settings_for(settings: Settings, tmp_path: Path, **overrides: object) -> Settings:
-  """The test settings with the outbox in tmp_path, 30-day sessions and a Secure cookie."""
+def auth_settings_for(settings: Settings, **overrides: object) -> Settings:
+  """A copy of the test settings, with 30-day sessions and a Secure cookie.
+
+  A new object per call, so its outbox (outbox_for) is the test's own.
+  """
   update: dict[str, object] = {
-    "email_outbox_dir": tmp_path / "outbox",
     "session_ttl_days": SESSION_TTL_DAYS,
     "session_cookie_secure": True,
   }
@@ -84,31 +94,71 @@ def build_auth_app(settings: Settings, db_session: AsyncSession) -> FastAPI:
     yield db_session
 
   app.dependency_overrides[get_session] = the_tests_session
+  # The app keeps its outbox alive, so register_and_verify finds it from the settings alone
+  app.state.test_outbox = outbox_for(settings, db_session)
   return app
 
 
-def read_outbox(directory: Path) -> list[EmailMessage]:
-  """Every .eml in the outbox, oldest first."""
-  if not directory.exists():
-    return []
-  paths = sorted(directory.glob("*.eml"), key=lambda path: (path.stat().st_mtime_ns, path.name))
-  parser = BytesParser(_class=EmailMessage, policy=policy.default)
-  return [parser.parsebytes(path.read_bytes()) for path in paths]
+@dataclass
+class Outbox:
+  """The emails an app on these settings has queued, delivered into memory as the worker would
+  deliver them to Resend."""
+
+  # Held, so no other Settings object can take its id while this outbox lives
+  settings: Settings
+  session: AsyncSession
+  mailer: CapturingMailer = field(default_factory=CapturingMailer)
+
+  async def deliver(self) -> list[Email]:
+    """Deliver every due row through the real deliver_one, then every email delivered so far,
+    oldest first.
+
+    Each row goes at the moment it fell due, as a worker running beside the app would send it,
+    so a row a test queued inside time travel isn't 24 h old, and expired, once the travel ends.
+    """
+    for _ in range(_MAX_DELIVERIES):
+      due_at = await self.session.scalar(
+        select(func.min(OutboxEmail.next_attempt_at)).where(
+          OutboxEmail.status == "pending", OutboxEmail.next_attempt_at <= clock.now()
+        )
+      )
+      if due_at is None or await deliver_one(self.session, self.mailer, due_at) is None:
+        return list(self.mailer.emails)
+    pytest.fail(f"still delivering after {_MAX_DELIVERIES} rows")
 
 
-def body(message: EmailMessage) -> str:
-  """The plain-text body, decoded."""
-  part = message.get_body(preferencelist=("plain",))
-  assert isinstance(part, EmailMessage), f"no text/plain part in {message['Subject']!r}"
-  content = part.get_content()
-  assert isinstance(content, str)
-  return content
+# id(settings) -> its outbox, kept alive by its app or the outbox fixture. register_and_verify
+# gets only a client and the settings, so this is how it finds the session that holds the rows
+_outboxes: "WeakValueDictionary[int, Outbox]" = WeakValueDictionary()
 
 
-def link_tokens(message: EmailMessage, settings: Settings) -> list[str]:
+def outbox_for(settings: Settings, session: AsyncSession) -> Outbox:
+  """The outbox of the apps built on these settings, made on the first call."""
+  outbox = _outboxes.get(id(settings))
+  if outbox is None:
+    outbox = _outboxes[id(settings)] = Outbox(settings, session)
+  assert outbox.session is session, "two sessions for one outbox"
+  return outbox
+
+
+def delivered(settings: Settings) -> list[Email]:
+  """The emails delivered so far for these settings, with no new delivery: the api's queue is
+  not an inbox."""
+  outbox = _outboxes.get(id(settings))
+  return [] if outbox is None else list(outbox.mailer.emails)
+
+
+async def deliver_and_read(settings: Settings) -> list[Email]:
+  """Deliver what the app built on these settings has queued, then every email delivered."""
+  outbox = _outboxes.get(id(settings))
+  assert outbox is not None, "no app was built on these settings"
+  return await outbox.deliver()
+
+
+def link_tokens(message: Email, settings: Settings) -> list[str]:
   """The tokens of every verification link in the email."""
   pattern = re.escape(settings.app_origin) + r"/verify-email\?token=([A-Za-z0-9_-]+)"
-  return re.findall(pattern, body(message))
+  return re.findall(pattern, message.text)
 
 
 def session_cookie(response: httpx.Response) -> Morsel[str]:
@@ -167,16 +217,19 @@ async def register_and_verify(
 ) -> Account:
   """Register through the API, open the emailed link, and return the account."""
   email = email or fresh_email()
-  outbox_dir: Path = settings.email_outbox_dir
-  seen = {token for message in read_outbox(outbox_dir) for token in link_tokens(message, settings)}
+  seen = {
+    token
+    for message in await deliver_and_read(settings)
+    for token in link_tokens(message, settings)
+  }
   response = await client.post(
     REGISTER, json={"email": email, "password": password}, headers={"X-Real-IP": fresh_ip()}
   )
   assert response.status_code == 202, response.text
   new = [
     token
-    for message in read_outbox(outbox_dir)
-    if message["To"] == email
+    for message in await deliver_and_read(settings)
+    if message.to == email
     for token in link_tokens(message, settings)
     if token not in seen
   ]
@@ -193,9 +246,9 @@ class RegisterVerified(Protocol):
 
 
 @pytest.fixture
-def auth_settings(settings: Settings, tmp_path: Path) -> Settings:
-  """The test settings with the outbox in tmp_path (Redis 15 and mieru_test come with them)."""
-  return auth_settings_for(settings, tmp_path)
+def auth_settings(settings: Settings) -> Settings:
+  """The test's own copy of the settings (Redis 15 and mieru_test come with them)."""
+  return auth_settings_for(settings)
 
 
 @pytest.fixture
@@ -213,10 +266,11 @@ async def auth_client(auth_app: FastAPI, redis_db: Redis) -> AsyncIterator[httpx
 
 
 @pytest.fixture
-def outbox(auth_settings: Settings) -> Callable[[], list[EmailMessage]]:
-  """Reads the emails the app has written so far, oldest first."""
-  directory: Path = auth_settings.email_outbox_dir
-  return lambda: read_outbox(directory)
+def outbox(
+  auth_settings: Settings, db_session: AsyncSession
+) -> Callable[[], Awaitable[list[Email]]]:
+  """Delivers the emails the app has queued, then gives every one delivered, oldest first."""
+  return outbox_for(auth_settings, db_session).deliver
 
 
 @pytest.fixture

@@ -5,9 +5,8 @@ Login: 5 a minute per client IP and 10 an hour per email. Registration: 5 an hou
 Every address is from 203.0.113.0/24 (RFC 5737), as Caddy would set it in X-Real-IP.
 """
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from email.message import EmailMessage
 
 import httpx
 import pytest
@@ -28,6 +27,7 @@ from tests.integration.api.conftest import (
 )
 
 from mieru.core.config import Settings
+from mieru.core.email import Email
 from mieru.core.security import short_hash
 
 pytestmark = pytest.mark.integration
@@ -103,7 +103,7 @@ async def test_eleventh_login_in_an_hour_for_one_email_is_refused_across_ips(
 
 async def test_sixth_register_in_an_hour_from_one_ip_is_refused(
   auth_client: httpx.AsyncClient,
-  outbox: Callable[[], list[EmailMessage]],
+  outbox: Callable[[], Awaitable[list[Email]]],
   db_session: AsyncSession,
 ) -> None:
   with time_machine.travel(NOON, tick=False):
@@ -118,7 +118,7 @@ async def test_sixth_register_in_an_hour_from_one_ip_is_refused(
     text("SELECT count(*) FROM users WHERE email = 'limit-6@example.com'")
   )
   assert refused == 0
-  assert "limit-6@example.com" not in [message["To"] for message in outbox()]
+  assert "limit-6@example.com" not in [message.to for message in await outbox()]
 
 
 async def link_count(db_session: AsyncSession, email: str) -> int:
@@ -136,7 +136,7 @@ async def link_count(db_session: AsyncSession, email: str) -> int:
 
 async def test_fourth_register_in_an_hour_for_one_email_sends_nothing_across_ips(
   auth_client: httpx.AsyncClient,
-  outbox: Callable[[], list[EmailMessage]],
+  outbox: Callable[[], Awaitable[list[Email]]],
   db_session: AsyncSession,
 ) -> None:
   email = "bombed@example.com"
@@ -144,7 +144,7 @@ async def test_fourth_register_in_an_hour_for_one_email_sends_nothing_across_ips
     with capture_logs() as logs:
       # One registration from each of four addresses: no IP comes near its own limit
       responses = [await register(auth_client, email, f"203.0.113.{140 + i}") for i in range(4)]
-    after_four = (len(outbox()), await link_count(db_session, email))
+    after_four = (len(await outbox()), await link_count(db_session, email))
     traveller.move_to(NOON + timedelta(hours=1))
     next_hour = await register(auth_client, email, "203.0.113.150")
 
@@ -152,7 +152,7 @@ async def test_fourth_register_in_an_hour_for_one_email_sends_nothing_across_ips
   assert [response.status_code for response in responses] == [202] * 4
   assert after_four == (3, 3)
   assert next_hour.status_code == 202
-  assert len(outbox()) == 4
+  assert len(await outbox()) == 4
   limited = [entry for entry in logs if entry["event"] == "register_rate_limited"]
   assert [entry["scope"] for entry in limited] == ["email"]
 
@@ -160,11 +160,11 @@ async def test_fourth_register_in_an_hour_for_one_email_sends_nothing_across_ips
 async def test_fourth_register_in_an_hour_for_a_verified_email_sends_nothing(
   auth_client: httpx.AsyncClient,
   register_verified: RegisterVerified,
-  outbox: Callable[[], list[EmailMessage]],
+  outbox: Callable[[], Awaitable[list[Email]]],
 ) -> None:
   with time_machine.travel(NOON, tick=False) as traveller:
     account = await register_verified()
-    sent_before = len(outbox())
+    sent_before = len(await outbox())
     # A new hour, so the registration above doesn't count
     traveller.move_to(NOON + timedelta(hours=1))
     responses = [
@@ -172,7 +172,7 @@ async def test_fourth_register_in_an_hour_for_a_verified_email_sends_nothing(
     ]
 
   assert [response.status_code for response in responses] == [202] * 4
-  assert len(outbox()) == sent_before + 3
+  assert len(await outbox()) == sent_before + 3
 
 
 async def test_sixth_register_from_one_ip_is_logged_with_the_ip_scope(
@@ -212,13 +212,13 @@ async def redis_contents(redis: Redis) -> dict[str, str]:
 async def test_no_redis_key_or_value_holds_the_raw_ip(
   auth_client: httpx.AsyncClient,
   auth_settings: Settings,
-  outbox: Callable[[], list[EmailMessage]],
+  outbox: Callable[[], Awaitable[list[Email]]],
   redis_db: Redis,
 ) -> None:
   ip = "203.0.113.77"
   email = "ip-probe@example.com"
   await register(auth_client, email, ip)
-  [token] = link_tokens(outbox()[0], auth_settings)
+  [token] = link_tokens((await outbox())[0], auth_settings)
   await auth_client.post(VERIFY, json={"token": token}, headers={"X-Real-IP": ip})
   await login(auth_client, email, WRONG_PASSWORD, ip)
   session_token = await log_in(auth_client, email, NEW_PASSWORD, ip=ip)

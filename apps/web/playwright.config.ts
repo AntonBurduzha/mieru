@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+import { RESEND_STUB_URL } from './e2e/resend-stub';
+
 const CI = Boolean(process.env.CI);
 const LIGHTHOUSE = process.env.LIGHTHOUSE === '1';
 
@@ -9,6 +11,26 @@ const api = {
   reuseExistingServer: !CI,
   // ENV and the database URLs come from the repo's .env locally, from the job in CI
   env: { SESSION_COOKIE_SECURE: 'false' },
+  timeout: 60_000,
+};
+
+// Resend's API for the journeys: it keeps each email in memory, where e2e/outbox.ts reads it
+const resendStub = {
+  command: 'node e2e/resend-stub.ts',
+  url: `${RESEND_STUB_URL}/emails`,
+  reuseExistingServer: !CI,
+  timeout: 10_000,
+};
+
+// The api only queues emails; the worker delivers them to the stub with a dummy key. Variables
+// win over the repo's env file, so a real RESEND_API_KEY there never sends from a journey.
+// No port to poll, so it counts as started at its startup line, logged to stderr; SIGTERM lets
+// a delivery in progress commit
+const worker = {
+  command: 'uv run --directory ../backend python -m mieru.worker',
+  env: { RESEND_API_KEY: 're_stub', RESEND_BASE_URL: RESEND_STUB_URL },
+  wait: { stderr: /startup_complete/ },
+  gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 5000 },
   timeout: 60_000,
 };
 
@@ -45,5 +67,5 @@ export default defineConfig({
         ]
       : []),
   ],
-  webServer: LIGHTHOUSE ? [preview] : [api, preview],
+  webServer: LIGHTHOUSE ? [preview] : [resendStub, api, worker, preview],
 });

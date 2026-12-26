@@ -95,6 +95,18 @@ class StatsUnavailable(AppError):
   status_code = 503
 
 
+class EmailUnavailable(AppError):
+  """The email provider didn't take an email; raised only in the worker, which retries it."""
+
+  code = "email_unavailable"
+  status_code = 503
+
+  def __init__(self, *, error: str) -> None:
+    super().__init__("The email provider is unavailable")
+    # An error class name or http_<status>, never a response body: it can echo the address
+    self.error = error
+
+
 _HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 

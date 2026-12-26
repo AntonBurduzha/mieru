@@ -8,7 +8,6 @@ from mieru.api.deps import (
   ClientKey,
   CurrentUser,
   DbSession,
-  MailerDep,
   RedisClient,
   SessionToken,
 )
@@ -40,19 +39,28 @@ async def register(
   body: RegisterRequest,
   session: DbSession,
   redis: RedisClient,
-  mailer: MailerDep,
   settings: AppSettings,
   client_key: ClientKey,
 ) -> StatusResponse:
-  """Create an account and email a verification link; the same answer for a known email."""
+  """Create an account and queue its verification email; the same answer for a known email."""
   await auth.register(
     session,
     redis,
-    mailer,
     email=body.email,
     password=body.password,
     client_key=client_key,
     app_base_url=settings.app_origin,
+  )
+  return StatusResponse(status="check_inbox")
+
+
+@router.post("/auth/resend-verification", status_code=status.HTTP_202_ACCEPTED)
+async def resend_verification(
+  current: CurrentUser, session: DbSession, redis: RedisClient, settings: AppSettings
+) -> StatusResponse:
+  """Queue a new verification link for the logged-in, unverified user."""
+  await auth.resend_verification(
+    session, redis, user_id=current.user_id, app_base_url=settings.app_origin
   )
   return StatusResponse(status="check_inbox")
 

@@ -4,13 +4,14 @@
 
 ## Postgres (everything that is not an event)
 
-The MVP tables, made by Alembic revisions `0001` (`organizations`, `sites`, `salts`) and `0002` (`users`, `memberships`, `auth_sessions`, `email_tokens`) in `apps/backend/migrations/`. The models are in `mieru.models`.
+The MVP tables, made by Alembic revisions `0001` (`organizations`, `sites`, `salts`), `0002` (`users`, `memberships`, `auth_sessions`, `email_tokens`) and `0003` (`outbox_emails`) in `apps/backend/migrations/`. The models are in `mieru.models`.
 
 ```mermaid
 erDiagram
     users ||--o{ memberships : has
     users ||--o{ auth_sessions : has
     users ||--o{ email_tokens : has
+    users ||--o{ outbox_emails : has
     organizations ||--o{ memberships : has
     organizations ||--o{ sites : owns
 
@@ -44,6 +45,15 @@ erDiagram
         timestamptz expires_at
         timestamptz used_at
     }
+    outbox_emails {
+        uuid id PK
+        uuid user_id FK
+        text body "null once final"
+        text html "null once final"
+        text status "pending | sent | failed"
+        int attempts
+        timestamptz next_attempt_at
+    }
     sites {
         int id PK "also the site_id in ClickHouse"
         uuid organization_id FK
@@ -76,7 +86,7 @@ Every table also has a `created_at timestamptz`.
 
 - **`created_at` is set by the application** from `mieru.core.clock.now()`, not by a database default, so tests can freeze it. A raw `INSERT` must supply it.
 - **Every constraint is named by a convention** on `Base.metadata`: `pk_sites`, `uq_sites_domain`, `ck_sites_status`, `fk_sites_organization_id_organizations`, `ix_sites_organization_id`. A later migration can then drop or change a constraint by a name it knows, on every database.
-- **Fixed sets of values are `text` with a CHECK** (`sites.status`, `memberships.role`, `email_tokens.purpose`), not Postgres enums: a migration replaces a CHECK in one statement, while a value can't be removed from an enum.
+- **Fixed sets of values are `text` with a CHECK** (`sites.status`, `memberships.role`, `email_tokens.purpose`, `outbox_emails.status`), not Postgres enums: a migration replaces a CHECK in one statement, while a value can't be removed from an enum.
 - **Keys are UUIDs** (`gen_random_uuid()`), which reveal neither the customer count nor the next id. The exception is `sites.id`.
 
 ### Organizations and sites
@@ -90,12 +100,22 @@ Every table also has a `created_at timestamptz`.
 ### Users and authentication
 
 - **`users.email` is unique and stored stripped and lowercased** (`mieru.services.auth.normalize_email`), so `Ann@Example.com ` and `ann@example.com` are one account. `email_verified_at` is null until the link is used.
-- **`memberships`** has the key `(user_id, organization_id)`, and an index on `organization_id` serves "who is in this organization". Deleting a user or an organization deletes its memberships; deleting a user deletes their sessions and email tokens (`ON DELETE CASCADE`).
+- **`memberships`** has the key `(user_id, organization_id)`, and an index on `organization_id` serves "who is in this organization". Deleting a user or an organization deletes its memberships; deleting a user deletes their sessions, email tokens and outbox emails (`ON DELETE CASCADE`).
 - **Tokens are stored only as hashes.** `auth_sessions.token_hash` and `email_tokens.token_hash` hold the SHA-256 hex of a `secrets.token_urlsafe(32)` token (`mieru.core.security`), so a leaked table opens no session and no link. The token itself goes only into the cookie or the emailed link. Each hash is unique and indexed, since every lookup is by hash.
 - **A session** is live while `expires_at` is ahead (30 days, `SESSION_TTL_DAYS`). Logout deletes its row.
 - **An email token** is usable while `used_at` is null and `expires_at` (24 h) is ahead. `purpose` allows only `verify_email`, so a later link kind is a one-line migration.
 - **A `verify_email` token carries the argon2 hash of the password** given at the registration that sent it. A registration never changes an existing account: only the inbox's owner can open a link, so the owner's registration sets the password, whoever registered the address first. Opening the link runs `UPDATE users SET email_verified_at, password_hash ... WHERE email_verified_at IS NULL` (`repositories.users.verify_user`), sets the token's `used_at`, and deletes the user's other unused links and all their sessions. The `WHERE` makes a second link open nothing and serializes two links opened at once, so the token row takes no lock. Cost: until they verify, the owner can log in only with the first registration's password.
 - **Expired sessions and tokens, and used tokens with their password hash, stay** until a cleanup job deletes them. That job is not built yet.
+
+### Outbox emails
+
+The api never sends an email: it inserts an `outbox_emails` row in the transaction that creates the user, the link or both, so a registration is all or nothing. The worker delivers it ([deployment.md](deployment.md), `worker`).
+
+- **Columns:** `to_email`, `subject`, `body` (the plain text) and `html` of one email to one user; `status` (`pending`, `sent` or `failed`, CHECK `ck_outbox_emails_status`, default `pending`); `attempts` (default 0); `next_attempt_at`, when it is due; `sent_at` and `provider_id` (Resend's id for the email), null until sent; `last_error`, an error class name or `http_<status>`, never a response body.
+- **The body and the html live only while the row is pending.** The update that marks a row `sent` or `failed` sets both to null, and the CHECK `ck_outbox_emails_body`, `(status = 'pending') = (body IS NOT NULL) AND (status = 'pending') = (html IS NOT NULL)`, holds them there: a leaked table opens no link.
+- **One delivery is one row in one transaction.** `repositories.outbox_emails.claim_due_outbox_email` takes the oldest due pending row `FOR UPDATE SKIP LOCKED`, and the row stays locked through the send until the commit that settles it. So a slow send never holds other rows, and two workers never send one row. A partial index on `next_attempt_at` `WHERE status = 'pending'` serves the claim.
+- **A failed attempt waits** `services.emails.retry_delay(attempts)`: 60 s after the first failure, doubling after each, at most 1 h. The 8th failure (`EMAIL_MAX_ATTEMPTS`) marks the row `failed`, about 2 h after the first try, well inside the provider's 24 h idempotency window and the link's 24 h. A row claimed 24 h or more after its `created_at` (`services.auth.VERIFY_LINK_TTL`, the link's lifetime) is marked `failed` with `last_error = 'expired'` and never sent, so a backlog queued without a key doesn't go out with dead links once a key is set.
+- **Rows stay** as each email's delivery record, `sent` and `failed` too, until a cleanup job, like `email_tokens` (not built yet). `user_id` is indexed, and deleting the user deletes their rows.
 
 ### Salts
 
@@ -219,7 +239,7 @@ A materialized view in ClickHouse is an insert trigger: each batch inserted into
 | `rl:login:{client_key}:{minute}` | Counter | Login attempts from one IP in one UTC minute (`minute` as in `rl:{site_id}:{minute}`); the 6th gets `429`. `client_key` is the first 16 hex characters of the IP's SHA-256 (`mieru.api.deps.client_key`), never the IP. `INCR` and `EXPIRE … NX` in one pipeline (`mieru.core.ratelimit.hit`) | 60 s from the first attempt |
 | `rl:login-email:{sha256(email)[:16]}:{hour}` | Counter | Login attempts for one email in one UTC hour (`hour` is the Unix time divided by 3600), from any IP; the 11th gets `429` | 1 h from the first attempt |
 | `rl:register:{client_key}:{hour}` | Counter | Registrations from one IP in one UTC hour; the 6th gets `429` | 1 h from the first attempt |
-| `rl:register-email:{sha256(email)[:16]}:{hour}` | Counter | Registrations of one email in one UTC hour, from any IP; from the 4th on, the usual `202` and no email, link or change. Stops a sender with many IPs flooding an inbox; the same `202` hides that the address was registered | 1 h from the first attempt |
+| `rl:register-email:{sha256(email)[:16]}:{hour}` | Counter | Emails to one address in one UTC hour, from any IP: registrations and `POST /auth/resend-verification` count together. From the 4th on, a registration answers the usual `202` with no email, link or change, and a resend answers `429 rate_limited` (its caller is logged in as the owner: nothing to hide). Stops a sender with many IPs flooding an inbox; the same `202` hides that the address was registered | 1 h from the first attempt |
 | `usage:{org_id}:{yyyymm}` | Counter | *(after MVP)* Events accepted this month | 60 days |
 | `cache:stats:{hash}` | String | One stats answer as JSON (`mieru.stats.cache`); `hash` is the SHA-256 of the resolved query, so no filter value shows in the key ([read-path.md](read-path.md)) | 30 s, or 24 h once the range ended 2 hours ago (by then the writer has closed its visits and caught up); realtime 10 s |
 | `alert:cooldown:{rule_id}` | Flag | *(after MVP)* Stops a rule firing repeatedly | 1 h |

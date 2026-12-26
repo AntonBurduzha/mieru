@@ -6,8 +6,6 @@ Every app of the run shares the one in-memory provider of tests/conftest.py. Its
 are cumulative, so each test reads a value before the action and compares after it.
 """
 
-from pathlib import Path
-
 import httpx
 import pytest
 import structlog
@@ -34,6 +32,7 @@ from tests.integration.conftest import serve
 from mieru.core.config import Settings
 from mieru.core.logging import add_trace_context
 from mieru.core.telemetry import HISTOGRAM_BUCKETS
+from mieru.services import auth
 from mieru.stats import cache
 
 pytestmark = pytest.mark.integration
@@ -130,16 +129,17 @@ async def test_api_span_uses_route_template(
 async def test_unhandled_error_line_carries_the_request_span_ids(
   telemetry: TelemetryProbe,
   settings: Settings,
-  tmp_path: Path,
   db_session: AsyncSession,
   redis_db: Redis,
+  monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-  # The outbox under a plain file: writing the verification email raises NotADirectoryError
-  blocker = tmp_path / "not-a-directory"
-  blocker.write_text("")
-  app = build_auth_app(
-    auth_settings_for(settings, tmp_path, email_outbox_dir=blocker / "outbox"), db_session
-  )
+  # A bug in the service: the route calls auth.register through the module, so this is the one
+  # it gets, and the request ends in an unhandled RuntimeError
+  async def broken_register(*args: object, **kwargs: object) -> None:
+    raise RuntimeError("a bug in register")
+
+  monkeypatch.setattr(auth, "register", broken_register)
+  app = build_auth_app(auth_settings_for(settings), db_session)
   transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
 
   # The shared chain's context processors run before the capture, so a line shows the ids
@@ -167,12 +167,12 @@ async def test_unhandled_error_line_carries_the_request_span_ids(
 
 
 async def test_cache_counter_starts_at_zero_for_hit_and_miss(
-  monkeypatch: pytest.MonkeyPatch, settings: Settings, tmp_path: Path, db_session: AsyncSession
+  monkeypatch: pytest.MonkeyPatch, settings: Settings, db_session: AsyncSession
 ) -> None:
   # The shared reader already holds earlier tests' hits, so a spy shows this app's adds
   spy = SpyCounter()
   monkeypatch.setattr(cache, "cache_counter", spy)
-  app = build_auth_app(auth_settings_for(settings, tmp_path), db_session)
+  app = build_auth_app(auth_settings_for(settings), db_session)
 
   async with serve(app):
     started = list(spy.adds)

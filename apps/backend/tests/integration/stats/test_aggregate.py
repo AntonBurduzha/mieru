@@ -7,7 +7,6 @@ rows in plain Python. The built cases are small enough to count by hand.
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 import httpx
 import pytest
@@ -451,11 +450,9 @@ class Api:
 
 
 @pytest.fixture
-async def api(
-  settings: Settings, tmp_path: Path, db_session: AsyncSession, redis_db: Redis
-) -> AsyncIterator[Api]:
+async def api(settings: Settings, db_session: AsyncSession, redis_db: Redis) -> AsyncIterator[Api]:
   """The api app on the test's session and a logged-in owner, as tests/integration/api has."""
-  auth_settings = auth_settings_for(settings, tmp_path)
+  auth_settings = auth_settings_for(settings)
   async with serve(build_auth_app(auth_settings, db_session)) as client:
     client.headers["X-Real-IP"] = DEFAULT_IP
 

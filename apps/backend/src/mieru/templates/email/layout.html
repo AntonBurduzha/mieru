@@ -1,0 +1,48 @@
+{#-
+  The frame of every email: the brand, one card, a footer. Mail clients drop <style> blocks and
+  can't read CSS variables, so every style is inline, and the values are the web app's dark
+  tokens copied as literals (apps/web/src/app/styles.css ".dark", docs/frontend.md "Visual
+  design"): --background #0b0c0f, --card #121419, --border #23272e, --foreground #eceef2,
+  --muted-foreground #9aa1ad, --primary and --primary-text #f5a524 (oklch(78.2% 0.158 72.3)),
+  --primary-foreground #0b0c0f; radius 4px for the button, 6px for the card. The color-scheme
+  marks say it is dark already, so clients that invert light emails leave it alone.
+  The font stacks are --font-sans and --font-mono without their quotes: Geist where it is
+  installed, the system's font elsewhere.
+-#}
+{%- from "parts.html" import sans, mono -%}
+
+<!DOCTYPE html>
+<html lang="en" style="color-scheme:dark;">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="supported-color-schemes" content="dark">
+<title>{{ subject }}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#0b0c0f;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#0b0c0f;">
+  <tr>
+    <td align="center" style="padding:32px 12px;">
+      <table role="presentation" width="480" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:480px;">
+        <tr>
+          <td style="padding:0 0 16px 0;font-family:{{ mono }};font-size:19px;font-weight:600;letter-spacing:-0.02em;color:#eceef2;">
+            <span style="color:#f5a524;">&#9679;</span> mieru
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:24px;background-color:#121419;border:1px solid #23272e;border-radius:6px;font-family:{{ sans }};font-size:14px;line-height:1.4;color:#eceef2;">
+{% block content %}{% endblock %}
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:16px 0 0 0;font-family:{{ sans }};font-size:12.5px;line-height:1.4;color:#9aa1ad;">
+            Mieru, privacy-first web analytics
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

@@ -8,7 +8,6 @@ path parameter it doesn't know: then it fails and names the parameter.
 
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
-from pathlib import Path
 
 import httpx
 import pytest
@@ -102,8 +101,8 @@ def ids_of_a(site: Site) -> dict[str, object]:
 
 
 @pytest.fixture
-def app_settings(settings: Settings, tmp_path: Path) -> Settings:
-  return auth_settings_for(settings, tmp_path)
+def app_settings(settings: Settings) -> Settings:
+  return auth_settings_for(settings)
 
 
 @pytest.fixture

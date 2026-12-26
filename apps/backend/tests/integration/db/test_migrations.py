@@ -43,6 +43,21 @@ TABLES = {
     "used_at",
     "created_at",
   },
+  "outbox_emails": {
+    "id",
+    "user_id",
+    "to_email",
+    "subject",
+    "body",
+    "html",
+    "status",
+    "attempts",
+    "next_attempt_at",
+    "sent_at",
+    "provider_id",
+    "last_error",
+    "created_at",
+  },
 }
 
 
@@ -292,3 +307,138 @@ async def test_deleting_a_user_deletes_their_memberships_sessions_and_email_toke
     user,
   )
   assert tuple(left.one()) == (0, 0, 0)
+
+
+# Migration 0003: the outbox
+
+
+async def test_0003_downgrades_to_0002_and_upgrades_again(
+  scratch_url: str, alembic_config: Callable[[str], Config]
+) -> None:
+  config = alembic_config(scratch_url)
+  await asyncio.to_thread(command.upgrade, config, "head")
+  assert await head_of(scratch_url) == "0003"
+
+  await asyncio.to_thread(command.downgrade, config, "0002")
+  assert await tables_in(scratch_url) == {
+    table: columns for table, columns in TABLES.items() if table != "outbox_emails"
+  }
+  assert await head_of(scratch_url) == "0002"
+
+  await asyncio.to_thread(command.upgrade, config, "head")
+  assert await tables_in(scratch_url) == TABLES
+
+
+async def head_of(url: str) -> str | None:
+  engine = create_async_engine(url, poolclass=NullPool)
+  try:
+    async with engine.connect() as connection:
+      version = await connection.scalar(text("SELECT version_num FROM alembic_version"))
+      return None if version is None else str(version)
+  finally:
+    await engine.dispose()
+
+
+def outbox_key_details(connection: Connection) -> dict[str, object]:
+  """The outbox's key, cascade, defaults, nullable columns and indexes (migration 0003)."""
+  inspector = inspect(connection)
+  columns = {column["name"]: column for column in inspector.get_columns("outbox_emails")}
+  indexes = inspector.get_indexes("outbox_emails")
+  due = [index for index in indexes if index["column_names"] == ["next_attempt_at"]]
+  return {
+    "foreign keys": {
+      (
+        key["name"] or "",
+        ",".join(key["constrained_columns"]),
+        key["referred_table"],
+        key["options"].get("ondelete"),
+      )
+      for key in inspector.get_foreign_keys("outbox_emails")
+    },
+    "status default": columns["status"]["default"],
+    "attempts default": columns["attempts"]["default"],
+    "nullable": {name for name, column in columns.items() if column["nullable"]},
+    "user index": "ix_outbox_emails_user_id" in {index["name"] for index in indexes},
+    # Only pending rows are ever looked up by when they are due
+    "due index where": [
+      str(index.get("dialect_options", {}).get("postgresql_where")) for index in due
+    ],
+    "checks": {check["name"] for check in inspector.get_check_constraints("outbox_emails")},
+  }
+
+
+async def test_the_outbox_table_is_as_in_the_spec(db_session: AsyncSession) -> None:
+  connection = await db_session.connection()
+  assert await connection.run_sync(outbox_key_details) == {
+    "foreign keys": {("fk_outbox_emails_user_id_users", "user_id", "users", "CASCADE")},
+    "status default": "'pending'::text",
+    "attempts default": "0",
+    "nullable": {"body", "html", "sent_at", "provider_id", "last_error"},
+    "user index": True,
+    "due index where": ["(status = 'pending'::text)"],
+    "checks": {"ck_outbox_emails_status", "ck_outbox_emails_body"},
+  }
+
+
+# The html goes with the body, as the api queues them; OUTBOX_INSERT_APART sets each on its own
+OUTBOX_INSERT_APART = (
+  "INSERT INTO outbox_emails"
+  " (id, user_id, to_email, subject, body, html, status, attempts, next_attempt_at, created_at)"
+  " VALUES (gen_random_uuid(), :user_id, 'a@example.com', 'Subject', :body, :html, :status, 0,"
+  " now(), now())"
+)
+OUTBOX_INSERT = OUTBOX_INSERT_APART.replace(":html", ":body")
+
+
+async def test_the_database_refuses_an_unknown_outbox_status_and_a_final_row_with_a_body(
+  db_session: AsyncSession,
+) -> None:
+  user_id = await insert_user(db_session, "outbox-checks@example.com")
+  user = {"user_id": user_id}
+  # Each final status without a body, and pending with one, are accepted
+  for status, body in (("pending", "text"), ("sent", None), ("failed", None)):
+    await execute_alone(db_session, OUTBOX_INSERT, user | {"status": status, "body": body})
+
+  for status, body in (
+    ("queued", "text"),
+    ("sent", "a link that must not outlive the delivery"),
+    ("failed", "a link that must not outlive the delivery"),
+    ("pending", None),
+  ):
+    with pytest.raises(IntegrityError):
+      await execute_alone(db_session, OUTBOX_INSERT, user | {"status": status, "body": body})
+
+
+async def test_the_database_keeps_the_html_exactly_while_the_body_is_kept(
+  db_session: AsyncSession,
+) -> None:
+  user_id = await insert_user(db_session, "outbox-html@example.com")
+  user = {"user_id": user_id}
+  # Both while pending, neither once final
+  for status, body, html in (("pending", "text", "<p>html</p>"), ("sent", None, None)):
+    params = user | {"status": status, "body": body, "html": html}
+    await execute_alone(db_session, OUTBOX_INSERT_APART, params)
+
+  for status, body, html in (
+    ("pending", "text", None),
+    ("pending", None, "<p>html</p>"),
+    ("sent", None, "<p>a link that must not outlive the delivery</p>"),
+    ("failed", None, "<p>a link that must not outlive the delivery</p>"),
+  ):
+    params = user | {"status": status, "body": body, "html": html}
+    with pytest.raises(IntegrityError):
+      await execute_alone(db_session, OUTBOX_INSERT_APART, params)
+
+
+async def test_deleting_a_user_deletes_their_outbox_emails(db_session: AsyncSession) -> None:
+  user_id = await insert_user(db_session, "outbox-leaving@example.com")
+  user = {"user_id": user_id}
+  await db_session.execute(text(OUTBOX_INSERT), user | {"status": "pending", "body": "text"})
+  await db_session.execute(text(OUTBOX_INSERT), user | {"status": "sent", "body": None})
+
+  await db_session.execute(text("DELETE FROM users WHERE id = :user_id"), user)
+
+  left = await db_session.scalar(
+    text("SELECT count(*) FROM outbox_emails WHERE user_id = :user_id"), user
+  )
+  assert left == 0

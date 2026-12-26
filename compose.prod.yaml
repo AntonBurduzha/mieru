@@ -3,7 +3,7 @@ name: mieru-prod
 # Every setting listed here, no env_file: nothing on the server can override the image's GIT_SHA
 x-app: &app
   image: ghcr.io/antonburduzha/mieru-app:${MIERU_TAG:?set MIERU_TAG to an image tag}
-  environment:
+  environment: &app-env
     ENV: prod
     DATABASE_URL: postgresql+asyncpg://mieru:${POSTGRES_PASSWORD:?}@postgres:5432/mieru
     REDIS_URL: redis://redis:6379/0
@@ -106,10 +106,19 @@ services:
     <<: *app
     hostname: worker
     command: ["python", "-m", "mieru.worker"]
-    networks: [internal]
+    # The email settings only here, so api, ingest and writer never see the key. Without one
+    # (the rehearsal) nothing is sent. EMAIL_FROM has a space and <>, so it is built here,
+    # never stored in .env
+    environment:
+      <<: *app-env
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: Mieru <hello@${MIERU_DOMAIN:?}>
+    # edge for its way out to Resend's API; internal for Postgres and alloy
+    networks: [edge, internal]
     depends_on:
       postgres: { condition: service_healthy }
-    # One rotation has a 10 s timeout; a SIGKILL mid-run only rolls it back
+    # One rotation and one send (in all) each time out after 10 s, and a delivery run stops
+    # between rows; a SIGKILL mid-run only rolls it back, and a re-send keeps its idempotency key
     stop_grace_period: 15s
     mem_limit: 192m
 

@@ -16,7 +16,7 @@
 
 `tests/integration/api/conftest.py`:
 - `auth_app` is the api app with every route's database session replaced by the test's; `auth_client` calls it with `X-Real-IP` set as Caddy would.
-- `outbox()` reads the emails sent. `register_verified()` registers and verifies an account through the API.
+- `await outbox()` delivers the rows the app has queued in `outbox_emails` through the real `services.emails.deliver_one` into an in-memory `CapturingMailer` (`tests/factories.py`), each at the moment it fell due as a worker beside the app would (so a row queued inside time travel isn't expired once the travel ends), then gives every `Email` delivered, oldest first; `delivered(settings)` gives them without delivering. Each settings object from `auth_settings_for` has its own capture (`outbox_for`), which `register_verified()` uses to open the link it registers. The limit: `deliver_one` claims any due row in `mieru_test`, so a process that commits pending rows there (a stand, a worker) puts its emails into the test's capture; never run one on `mieru_test` beside the tests.
 - `caller` is a `Caller` (`token`, `user`, `organization`, `headers`): a new account, logged in from an IP of its own, who owns the organization it got at signup. `logged_in(...)` makes a second one.
 - For the stats routes, `site_of(session, caller)` commits a site of the caller's organization, and `get_stats(client, caller, site_id, endpoint, params)` asks with time frozen at `NOW` (2026-11-20 12:00 UTC).
 - `error(response)` and `error_code(response)` read the error body. `UNKNOWN_SITE_ID` is the largest id a sites row can hold.
@@ -58,7 +58,7 @@
 
 `tests/integration/conftest.py`:
 - `await eventually(check, *, timeout_s=5)` polls an async `check()` every 50 ms until it returns true, and raises `TimeoutError` after `timeout_s`. The writer's subprocess test uses it to wait until its entries are pending before it sends SIGTERM (conventions.md "Flaky tests and coverage"). The parameter isn't called `timeout` because ruff's ASYNC109 refuses an async parameter of that name.
-- `entry_point(module, settings, **env)` runs `python -m module` in a subprocess on the test databases, and `stop(process)` sends SIGTERM and returns its log. The writer's and worker's `test_main.py` bind them with `functools.partial`.
+- `entry_point(module, settings, **env)` runs `python -m module` in a subprocess on the test databases, and `stop(process)` sends SIGTERM and returns its log. The writer's `test_main.py` binds them with `functools.partial`; the worker's runs it with a dummy `RESEND_API_KEY` and `RESEND_BASE_URL` at a stub of Resend's API served from a thread (`stub_resend`), so a real key in the local env file never sends from it.
 
 ### Telemetry
 

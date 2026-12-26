@@ -1,0 +1,5 @@
+Open this link within 24 hours to confirm your email:
+
+{{ link }}
+
+If you didn't just sign up for Mieru, ignore this email: opening the link gives the account to whoever signed up.
