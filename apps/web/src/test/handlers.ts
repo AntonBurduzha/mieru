@@ -10,6 +10,8 @@ type AggregateOut = Schemas['AggregateOut'];
 type LoginRequest = Schemas['LoginRequest'];
 type RegisterRequest = Schemas['RegisterRequest'];
 type VerifyEmailRequest = Schemas['VerifyEmailRequest'];
+type ForgotPasswordRequest = Schemas['ForgotPasswordRequest'];
+type ResetPasswordRequest = Schemas['ResetPasswordRequest'];
 type StatusResponse = Schemas['StatusResponse'];
 
 // OpenAPI doesn't declare the API's error shape, so it's typed by hand
@@ -470,6 +472,43 @@ export function verifyEmailHandler(
     async ({ request }) => {
       tokens.push((await request.json()).token);
       return respond();
+    },
+  );
+}
+
+type AuthAnswer = HttpResponse<StatusResponse | ErrorBody>;
+
+/**
+ * `POST /api/v1/auth/forgot-password`: records each body in `bodies`, then answers what `respond`
+ * gives (202 `check_inbox` by default, as the API does for a known and an unknown email alike).
+ */
+export function forgotPasswordHandler(
+  bodies: ForgotPasswordRequest[] = [],
+  respond: () => AuthAnswer = checkInbox,
+) {
+  return http.post<PathParams, ForgotPasswordRequest>(
+    '/api/v1/auth/forgot-password',
+    async ({ request }) => {
+      bodies.push(await request.json());
+      return respond();
+    },
+  );
+}
+
+/**
+ * `POST /api/v1/auth/reset-password`: records each body in `bodies`, then answers what `respond`
+ * gives for that post (200 `password_reset` by default); its argument counts the posts from 1.
+ */
+export function resetPasswordHandler(
+  bodies: ResetPasswordRequest[] = [],
+  respond: (count: number) => AuthAnswer = () =>
+    HttpResponse.json<StatusResponse>({ status: 'password_reset' }),
+) {
+  return http.post<PathParams, ResetPasswordRequest>(
+    '/api/v1/auth/reset-password',
+    async ({ request }) => {
+      bodies.push(await request.json());
+      return respond(bodies.length);
     },
   );
 }

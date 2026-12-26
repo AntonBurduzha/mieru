@@ -20,7 +20,18 @@ const schema = z.object({
 type Values = z.infer<typeof schema>;
 const FIELDS = ['email', 'password'] as const;
 
-export function LoginForm({ verified, onLoggedIn }: { verified: boolean; onLoggedIn: () => void }) {
+const NOTICES = {
+  verified: 'Your email is verified. Sign in to continue.',
+  reset: 'Your password is changed. Sign in with the new one.',
+} as const;
+
+export function LoginForm({
+  notice,
+  onLoggedIn,
+}: {
+  notice?: keyof typeof NOTICES | undefined;
+  onLoggedIn: () => void;
+}) {
   const login = useLogin();
   const form = useForm<Values>({
     resolver: zodResolver(schema),
@@ -43,9 +54,9 @@ export function LoginForm({ verified, onLoggedIn }: { verified: boolean; onLogge
 
   return (
     <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
-      {verified && (
+      {notice !== undefined && (
         <Alert role="status">
-          <AlertDescription>Your email is verified. Sign in to continue.</AlertDescription>
+          <AlertDescription>{NOTICES[notice]}</AlertDescription>
         </Alert>
       )}
       <FormRootError message={errors.root?.server?.message} />
@@ -66,6 +77,15 @@ export function LoginForm({ verified, onLoggedIn }: { verified: boolean; onLogge
       <Button type="submit" size="lg" disabled={isSubmitting} className="mt-1 w-full">
         Sign in
       </Button>
+      {/* Under the button, so Tab from the password reaches "Sign in" first */}
+      <p className="text-center text-[13px]">
+        <Link
+          to="/forgot-password"
+          className="font-medium text-primary-text underline underline-offset-3"
+        >
+          Forgot password?
+        </Link>
+      </p>
       <p className="mt-1 text-center text-[13px] text-muted-foreground">
         No account?{' '}
         <Link to="/register" className="font-medium text-primary-text underline underline-offset-3">

@@ -10,7 +10,8 @@ class OutboxEmail(Base):
   """One email the api queued and the worker delivers; kept as its delivery record.
 
   The body (text) and the html hold the link, so they live only while the email is pending: a
-  row that reaches sent or failed loses both in the same update.
+  row that reaches sent or failed loses both in the same update. It dies with its link: the
+  worker fails it unsent once expires_at passes.
   """
 
   __tablename__ = "outbox_emails"
@@ -37,3 +38,5 @@ class OutboxEmail(Base):
   provider_id: Mapped[str | None]
   last_error: Mapped[str | None]
   created_at: Mapped[CreatedAt]
+  # The default is for an api of the release before, which inserts without it during a deploy
+  expires_at: Mapped[datetime] = mapped_column(server_default=text("now() + interval '24 hours'"))

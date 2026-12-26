@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -112,9 +112,11 @@ async def make_outbox_email(
   user: "User | None" = None,
   email: Email | None = None,
   now: datetime | None = None,
+  expires_at: datetime | None = None,
 ) -> "OutboxEmail":
-  """A pending outbox row, due at now (the clock's unless given), for a new unverified user
-  unless one is given; flushed, never committed."""
+  """A pending outbox row, due at now (the clock's unless given), expiring 24 h after now
+  unless expires_at is given, for a new unverified user unless one is given; flushed, never
+  committed."""
   from mieru.repositories.outbox_emails import insert_outbox_email
 
   if user is None:
@@ -127,7 +129,11 @@ async def make_outbox_email(
       text=f"Open this link: {link}",
       html=f'<p><a href="{link}">Confirm your email</a></p>',
     )
-  return await insert_outbox_email(session, user.id, email, now or clock.now())
+  now = now or clock.now()
+  if expires_at is None:
+    # A verify link's lifetime, as the api queues its emails
+    expires_at = now + timedelta(hours=24)
+  return await insert_outbox_email(session, user.id, email, now, expires_at=expires_at)
 
 
 @dataclass

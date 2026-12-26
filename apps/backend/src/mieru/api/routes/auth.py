@@ -13,9 +13,11 @@ from mieru.api.deps import (
 )
 from mieru.core.config import Settings
 from mieru.schemas.auth import (
+  ForgotPasswordRequest,
   LoginRequest,
   Me,
   RegisterRequest,
+  ResetPasswordRequest,
   StatusResponse,
   VerifyEmailRequest,
 )
@@ -72,6 +74,32 @@ async def verify_email(
   """Use the emailed link's token once."""
   await auth.verify_email(session, redis, body.token)
   return StatusResponse(status="verified")
+
+
+@router.post("/auth/forgot-password", status_code=status.HTTP_202_ACCEPTED)
+async def forgot_password(
+  body: ForgotPasswordRequest,
+  session: DbSession,
+  redis: RedisClient,
+  settings: AppSettings,
+  client_key: ClientKey,
+) -> StatusResponse:
+  """Queue a password reset link; the same answer whether the email has an account or not."""
+  await auth.request_password_reset(
+    session, redis, email=body.email, client_key=client_key, app_base_url=settings.app_origin
+  )
+  return StatusResponse(status="check_inbox")
+
+
+@router.post("/auth/reset-password")
+async def reset_password(
+  body: ResetPasswordRequest, session: DbSession, redis: RedisClient, client_key: ClientKey
+) -> StatusResponse:
+  """Set a new password with the emailed link's token, once; every session ends, none opens."""
+  await auth.reset_password(
+    session, redis, token=body.token, password=body.password, client_key=client_key
+  )
+  return StatusResponse(status="password_reset")
 
 
 @router.post("/auth/login")

@@ -12,12 +12,12 @@ from mieru.repositories.outbox_emails import (
   mark_outbox_email_sent,
   reschedule_outbox_email,
 )
-from mieru.services.auth import VERIFY_LINK_TTL
 
 log = structlog.get_logger(__name__)
 
 # 60 s after the first failure, doubling after each, at most 1 h: about 2 h in all before a row
-# fails, well inside Resend's 24 h idempotency window and the link's 24 h
+# fails, well inside Resend's 24 h idempotency window. A row's expires_at, its link's, can come
+# first: a reset link lives an hour
 EMAIL_MAX_ATTEMPTS = 8
 FIRST_RETRY_S = 30
 MAX_RETRY_S = 3600
@@ -42,15 +42,14 @@ async def deliver_one(
 
   The row stays locked from the claim to the commit, so no other worker sends it meanwhile.
   It goes with its id as the idempotency key: a crash between the send and the commit sends
-  it again with the same key, and the provider replays its first answer. A row as old as the
-  link's lifetime is failed as expired unsent: a backlog queued without a key never goes out
-  with dead links once a key is set.
+  it again with the same key, and the provider replays its first answer. A row at its
+  expires_at, its link's expiry, is failed as expired unsent, so a dead link never goes out.
   """
   row = await claim_due_outbox_email(session, now)
   if row is None:
     return None
   outbox_id, user_id = str(row.id), str(row.user_id)
-  if now - row.created_at >= VERIFY_LINK_TTL:
+  if now >= row.expires_at:
     await mark_outbox_email_failed(session, row, "expired")
     await session.commit()
     log.warning("email_failed", outbox_id=outbox_id, user_id=user_id, error="expired")

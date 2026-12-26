@@ -39,7 +39,7 @@ RESEND_API_KEY=<the key>
 EMAIL_FROM=Mieru <hello@<domain>>
 ```
 
-Before the first worker with a real key, settle the local backlog: every sign-up without a key left a `pending` row, and a worker with a key sends every pending row it finds. A row 24 h old or more fails as `expired` unsent; this marks the younger ones failed too, so no test address gets a real email:
+Before the first worker with a real key, settle the local backlog: every sign-up without a key left a `pending` row, and a worker with a key sends every pending row it finds. A row past its `expires_at` (24 h after queueing for a verify email, 1 h for a password reset) fails as `expired` unsent; this marks the younger ones failed too, so no test address gets a real email:
 
 ```bash
 docker compose up -d
@@ -50,6 +50,7 @@ docker compose exec postgres psql -U mieru -d mieru -c \
 Then the stack, each in its own terminal from the repository's root:
 
 ```bash
+uv run --directory apps/backend alembic upgrade head    # once, after pulling a migration
 uv run --directory apps/backend uvicorn --factory mieru.api.app:create_app --port 8000
 uv run --directory apps/backend python -m mieru.worker    # startup_complete ... mailer=resend
 pnpm --dir apps/web dev
@@ -58,6 +59,9 @@ pnpm --dir apps/web dev
 1. Open `http://localhost:3000/register` and sign up with your own address.
 2. Within a few seconds the worker logs `email_sent` with the row's `outbox_id` and Resend's `provider_id`, and the email is in your inbox (check the spam folder the first time).
 3. Open its link and click "Confirm": the page goes on to the login page, where your password logs you in with no "Verify your email" banner.
+4. Log out, click "Forgot password?" under "Sign in", enter the same address and click "Send the link": the page says "Check your inbox", and the worker logs `email_sent` again.
+5. The email's subject is "Reset your Mieru password"; it says the link works for 1 hour and that ignoring it keeps the password, with a button and the plain link under it. Open the link within the hour, type a new password and click "Save the password": the page goes on to the login page, which says "Your password is changed. Sign in with the new one."
+6. The new password logs you in; the old one gets "Invalid email or password". Opening the same link again and saving says "This link is invalid or has expired."
 
 The pytest tests mock Resend, and the worker Playwright starts for the journeys runs with a dummy key and `RESEND_BASE_URL` at a stub of Resend's API, so neither sends through the key in `.env`. Any other worker on the same database does: the journeys use the local `mieru` database, so while a worker with a real key runs, don't run `pnpm --dir apps/web test:e2e`, or it sends the journeys' emails to their made-up addresses. The other way round, a journey run's worker delivers every local pending row to the stub, which forgets them when it stops: read a link you need from Postgres (below) before running the journeys.
 
@@ -70,7 +74,7 @@ node apps/web/e2e/resend-stub.ts    # resend stub on http://127.0.0.1:3101
 RESEND_API_KEY=re_stub RESEND_BASE_URL=http://127.0.0.1:3101 uv run --directory apps/backend python -m mieru.worker
 ```
 
-The stub keeps the emails in memory. The worker logs `startup_complete ... mailer=resend` and, after a sign-up, `email_sent`. Open `http://127.0.0.1:3101`: the emails posted so far, newest first, each with its address, subject and time, its HTML as a mail client renders it, and its text under it. A link in the HTML opens in a new tab, so the verification link works from there. Stopping the stub forgets the emails. Playwright reuses a stub already listening on 3101, so a journey run while it's up adds its emails to the page.
+The stub keeps the emails in memory. The worker logs `startup_complete ... mailer=resend` and, after a sign-up or a "Forgot password?", `email_sent`. Open `http://127.0.0.1:3101`: the emails posted so far, newest first, each with its address, subject and time, its HTML as a mail client renders it, and its text under it. A link in the HTML opens in a new tab, so the verification and reset links work from there. Stopping the stub forgets the emails. Playwright reuses a stub already listening on 3101, so a journey run while it's up adds its emails to the page.
 
 Without a key the worker logs `mailer=none` and sends nothing. The newest link to an address is in its pending row:
 
@@ -100,7 +104,7 @@ docker compose -f compose.prod.yaml exec postgres psql -U mieru -d mieru -c \
 ```
 
 - `pending` with a `last_error`: Resend didn't take it, and the worker tries again at `next_attempt_at`. The worker logs `email_retry` with the same error.
-- `failed` with `last_error` `expired`: the row was 24 h old or more when the worker claimed it (the link in it had expired), so it went unsent.
+- `failed` with `last_error` `expired`: the worker claimed the row at or after its `expires_at`, when the link in it had expired, so it went unsent. A row lives as long as its link: 24 h for a verify email (and for "you already have an account"), 1 h for a password reset, so a reset email that waits out an hour of Resend failures is dropped. The user asks for a new link.
 - `failed`: eight attempts failed. Its `last_error` says why: an `http_4xx` is Resend refusing it (a wrong key, a key for another domain, a sender outside the verified domain), and Resend's dashboard shows the refused request with its reason; `http_429` is Resend's rate limit; an `http_5xx` or an error class name such as `ConnectTimeout`, or `TimeoutError` for a send over 10 s, is Resend out of reach; `invalid_response` is a 2xx without an email id. The user can ask for a new link once they log in.
 - `sent`, but nothing in the inbox: find the email in Resend's dashboard by the row's `provider_id`, which shows whether the receiving server took it.
 

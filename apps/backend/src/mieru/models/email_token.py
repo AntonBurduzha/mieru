@@ -10,11 +10,14 @@ class EmailToken(Base):
   """A single-use link sent by email. Only the SHA-256 of its token is stored.
 
   A verify_email link carries the password hash of the registration that sent it, and opening
-  it sets that password: whoever proves the address chooses the password.
+  it sets that password: whoever proves the address chooses the password. A reset_password link
+  carries the account's hash when it was asked for, so any password change since kills it.
   """
 
   __tablename__ = "email_tokens"
-  __table_args__ = (CheckConstraint("purpose IN ('verify_email')", name="purpose"),)
+  __table_args__ = (
+    CheckConstraint("purpose IN ('verify_email', 'reset_password')", name="purpose"),
+  )
 
   id: Mapped[UuidPk]
   user_id: Mapped[UserFk] = mapped_column(index=True)

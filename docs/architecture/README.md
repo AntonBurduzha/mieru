@@ -39,7 +39,7 @@ flowchart LR
 
 ## Functional requirements
 
-The features by id (tracking T1-T4, ingest I1-I4, dashboard D1-D8, accounts, plans and alerts A1-A6, operations OPS1-OPS2, security SEC1), each with its story and acceptance criteria, are in [product.md](../product.md). [features.json](../features.json) holds the command that proves each one.
+The features by id (tracking T1-T4, ingest I1-I4, dashboard D1-D8, accounts, plans and alerts A1-A7, operations OPS1-OPS2, security SEC1), each with its story and acceptance criteria, are in [product.md](../product.md). [features.json](../features.json) holds the command that proves each one.
 
 ---
 

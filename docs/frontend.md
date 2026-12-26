@@ -33,7 +33,7 @@ Each target is checked in CI or before launch.
 
 A budget may go down. It goes up only through a reviewed change to this doc.
 
-**Last measured.** `pnpm --dir apps/web size` counts the entry chunk, the route's lazy chunks and those of its layouts, and their static imports, gzipped at level 9: `/login` 143.7 KB, `/sites/$siteId` 218.7 KB, CSS 10.8 KB (T38).
+**Last measured.** `pnpm --dir apps/web size` counts the entry chunk, the route's lazy chunks and those of its layouts, and their static imports, gzipped at level 9: `/login` 144.0 KB, `/sites/$siteId` 219.8 KB, CSS 10.9 KB (T40).
 - Most of the login page is React, the router and the query client, plus the dashboard's search schema, which the router keeps in the entry chunk with the route tree. Schemas use `zod/mini`, because the full `zod` adds about 18 KB.
 - The dashboard's own chunk is about 44 KB: visx, the URL maps of the logos and flags (about 3 KB) and the three `simple-icons` marks. The 28 logos (about 99 KB raw; Safari's 35 KB) and the 278 flags are separate SVG files, never in a chunk.
 - Not first-load JS, so no budget row: `/sites/new` (its own 1.4 KB chunk), the custom range's calendar (about 22 KB, loaded when its popover opens) and the Faro SDK (`faro-start-*.js`, about 41 KB, loaded after the first render).
@@ -90,6 +90,8 @@ Routes are files in `src/app/routes/`, turned into a typed tree (`src/app/routeT
 | `/login` | Log in | public |
 | `/register` | Sign up | public |
 | `/verify-email?token=` | Confirms the email, then goes on to log in | public |
+| `/forgot-password` | Asks for a reset link by email, then "Check your inbox" | public |
+| `/reset-password?token=` | Sets a new password, then goes on to log in | public |
 | `/` | Redirects to the only site's dashboard, or to `/sites` | logged in |
 | `/sites` | The sites as a table, each with its 30-day trend, visitors and change, a callout per site still waiting for its first event, and "Add a site" next to the `<h1>` and in the empty state | logged in |
 | `/sites/new` | Add a site: domain and timezone, then on to the site's page. An unverified user sees "Verify your email to add a site" and no form | logged in; the form only when verified |
@@ -131,6 +133,7 @@ sequenceDiagram
 - **Unverified users** can use the app but can't add sites: `/sites/new` reads `email_verified` from `meQuery` and shows "Verify your email to add a site" instead of the form (the API would answer 403). A banner says to verify by the emailed link; `UnverifiedBanner` takes an `action`, and `AppShell` passes `features/resend-verification`'s `ResendVerificationButton`. It posts `/auth/resend-verification` once (disabled while pending), then shows "Sent. Check your inbox." in its place; a `429` (the address's 3 emails an hour, registrations included) shows "Too many emails, try again later", and other failures the usual message, with the button kept.
 - **Verifying.** `/verify-email?token=` posts the token only when "Confirm" is clicked, never on load. Mail scanners and link previews open every link in an email, so a post on load would verify the account, and set the password of the registration that sent the link, without its owner. Verifying ends every session, so the page goes on to `/login?verified=1`.
 - **Sign-up** always ends on "Check your inbox", whether or not the email already had an account, so emails can't be enumerated.
+- **Password reset.** "Forgot password?", under "Sign in" so Tab from the password reaches the button first, opens `/forgot-password`. It posts the email to `/auth/forgot-password` and always ends on "Check your inbox" ("If <email> has an account, we sent it a link. It works for 1 hour."), for the same reason as sign-up. `/reset-password?token=` posts the token with the new password only on "Save the password", never on load, as verifying does. Success clears the query cache, since the reset ends every session, and goes on to `/login?reset=1`, which says "Your password is changed. Sign in with the new one." No token says "This link is incomplete", and `invalid_token` (used, expired or superseded) "This link is invalid or has expired." in place of the form, each with a link to `/forgot-password`. A refused password (`too_short`, `too_common`) shows under the field and the link still works. Both endpoints limit by the hour, so a `429` says "Too many attempts, try again later", not `formMessage`'s "in a minute". `shared/lib/newPassword.ts` holds the new-password check and `PASSWORD_REASONS` that sign-up and the reset share.
 
 ## Data layer
 
@@ -200,10 +203,10 @@ Feature-Sliced Design 2.1, pages first: code stays in its page until a second pa
 | Layer | Holds |
 |---|---|
 | `app/` | `main.tsx`, `router.tsx`, `styles.css`, the generated `routeTree.gen.ts`, `routes/` (every route file), `fonts/` (Geist), `icons/` (the favicon's PNG fallbacks) and `layout/` (`AppShell`, `AccountMenu`, `AuthLayout`, `Footer`, `Logo`, `SitesMenu`, `Toaster`, `ErrorState`) |
-| `pages/` | One slice per page: `login` (`LoginForm`, `safeRedirect`, `useLogin`), `register`, `verify-email`, `sites` (`SitesList`, `siteSummaryQuery`, `siteTrendQuery`), `new-site` (`AddSiteForm`, `useCreateSite`), `settings`, and `site`: the dashboard, the install guide (`InstallCheck`) and `SitePage`, which picks one of them |
+| `pages/` | One slice per page: `login` (`LoginForm`, `safeRedirect`, `useLogin`), `register`, `verify-email`, `forgot-password` (`ForgotPasswordForm`), `reset-password` (`ResetPasswordForm`), `sites` (`SitesList`, `siteSummaryQuery`, `siteTrendQuery`), `new-site` (`AddSiteForm`, `useCreateSite`), `settings`, and `site`: the dashboard, the install guide (`InstallCheck`) and `SitePage`, which picks one of them |
 | `features/` | `logout` (`useLogout`, for the account menu and the settings page), `resend-verification` (`ResendVerificationButton`, for the unverified banner) and `theme` (`ThemeToggle`, `useTheme`) |
 | `entities/` | `session` (`meQuery`, `UnverifiedBanner`) and `site` (`Site`, `sitesQuery`, `siteQuery`, `verifyQuery` and `VERIFY_TIMEOUT_MS` for the guide and `/sites`, and `Change`, the change against the previous period that the stat cards and the sites table share) |
-| `shared/` | `ui` (the shadcn components, `FormField`, `NotFound`, `ShellSlot`, and `Sparkline`, a series' decorative line at a given size, one polyline per run between its nulls and none when every value is 0, drawn by the sites table and the stat cards), `api` (the client, `ApiError`, `data`, the generated `schema.d.ts`) and `lib` (`cn`, `format`, `formErrors`, `queryClient`, `useDocumentTitle`, `useFocusHeadingOnNavigation`, Faro) |
+| `shared/` | `ui` (the shadcn components, `FormField`, `NotFound`, `ShellSlot`, and `Sparkline`, a series' decorative line at a given size, one polyline per run between its nulls and none when every value is 0, drawn by the sites table and the stat cards), `api` (the client, `ApiError`, `data`, the generated `schema.d.ts`) and `lib` (`cn`, `format`, `formErrors`, `newPassword`, `queryClient`, `useDocumentTitle`, `useFocusHeadingOnNavigation`, Faro) |
 | `test/` | The Vitest helpers, outside the layers |
 
 `shared/ui` holds the shadcn components, added with the shadcn CLI (`components.json` points it there) and owned by the repo. They are edited only to change the design system, never for one feature, and keep the exports the app doesn't use yet. Import them file by file (`@/shared/ui/button`).
@@ -375,6 +378,7 @@ The rules for tests written by agents ([conventions.md](conventions.md), "Tests 
 | Journey | What it does |
 |---|---|
 | `auth` | Register, verify through the link the worker posts to the Resend stub, log in, log out |
+| `password reset` | "Forgot password?", the reset link the worker posts to the stub, no post on opening it, a new password, the notice, a login with it; another browser logged in to the account is sent to `/login`; axe in both themes, the two pages at 320 px |
 | `onboarding` | Add a site through the form, see the snippet, copy it, seed one event, watch "Installed" turn green within 15 s, open the dashboard |
 | `dashboard` | The cards, the realtime badge, the 7-day and today's buckets in the table, a trend line in each card on Last 7 days with one Visitors point per bucket of the API's timeseries, the Visitors line in `stroke-primary`, the Pageviews card, a reload |
 | `dashboard comparison` | On Last 7 days: each card's change against the API's `compare=previous_period`, the heading's days, the legend, the dashed line, the tooltip's "prev", the table's "Previous" column, axe in both themes |
@@ -383,12 +387,12 @@ The rules for tests written by agents ([conventions.md](conventions.md), "Tests 
 | `filter` | A source row, then a country row, a reload, then removing the chips; "+ Add filter": the eleven properties, a source's values, a pick that filters the cards, ten properties left; at 320 px the Source submenu and each value inside the screen |
 | `focus` | Focus lands on the new page's `<h1>` after a navigation |
 
-- `auth`, `dashboard`, `dashboard panels` and `onboarding` run axe on every page they visit, in both themes; `filter` runs it after its row clicks and after "+ Add filter"; `focus` doesn't.
+- `auth`, `password reset`, `dashboard`, `dashboard panels` and `onboarding` run axe on every page they visit, in both themes; `filter` runs it after its row clicks and after "+ Add filter"; `focus` doesn't.
 - The stand, `e2e/stand.ts`, holds what the journeys share: `logInNewUser` (register and verify through the API, log in through the page), `seed` (runs `mieru.tools.seed`), `standUp` (a new user and a site created by `POST /api/v1/sites` with 400 events over 20 days), `addSite` (one more site for the logged-in user, without events), and the checks `logIn`, `useTheme`, `checkPage` (theme plus `expectNoAxeViolations`), `expectNoSidewaysScroll`, `expectInside` and `CARDS`.
 - Expected numbers come from the API through `page.request`, never hard-coded, so old rows in a developer's ClickHouse can't break a test. The seed has no list over 10 values, so "Show more" is proven by component tests only.
 - `onboarding` runs once per theme, reads the copied snippet back from the clipboard, and emulates `prefers-reduced-motion` so axe never sees a toast mid-fade. The tracker refuses to send under `navigator.webdriver` ([architecture/tracker.md](architecture/tracker.md)), so the first event comes from `mieru.tools.seed --events 1 --days 1`. It checks `/sites/new` and the guide at 320 px, and picks `Asia/Tokyo`, a zone name Chromium and the server share.
 
-**Lighthouse CI** is its own command, never part of `pnpm test:e2e` (the Playwright project `lighthouse-setup` exists only under `LIGHTHOUSE=1`). It needs `docker compose up -d` and the api already running on :8000, because lhci measures after Playwright's servers have exited; CI starts the api in the background after the journeys.
+**Lighthouse CI** is its own command, never part of `pnpm test:e2e` (the Playwright project `lighthouse-setup` exists only under `LIGHTHOUSE=1`). It needs `docker compose up -d` and the api already running on :8000, because lhci measures after Playwright's servers have exited; CI starts the api in the background after the journeys. Playwright starts the Resend stub and the worker itself, as for the journeys, because the setup's sign-up reads its verify link from the stub.
 1. `e2e/lighthouse.setup.ts` runs `standUp` and writes the site's id and the session cookie to `.lighthouseci/stand.json` (gitignored).
 2. `lhci collect` runs three times on `/login` and `/register`, then again with `--additive` and `LIGHTHOUSE_PAGES=app` on `/sites`, `/sites/new` and `/sites/<id>` with the cookie in `extraHeaders`. Each serves the build through `vite preview` on `localhost`, where Faro never starts.
 3. `lhci upload` writes `.lighthouseci/report/` before `lhci assert` checks each page's median, so a failing run still leaves its report; CI uploads it as the `lighthouse-report` artifact.

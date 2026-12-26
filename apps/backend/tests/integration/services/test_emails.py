@@ -74,11 +74,20 @@ async def deliver_at(session: AsyncSession, mailer: Mailer, at: datetime) -> obj
     return await deliver_one(session, mailer, at)
 
 
-async def queue(session: AsyncSession, at: datetime, to: str = ADDRESS) -> tuple[UUID, UUID]:
-  """A row of the probe email, due at `at`; returns its id and its user's."""
+async def queue(
+  session: AsyncSession,
+  at: datetime,
+  to: str = ADDRESS,
+  *,
+  expires_at: datetime | None = None,
+) -> tuple[UUID, UUID]:
+  """A row of the probe email, due at `at` and expiring 24 h later unless expires_at is given;
+  returns its id and its user's."""
   user = await make_user(session, email=to, verified=False)
   with time_machine.travel(at, tick=False):
-    row = await make_outbox_email(session, user=user, email=probe_email(to), now=at)
+    row = await make_outbox_email(
+      session, user=user, email=probe_email(to), now=at, expires_at=expires_at
+    )
   return row.id, user.id
 
 
@@ -254,6 +263,61 @@ async def test_deliver_one_sends_a_row_just_under_the_link_lifetime(
   assert await deliver_at(db_session, mailer, NOW) == "sent"
   assert [key for _email, key in mailer.calls] == [str(row_id)]
   assert (await outbox_row(db_session, row_id))["status"] == "sent"
+
+
+async def test_deliver_one_fails_a_one_hour_row_at_its_expires_at_as_expired_and_sends_nothing(
+  db_session: AsyncSession,
+) -> None:
+  # A reset link lives an hour: its row dies with it, long before a verify email's 24 h
+  queued_at = NOW - timedelta(hours=1)
+  row_id, user_id = await queue(db_session, queued_at, expires_at=queued_at + timedelta(hours=1))
+  mailer = FakeResend()
+
+  with capture_logs() as logs:
+    result = await deliver_at(db_session, mailer, NOW)
+
+  assert result == "failed"
+  assert mailer.calls == []
+  row = await outbox_row(db_session, row_id)
+  assert (row["status"], row["last_error"]) == ("failed", "expired")
+  assert row["body"] is None
+  assert row["html"] is None
+  assert (row["sent_at"], row["provider_id"]) == (None, None)
+  [line] = logged(logs, "email_failed")
+  assert (str(line["outbox_id"]), str(line["user_id"]), line["error"]) == (
+    str(row_id),
+    str(user_id),
+    "expired",
+  )
+
+
+async def test_deliver_one_sends_a_one_hour_row_a_second_before_its_expires_at(
+  db_session: AsyncSession,
+) -> None:
+  queued_at = NOW - timedelta(hours=1) + timedelta(seconds=1)
+  row_id, _ = await queue(db_session, queued_at, expires_at=queued_at + timedelta(hours=1))
+  mailer = FakeResend()
+
+  assert await deliver_at(db_session, mailer, NOW) == "sent"
+  assert [key for _email, key in mailer.calls] == [str(row_id)]
+  assert (await outbox_row(db_session, row_id))["status"] == "sent"
+
+
+async def test_deliver_one_fails_a_retried_one_hour_row_once_its_expires_at_passes(
+  db_session: AsyncSession,
+) -> None:
+  # Failures push the next attempt past the link's hour: that attempt sends nothing
+  row_id, _ = await queue(db_session, NOW, expires_at=NOW + timedelta(hours=1))
+  await db_session.execute(
+    text("UPDATE outbox_emails SET attempts = 6, next_attempt_at = :at WHERE id = :id"),
+    {"at": NOW + timedelta(hours=1), "id": row_id},
+  )
+  mailer = FakeResend()
+
+  assert await deliver_at(db_session, mailer, NOW + timedelta(hours=1)) == "failed"
+  assert mailer.calls == []
+  row = await outbox_row(db_session, row_id)
+  assert (row["status"], row["last_error"], row["body"]) == ("failed", "expired", None)
 
 
 @pytest.fixture
