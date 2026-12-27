@@ -76,6 +76,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'
 - `script-src 'self'` with no exceptions: the build has no inline scripts, and the theme script is a file.
 - `style-src 'unsafe-inline'`: Radix positions its menus and popovers with inline styles, and so does the chart's tooltip. Injected CSS is a much smaller risk than injected script.
 - `connect-src` adds Grafana Cloud's Faro collector, the only other origin the dashboard sends to. It is the host of Terraform's `faro_collector_url`; when it changes, follow [ops/docs/monitoring.md](../ops/docs/monitoring.md), "If the Faro collector URL changes". Faro's code is a chunk of the build, so `script-src` stays `'self'`. A blocked send fails quietly.
+- `ops/caddy/Caddyfile` is the CSP's one source. `vite preview` sends the same header: `vite.config.ts` reads it from the Caddyfile through `scripts/caddy-csp.mjs` (`readCsp`). `pnpm dev` sends none. The journey `e2e/csp.spec.ts` checks the header, goes through login, the sites page and a dashboard with no `securitypolicyviolation` event, and sees Geist and Geist Mono loaded, so a CSP change that breaks the dashboard fails in CI before it reaches Caddy.
 
 **Browsers:** Vite's default target, the "widely available" web baseline. No polyfills.
 

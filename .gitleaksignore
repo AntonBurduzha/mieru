@@ -1,0 +1,5 @@
+# gitleaks findings that are test dummies, not secrets: <commit>:<file>:<rule>:<line>
+# A test's NEW_PASSWORD
+87f0a98c2d9a46c37a7db40ed45fbceacc0e7d8f:apps/backend/tests/integration/api/test_password_reset.py:generic-api-key:490
+# A test's Resend idempotency KEY (an outbox row's id)
+3c4e3625fb79b1b9419ed7d292956ac2a3f732bf:apps/backend/tests/unit/core/test_email.py:generic-api-key:18

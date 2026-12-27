@@ -203,7 +203,7 @@ jobs:
       - name: The Grafana Terraform is formatted and valid
         run: ops/grafana/tf.sh check
 
-  # The ops scripts against fakes of docker, infisical, gh and ssh: nothing reaches a server or
+  # The ops scripts against fakes of docker, infisical, gh, ssh, curl and nmap: nothing reaches a server or
   # the store, and diff-check.sh over throwaway git repos. The runner has the flock and GNU timeout
   # deploy.test.sh needs
   ops:
@@ -219,14 +219,60 @@ jobs:
         run: ops/secrets.test.sh
       - name: deploy.sh writes the env from stdin before it migrates
         run: ops/deploy.test.sh
+      - name: security-check.sh fails each check of the edge on its own broken case
+        run: bash ops/security-check.test.sh
       - name: diff-check.sh reports removed tests and assertions
         run: bash scripts/diff-check.test.sh
+
+  # The scanners, each failing the job on a finding (conventions.md "Dependencies"). They run as a
+  # pinned image or a pinned uvx version, so no third-party action code runs beside the checkout
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans every commit, not only the last
+          persist-credentials: false # no job needs git credentials after checkout
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.1"
+      # The dev group too: it runs in CI, next to the checkout. --exclude-newer pins pip-audit's own
+      # dependencies to what PyPI held on that date, so a release after it never runs here
+      - name: pip-audit on the locked backend dependencies
+        run: |
+          uv export --directory apps/backend --locked --no-emit-project --format requirements-txt \
+            > "$RUNNER_TEMP/requirements.txt"
+          uvx --exclude-newer 2026-12-26T00:00:00Z pip-audit@2.10.1 \
+            --strict --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+      # The pnpm version comes from packageManager in package.json, the same in both apps
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: apps/web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # The audit reads the lockfile: no install
+      - name: pnpm audit of the web's production dependencies, high and above
+        run: pnpm --dir apps/web audit --prod --audit-level high
+      - name: pnpm audit of the tracker's production dependencies, high and above
+        run: pnpm --dir apps/tracker audit --prod --audit-level high
+      # Known test dummies are in .gitleaksignore. The image trusts any git directory, so the
+      # runner-owned checkout reads as root
+      - name: gitleaks over the full history
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact
 
   # Every PR builds both images, so a broken image fails review
   image:
     needs: backend
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # 0.77.0, not one of the releases the March 2026 supply-chain attack hijacked
+      # (GHSA-69fq-xp46-6x23). The image, not the Trivy action
+      TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -236,6 +282,18 @@ jobs:
           app-tags: mieru-app:ci
           web-tags: mieru-web:ci
           cache-to: true
+      # Through the daemon's socket, which holds both images. The second step reuses the
+      # vulnerability database the first downloaded
+      - name: Trivy on mieru-app, high and above with a fix
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
+          -v "$RUNNER_TEMP/trivy:/root/.cache/trivy" "$TRIVY"
+          image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress mieru-app:ci
+      - name: Trivy on mieru-web, high and above with a fix
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
+          -v "$RUNNER_TEMP/trivy:/root/.cache/trivy" "$TRIVY"
+          image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress mieru-web:ci
 
   # A separate job, so only main ever holds a token that can write packages
   publish:
@@ -274,8 +332,9 @@ jobs:
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    # ops: a red test of deploy.sh or server-env.sh must not reach the server
-    needs: [publish, ops]
+    # ops: a red test of deploy.sh or server-env.sh must not reach the server. security: a
+    # finding of pip-audit, pnpm audit or gitleaks blocks a deploy as Trivy's does (via image)
+    needs: [publish, ops, security]
     # The most deploy.yml's job may ask: an OIDC token for Infisical, which holds the deploy's
     # secrets. GitHub holds none
     permissions:

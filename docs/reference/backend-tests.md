@@ -111,19 +111,23 @@ The reader is cumulative and shared by the run, so a test reads a value before i
    - `stats/breakdown?property=source&period=today`: one row, `news.example` with 1 visitor and no `next_page`;
    - `stats/realtime`: 1 visitor.
 
-## The privacy test *(planned)*
+## The privacy test
 
-`tests/e2e/test_privacy.py` will prove the guarantees of conventions.md "Privacy guarantees and the privacy test":
+`tests/e2e/test_privacy.py` runs on every PR with the pipeline test and proves the guarantees of conventions.md "Privacy guarantees and the privacy test". Its probe is the IP `203.0.113.77` (a documentation range) in `X-Real-IP` and the user agent `MieruPrivacyProbe/1.0`; the search looks for both strings, the IP also truncated (`203.0.113.`) and as an integer (`3405803853`), and the token `MieruPrivacyProbe`.
 
-1. Send events with a distinctive IP (`203.0.113.77`, from a documentation range, in `X-Real-IP`) and a distinctive user agent (`MieruPrivacyProbe/1.0`).
-2. Run the writer until the events are acknowledged.
-3. Search everything:
-   - Redis: every key name and value (`SCAN`, then `HGETALL`, `XRANGE`, `GET`);
-   - ClickHouse: every row of `events` and `sessions` as text;
-   - Postgres: `pg_dump --data-only` of the test database;
-   - logs: the captured structlog output of the whole test;
-   - exported traces, since some OpenTelemetry instrumentations record `client.address` by default.
-4. Expect no trace of the IP or the user agent string.
-5. Also check that the same IP and user agent get different visitor ids on two days, and that the day-before-yesterday salt is gone after `rotate_salts`.
+`test_no_probe_ip_or_user_agent_anywhere`:
 
-Until then, `tests/integration/ingest/test_telemetry.py` checks that an event's span holds none of its IP, user agent, referrer or query string.
+1. The real ingest app (`serve`, with `live_site`) takes the tracker's three bodies from the probe: a page view, a page view with a query string, and a custom event with props. All three are kept (`202`, no `X-Mieru-Dropped`), so the IP and user agent really went into the visitor id.
+2. The same probe uses the real api app as `live_owner`: a failed login (the login limiter counts it in Redis under an IP hash), a successful one (a row in `auth_sessions`), and `GET /api/v1/me` on that session.
+3. Before the writer, the Redis search finds the raw user agent in the stream and nothing else: proof that it reads stream values, and that the IP was never written (guarantee 4).
+4. One writer cycle (`run_once`) stores the three rows. Then everything is searched:
+   - Redis: `SCAN` over database 15, then each key read by its type (string, hash, stream with its groups and consumers, zset, set, list); an unknown type fails the test. After the cycle it holds the session key, the limiters' keys and the empty `events` stream.
+   - ClickHouse: every row of every table of the test database (from `system.tables`, views left out, `events` and `sessions` required) as `formatRow('TabSeparated', *)`, aggregate states included.
+   - Postgres: every base table outside `pg_catalog` and `information_schema`, each row as `row_to_json(t)::text`. Not `pg_dump`: CI's runner has none that matches Postgres 17.
+   - Logs: the apps' structlog output on stderr, captured with `capfd`.
+   - Spans: every name, attribute, event and status of every span from the `telemetry` fixture, through `span_texts` from `tests/integration/ingest/test_telemetry.py`.
+5. Each search first shows it saw the test's own data (the site's rows in ClickHouse, the site, user and session in Postgres, the three routes' spans, the request logs), so an empty search can't pass for a clean one. Then no probe string may appear anywhere. The limiters' IP hash is not searched for: only the raw strings count.
+
+`test_visitor_ids_differ_across_days_and_old_salt_is_deleted` proves guarantee 3. On two travelled days in 2031 (`time_machine`), far from the salts the apps commit at startup, the ingest app reloads its caches (`load_caches`) and takes one page view from the probe each day. After a writer cycle, ClickHouse holds two rows with two different non-zero visitor ids. `rotate_salts` on the third day keeps yesterday's salt and the days ahead, and deletes the first day's. Every salt write goes through the test's rolled-back session.
+
+`tests/integration/ingest/test_telemetry.py` checks besides that an event's span holds none of its IP, user agent, referrer or query string.
