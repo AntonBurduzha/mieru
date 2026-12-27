@@ -26,6 +26,7 @@ A merge to `main` builds the images and deploys them: nothing is done on the ser
 | Add or change a secret, rotate the CI key, run a command with secrets on the Mac | [secrets.md](docs/secrets.md) |
 | Create a site by hand, install the script, check that events arrive, refresh the spam list | [sites.md](docs/sites.md) |
 | Set up the email domain and its key, check that sign-up emails arrive, see a stuck email | [email.md](docs/email.md) |
+| Check the live edge from outside: headers, CSP, redirects, open ports, Caddy's log | [new-server.md](docs/new-server.md), "Check the edge from outside" |
 | Fix something that went wrong | [troubleshooting.md](docs/troubleshooting.md) |
 
 ## How to read the commands
@@ -43,6 +44,7 @@ A merge to `main` builds the images and deploys them: nothing is done on the ser
 | `gh`, logged in | GitHub variables and environments | `brew install gh`, `gh auth login` |
 | `infisical`, logged in | The secrets store | `brew install infisical/get-cli/infisical`, `infisical login --domain https://eu.infisical.com` |
 | An SSH key | Your own login to the server as `deploy` | `ssh-keygen -t ed25519` |
+| `nmap` | The port scan of `ops/security-check.sh`, run from the Mac: from a container, Docker Desktop's NAT makes a scan unreliable | `brew install nmap` |
 
 ## The ops tests
 
@@ -51,6 +53,7 @@ The ops scripts have tests that need no server. CI runs every one of them on eac
 ```bash
 bash ops/server-env.test.sh
 bash ops/secrets.test.sh
+bash ops/security-check.test.sh              # fakes of curl and nmap
 ops/backup/backup.test.sh                    # needs Docker: a Compose project of its own, removed on exit
 docker run --rm -v "$PWD:/repo:ro" -w /repo buildpack-deps:noble-scm ops/deploy.test.sh   # Linux only, hence the container
 docker run --rm -v "$PWD/ops/alloy:/etc/alloy:ro" grafana/alloy:v1.23.0 validate /etc/alloy/config.alloy

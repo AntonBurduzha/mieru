@@ -8,7 +8,7 @@
 
 **Open questions:**
 
-- **IPv6 for visitors.** There are no AAAA records, so every visitor connects over IPv4 (Docker's proxy would hide IPv6 addresses). IPv6 on the `edge` network is reconsidered in T26.
+- **Two privacy gaps T26's review found, for a follow-up task.** Redis runs with `--appendonly yes` (`compose.yaml`, `compose.prod.yaml`), so the raw user agent of every event in the stream stays on disk in the AOF until a rewrite, against guarantee 4 of `docs/conventions.md`; the fix is parsing the user agent in ingest before `XADD`, or no AOF. And `short_hash` (`mieru.core.security`) is an unkeyed, truncated SHA-256, so the login limiter's keys can be reversed to the user's IP by trying every IPv4 address; the fix is a keyed HMAC.
 - **OPS2, the restore drill,** hasn't run against the current server's backups yet. It flips to passing after one drill ([ops/docs/backups.md](../ops/docs/backups.md), "The restore drill"), in its own commit.
 - **Server checks of monitoring:** Alloy sending from the server, the alert email ([ops/docs/monitoring.md](../ops/docs/monitoring.md), "Test the alert path"), and the app containers' memory limits re-measured from the drill's peaks ("Re-measure the memory limits"), in their own commit.
 - **Faro's alert label.** After the first real dashboard session, check that the Web alerts see Faro's lines ([ops/docs/troubleshooting.md](../ops/docs/troubleshooting.md), "Monitoring").
@@ -34,7 +34,7 @@
 | T39 | **Email delivery and resend.** The api puts each email into an `outbox_emails` table in the same transaction as the account and its link; the worker delivers it through Resend with the row id as the idempotency key, retrying with backoff, and keeps each row's delivery status; the prod settings and the operator guide, so sign-up works in production; "Resend the email" on the unverified banner | A1 | T37 | done |
 | T41 | **Sparklines on the stat cards.** Each of the five stat cards draws its metric's trend in its bottom-right corner, from the timeseries the dashboard already fetches with all five metrics (no new request, no api change): one point per bucket of the chart's interval, the selected card's line in the accent and the others muted; a bucket without visits draws every line at 0, as the chart does; while the timeseries loads or fails the cards show their numbers without a line | | T38 | done |
 | T40 | **Password reset.** "Forgot password?" on login: a reset link by email through `email_tokens` with a new purpose `reset_password` (a CHECK migration) and T39's outbox, request and confirm endpoints with rate limits like register's, the two forms; a reset ends every session | A7 | T39 | done |
-| T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30, T31, T35, T37, T38, T39, T40, T41 | build |
+| T26 | **Security and privacy pass.** Headers and CSP checked, `pip-audit`, `pnpm audit`, Trivy and `gitleaks` in CI, the privacy test (telemetry included), a port scan from outside | SEC1 | T23, T28, T29, T30, T31, T35, T37, T38, T39, T40, T41 | test |
 
 ## After the MVP
 

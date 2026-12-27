@@ -148,6 +148,29 @@ curl -s https://in.<domain>/version                        # the same sha
 2. Apply the Grafana config (alerts, checks, dashboards): [monitoring.md, "Grafana as code"](monitoring.md#grafana-as-code).
 3. Test that an alert reaches your email: [monitoring.md, "Test the alert path"](monitoring.md#test-the-alert-path).
 4. Sign up with your own address and check the email arrives: [email.md, "Check it"](email.md#check-it).
-5. If the server is new but the domain isn't, check the old server is off and delete it in Hetzner.
+5. Check the edge from outside and Caddy's log: ["Check the edge from outside"](#check-the-edge-from-outside) below.
+6. If the server is new but the domain isn't, check the old server is off and delete it in Hetzner.
 
 From here every merge to `main` deploys itself ([deploy.md](deploy.md)).
+
+### Check the edge from outside
+
+`ops/security-check.sh` asks the server what a visitor's browser would: the dashboard's headers and its CSP (compared with `ops/caddy/Caddyfile`'s), p.js on ingest, the redirect from `http://`, a host name Caddy serves no site for, and an `nmap` over every TCP port of both of the server's addresses (the firewall opens 22, 80 and 443 on IPv6 too). It needs `nmap` on the Mac (`brew install nmap`), and IPv6 on the Mac's network: without it `ports-ipv6` fails, never passes. The scans take a few minutes. On the Mac, with the server's IPv4 and IPv6 from Hetzner's console:
+
+```bash
+MIERU_HOST=<ip> MIERU_HOST6=<ipv6> MIERU_DOMAIN=<domain> ops/security-check.sh
+# ok - dashboard-hsts
+# ...
+# ok - ports-ipv4 (22 80 443)
+# ok - ports-ipv6 (22 80 443)
+```
+
+Every line is `ok`, and it exits 0. A `FAIL - <check>: <why>` line names what is wrong; it exits 1. `--local` runs it against the stack rehearsed on the Mac (`MIERU_DOMAIN=localhost`), with `-k` for Caddy's own certificates and no port scan.
+
+Then use the dashboard for a minute (log in, open a site), find your public IPv4 (`curl -4s https://api.ipify.org`), and on the server:
+
+```bash
+docker compose -f compose.prod.yaml logs --since 15m caddy | grep -cF '<your IP>'   # 0
+```
+
+Caddy's log filter deletes the client's address, and ingest has no access log ([deployment.md, "How Caddy is set up"](../../docs/architecture/deployment.md#how-caddy-is-set-up)).

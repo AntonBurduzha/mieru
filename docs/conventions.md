@@ -155,7 +155,7 @@ Fixed here so that tasks written weeks apart fit together; specs use these names
 1. **Test behaviour, not implementation.** "An event for an unknown site is dropped with `unknown_site`", not "`site_cache.get` was called once". A refactor shouldn't break a test.
 2. **Real databases, not mocks.** Postgres, Redis and ClickHouse run in Compose locally. In CI, Postgres and Redis are service containers and ClickHouse comes from `compose.yaml`. Mock only what you don't own and can't run: Stripe, Resend, outside HTTP.
 3. **Pure code gets most of the tests.** The pipeline and enrichment steps are pure functions ("Backend layering"), so most logic is tested in milliseconds.
-4. **Every guarantee in the design has a test.** At-least-once without double counting: the writer crash test. Tenant isolation: the cross-org test ("Tenant isolation"). No IP stored: the privacy test, planned ("Privacy guarantees and the privacy test").
+4. **Every guarantee in the design has a test.** At-least-once without double counting: the writer crash test. Tenant isolation: the cross-org test ("Tenant isolation"). No IP stored: the privacy test ("Privacy guarantees and the privacy test").
 5. **A test that never failed proves nothing.** Write it, watch it fail for the right reason, then make it pass.
 
 ### Layers
@@ -166,7 +166,7 @@ Fixed here so that tasks written weeks apart fit together; specs use these names
 | Integration | One component with its real store: repositories, auth, rate limit and stream append, writer to ClickHouse, stats queries, worker jobs | pytest + Compose | `tests/integration/` |
 | Contract | Two sides agree: OpenAPI and the generated TypeScript types; the stream entry ingest writes and the writer reads | CI diff check; pytest | CI, `tests/unit/contracts/` |
 | Pipeline end to end | Payload -> ingest -> stream -> writer -> ClickHouse; the stats API | pytest marker `e2e` | `tests/e2e/` |
-| Privacy *(planned)* | No IP or user agent in any store or log | pytest marker `e2e` | `tests/e2e/test_privacy.py` |
+| Privacy | No IP or user agent in any store, log or span | pytest marker `e2e` | `tests/e2e/test_privacy.py` |
 | Tracker | The right request, only when it should be sent; the size budget | Playwright in Chromium against the built file; `build.mjs` exit code | `apps/tracker/test/` |
 | Web | Per [frontend.md](frontend.md), "Testing" | | `apps/web/` |
 | Load and resilience *(after MVP)* | Throughput, latency, no loss under failure | k6 | `ops/k6/` |
@@ -196,7 +196,7 @@ What each fixture sets up, its limits, and why ClickHouse is recreated rather th
 ### The two most important tests
 
 - **The pipeline test** (`tests/e2e/test_pipeline.py`), on every PR, proves the backend half of features T1-T4 and the stats API; the tracker's Playwright tests prove the browser half.
-- **The privacy test** (`tests/e2e/test_privacy.py`, planned) must prove the guarantees in "Privacy guarantees and the privacy test".
+- **The privacy test** (`tests/e2e/test_privacy.py`), on every PR, proves the guarantees in "Privacy guarantees and the privacy test".
 
 Both in detail: [reference/backend-tests.md](reference/backend-tests.md).
 
@@ -314,7 +314,18 @@ A site or object the user can't access returns `404`, never `403`, so ids can't 
 - Lockfiles are committed. GitHub Actions are pinned to a version or a commit SHA.
 - Dependabot (`.github/dependabot.yml`) opens one unlabelled PR a month with the backend packages, the Actions and the base image, majors included. A major bump that breaks CI is dropped from it or planned as a task. Every merge to `main` deploys, so the PR is merged by hand after CI passes.
 - Security alerts are on, security-update PRs off: an advisory is fixed by the next monthly PR, or by hand if it can't wait.
-- Planned: a security pass adds `pip-audit`, `pnpm audit --prod`, Trivy on the images and `gitleaks` to CI, each failing on high severity.
+- Scanners in CI: the `security` job runs `pip-audit` over the locked backend packages (the dev group too, since it runs in CI), `pnpm audit --prod --audit-level high` for the web and the tracker, and `gitleaks` over the full history; the `image` job runs Trivy on both images, `HIGH,CRITICAL` with a fix available (on `mieru-web`, a `busybox` image Trivy can't look inside, it catches secrets but not a vulnerable busybox). pip-audit and gitleaks have no severity, so any finding fails them. Each tool is an image pinned by version and digest, or a pinned `uvx` version with `--exclude-newer` (so its own dependencies are pinned too), never a third-party action. Every scanner blocks a deploy: `deploy` needs `security`, and Trivy fails `image`, which `publish` needs. The way out is the fix, not a skip: bump the package (or its parent that pins it), or rebuild on a base image with the fix. When no fixed release exists yet, ignore that one advisory with a comment saying why and until when: `--ignore-vuln <ID>` on the pip-audit line in `ci.yml`, or the GHSA under `audit.ignore` in the app's `pnpm-workspace.yaml` (which `pnpm audit --ignore <GHSA>` writes, creating the file if needed); an urgent hotfix that can't wait for that goes out by hand through `deploy.yml`'s `workflow_dispatch` with the commit's full sha. A test dummy that gitleaks flags goes in `.gitleaksignore` by its fingerprint (`<commit>:<file>:<rule>:<line>`, from `--report-format json`).
+- The scanners locally, from the repo root (`ci.yml` holds the pinned versions and digests):
+  ```bash
+  uv export --directory apps/backend --locked --no-emit-project --format requirements-txt > /tmp/req.txt
+  uvx --exclude-newer <date> pip-audit@<version> --strict --disable-pip -r /tmp/req.txt
+  pnpm --dir apps/web audit --prod --audit-level high
+  pnpm --dir apps/tracker audit --prod --audit-level high
+  docker run --rm -v "$PWD:/repo:ro" <gitleaks image> git /repo --redact
+  # after building mieru-app:ci and mieru-web:ci as the image job does
+  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock <trivy image> \
+    image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 mieru-app:ci
+  ```
 - A new dependency is reviewed in its PR: maintained? how big? what does it pull in? Prefer the standard library for small things.
 - Mieru never fetches a URL a user supplied. The "is it installed?" check queries ClickHouse, not the site.
 
@@ -328,7 +339,7 @@ A site or object the user can't access returns `404`, never `403`, so ids can't 
 4. The user agent is stored only as browser, OS and device. The raw string sits in the stream for about a second.
 5. EU hosting and Cloudflare in DNS-only mode, so no third party sees visitor requests. Faro reports the dashboard's own users to Grafana Cloud; the tracker and ingest never load it, and it sends no user meta, console, raw user agent, query string or site id ([frontend.md](frontend.md), "Watching in production").
 
-**The privacy test** (`tests/e2e/test_privacy.py`, planned) must send events with a distinctive IP and user agent, then find no trace of them in Redis, ClickHouse, Postgres or the logs. The planned steps: [reference/backend-tests.md](reference/backend-tests.md). Account deletion, after the MVP: [architecture/security.md](architecture/security.md).
+**The privacy test** (`tests/e2e/test_privacy.py`) sends events and a dashboard login with a distinctive IP and user agent, then finds no trace of them in Redis, ClickHouse, Postgres, the logs or the spans. It also proves guarantee 3: a new visitor id each day, and the day-before-yesterday salt gone after a rotation. Its steps: [reference/backend-tests.md](reference/backend-tests.md). Account deletion, after the MVP: [architecture/security.md](architecture/security.md).
 
 ### Checklist by area
 

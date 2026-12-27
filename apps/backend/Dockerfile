@@ -29,7 +29,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
 FROM python:3.13-slim
-RUN groupadd --system --gid 10001 mieru \
+# The app runs from /app/.venv; the base image's pip is unused and its vendored packages fail Trivy
+RUN rm -rf /usr/local/lib/python3.13/site-packages/pip /usr/local/lib/python3.13/site-packages/pip-*.dist-info \
+    /usr/local/lib/python3.13/ensurepip /usr/local/bin/pip* \
+  && groupadd --system --gid 10001 mieru \
   && useradd --system --uid 10001 --gid 10001 --no-create-home mieru
 WORKDIR /app
 

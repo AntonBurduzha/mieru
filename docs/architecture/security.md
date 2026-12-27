@@ -33,7 +33,7 @@ Privacy is the product's main promise, so it gets tests like any other feature.
 
 Some OpenTelemetry instrumentations record `client.address`, `url.path` or `url.query` by default, and FastAPI's built-in telemetry turns on once a tracer provider is installed. So the apps use no such package, turn FastAPI's off and make their own spans ([observability.md](observability.md), "The apps' telemetry"). An HTTP span holds only `http.request.method`, `http.route` (the template, never the raw path) and `http.response.status_code`. No span records an exception, whose message could hold a request's values.
 
-`tests/integration/ingest/test_telemetry.py` sends an event with a distinctive IP, user agent, referrer and query string and finds none of them in any span. The privacy test *(planned)* covers the traces too.
+`tests/integration/ingest/test_telemetry.py` sends an event with a distinctive IP, user agent, referrer and query string and finds none of them in any span. The privacy test (`tests/e2e/test_privacy.py`) searches every span of the ingest and api requests it makes, a login and `/api/v1/me` among them, for its probe IP and user agent.
 
 ## After the MVP
 
